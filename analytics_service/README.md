@@ -48,6 +48,10 @@ filtered rows, and escape spreadsheet formulas. Export timestamps use UTC ISO.
 Model names are shown by model id with the viewer's menu name (`MODEL_LABELS` in
 `src/data.js`, kept in sync with `model-menu.js` by a test), so older events that
 carried a catalog name such as `GDAPS_KIM` are shown and summed as `KIM_GDAPS`.
+Main menus (대분류: 편집일기도/분석장/예보장/위험기상/앙상블) and first-dropdown
+categories (분류, stored in the `region` column, e.g. 기본예상도, 연직시계열) are
+named from `MENU_LABELS`/`CATEGORY_LABELS`, keyed by menu because ids repeat
+across menus; a test keeps them in sync with the viewer catalogs.
 Aux-panel selections (station, level, criterion, overlay) are stored as
 `detail_token` plus a readable `detail_label` (migration 0004). The Worker adds
 the `detail_label` column itself on first use and records 0004 in `d1_migrations`,

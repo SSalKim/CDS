@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
 import {readFileSync,readdirSync} from 'node:fs';
-import {cleanEvent,filters,insert,statistics,history,groupedHistory,saveNickname,users,csv,ensureSchema,modelLabel,MODEL_LABELS} from '../src/data.js';
+import {cleanEvent,filters,insert,statistics,history,groupedHistory,saveNickname,users,csv,ensureSchema,modelLabel,MODEL_LABELS,MENU_LABELS,CATEGORY_LABELS} from '../src/data.js';
 import {captureConnection,revealConnections} from '../src/connection.js';
 import {administrator,fingerprint} from '../src/auth.js';
 import worker from '../src/worker.js';
@@ -207,4 +207,27 @@ test('grouped history merges rows that differ only by aux selection and lists th
  for(let index=0;index<20;index++) await insert(many,{...event({run_utc:new Date(Date.parse('2026-11-16T00:00:00Z')+index*3600000).toISOString(),occurred_at:now+index}),visitor_key:key,session_key:'s',series_key:'k'+index}).run();
  const full=filters(new URL('https://test/?start=2026-11-17&end=2026-11-17&model_id=gfs&region=asia&menu=forecast&product_id=gph500&visitor_key='+key),now);
  assert.equal((await groupedHistory(limited,full,null,20)).rows.length,20);
+});
+test('main menu and first-dropdown category names match the viewer catalogs',()=>{
+ const read=file=>readFileSync(new URL('../../'+file,import.meta.url),'utf8');
+ const menus=[...read('index.html').matchAll(/data-menu="([a-z]+)">([^<]+)</g)].map(match=>[match[1],match[2]]);
+ assert.deepEqual(Object.entries(MENU_LABELS),menus);
+ for(const [menu,file,name] of [['edit','edit.js','EDIT_CATEGORIES'],['analysis','analysis.js','ANALYSIS_CATEGORIES'],['forecast','products.js','PRODUCT_CATEGORIES'],['hazard','hazards.js','HAZARD_CATEGORIES'],['ensemble','ensemble.js','ENSEMBLE_CATEGORIES']]){
+  const source=read(file),start=source.indexOf(name+'=['),block=source.slice(start,source.indexOf('];',start));
+  const pairs=[...block.matchAll(/\{\s*id\s*:\s*"([^"]+)"\s*,\s*name\s*:\s*"([^"]+)"\s*\}/g)].map(match=>[match[1],match[2]]);
+  assert(pairs.length>3,file);assert.deepEqual(Object.entries(CATEGORY_LABELS[menu]),pairs,file);
+ }
+});
+test('statistics, history and CSV carry main menu and category names; every menu is listed',async()=>{
+ const db=database(),scope=filters(new URL('https://test/?start=2026-11-17&end=2026-11-17'),now);
+ const add=(visitor,series,extra)=>insert(db,{...event(extra),visitor_key:visitor.repeat(64),session_key:'s',series_key:series}).run();
+ await add('a','f',{});await add('a','city',{region:'city',product_id:'city',product_label:'연직시계열',detail_token:'47108'});
+ await add('b','an',{menu:'analysis',region:'asia',model_id:'kim_anal',product_id:'surf',product_label:'지상'});
+ const data=await statistics(db,scope);
+ assert.deepEqual(data.top.map(row=>[row.menu_label,row.category_label,row.product_id]),[['분석장','분석일기도','surf'],['예보장','기본예상도','gph500'],['예보장','연직시계열','city']]);
+ assert.deepEqual(data.details.map(row=>[row.menu_label,row.category_label,row.detail_token]),[['예보장','연직시계열','47108']]);
+ assert.deepEqual(data.menus.map(row=>[row.menu_label,row.series_views,row.users]),[['편집일기도',0,0],['분석장',1,1],['예보장',2,1],['위험기상',0,0],['앙상블',0,0]]);
+ const rows=(await groupedHistory(db,scope,null,10)).rows;
+ assert.deepEqual(rows.map(row=>row.category_label).sort(),['기본예상도','분석일기도','연직시계열']);
+ assert.match(csv((await history(db,scope,null,10)).rows),/"예보장","city","연직시계열"/);
 });
