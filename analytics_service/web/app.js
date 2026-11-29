@@ -5,12 +5,33 @@ let recentUsers=[];
 const nicknames=new Map();
 const device=value=>({desktop:'PC',mobile:'모바일',tablet:'태블릿'}[value]||'기록 없음');
 const number=value=>Number(value||0).toLocaleString('ko-KR');
-const region=value=>({asia:'아시아',hkor:'한반도'}[value]||value);
+// Main menu (대분류) and first-dropdown category (분류) names come from the API (whoami).
+let labels={menus:{},categories:{}};
+const menuName=menu=>labels.menus[menu]||menu||'';
+const categoryName=(menu,id)=>labels.categories[menu]?.[id]||id||'';
+const categoryOf=item=>item.category_label||categoryName(item.menu,item.region);
+function buildCategories(){
+  const select=form.elements.category,menu=form.elements.menu.value,current=select.value;
+  select.replaceChildren(new Option('전체 분류',''));
+  for(const [id,name] of Object.entries(labels.menus)){
+    if(menu&&menu!==id)continue;
+    const group=document.createElement('optgroup');group.label=name;
+    for(const [category,label] of Object.entries(labels.categories[id]||{}))group.append(new Option(label,id+':'+category));
+    select.append(group);
+  }
+  select.value=[...select.options].some(option=>option.value===current)?current:'';
+}
 const date=(value,zone='Asia/Seoul',seconds=false)=>new Intl.DateTimeFormat('sv-SE',{
   timeZone:zone,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',...(seconds?{second:'2-digit'}:{})
 }).format(new Date(value));
 const today=()=>new Date(Date.now()+9*3600000).toISOString().slice(0,10);
-function params(){const p=new URLSearchParams(new FormData(form));for(const [key,value] of [...p]) if(!value)p.delete(key);return p;}
+function params(){
+  const p=new URLSearchParams(new FormData(form));
+  // "menu:category" -> menu + region (the stored column for the first dropdown).
+  const [menu,category]=(p.get('category')||'').split(':');p.delete('category');
+  if(category){p.set('menu',menu);p.set('region',category);}
+  for(const [key,value] of [...p]) if(!value)p.delete(key);return p;
+}
 async function api(route,p=params()){
   const response=await fetch('/admin/api/'+route+'?'+p,{credentials:'same-origin',cache:'no-store'});
   if(response.status===403) throw new Error('관리자 인증이 필요합니다. 이 페이지를 새로 열어 로그인해 주세요.');
@@ -51,18 +72,32 @@ function showStats(data){
   $('views').textContent=number(o.views);$('usersCount').textContent=number(o.users);$('series').textContent=number(o.series_views);$('missing').textContent=number(o.missing);$('load').textContent=o.average_load_ms===null?'-':(o.average_load_ms/1000).toFixed(1)+'초';
   $('viewsNote').textContent=o.compare_views?`비교 화면 ${number(o.compare_views)}회 포함`:'';
   const top=$('topRows');top.replaceChildren();
-  data.top.forEach((item,index)=>{const tr=document.createElement('tr');cell(tr,index+1,'rank');
+  data.top.forEach((item,index)=>{const tr=document.createElement('tr');cell(tr,index+1,'rank');cell(tr,item.menu_label||menuName(item.menu));
     const model=cell(tr,'');const filter=document.createElement('button');filter.type='button';filter.textContent=item.model_label||item.model_id;
     filter.title=(form.elements.model_id.value===item.model_id?'모델 필터 해제':'이 모델만 보기');
     filter.onclick=()=>{form.elements.model_id.value=form.elements.model_id.value===item.model_id?'':item.model_id;void refresh();};model.append(filter);
-    [item.product_label||item.product_id,region(item.region)].forEach(value=>cell(tr,value));
+    [categoryOf(item),item.product_label||item.product_id].forEach(value=>cell(tr,value));
     [number(item.series_views),number(item.users),number(item.cycles)].forEach(value=>cell(tr,value,'num'));top.append(tr);});
-  if(!data.top.length)empty(top,7);
+  if(!data.top.length)empty(top,8);
   const details=$('detailRows');details.replaceChildren();
-  (data.details||[]).forEach((item,index)=>{const tr=document.createElement('tr');cell(tr,index+1,'rank');cell(tr,item.product_label||item.product_id);
+  (data.details||[]).forEach((item,index)=>{const tr=document.createElement('tr');cell(tr,index+1,'rank');
+    [item.menu_label||menuName(item.menu),categoryOf(item),item.product_label||item.product_id].forEach(value=>cell(tr,value));
     const detail=cell(tr,item.detail_label||item.detail_token);if(!item.detail_label)detail.title='선택값 이름 수집 전 기록 (코드: '+item.detail_token+')';
     [number(item.series_views),number(item.users),number(item.models)].forEach(value=>cell(tr,value,'num'));details.append(tr);});
-  if(!(data.details||[]).length)empty(details,6);
+  if(!(data.details||[]).length)empty(details,8);
+  // Main-menu tiles: click to filter by that menu, again to clear.
+  const menus=$('menuTiles');menus.replaceChildren();
+  for(const item of data.menus||[]){
+    const tile=document.createElement('button');tile.type='button';tile.className='menu-tile';
+    const active=form.elements.menu.value===item.menu;tile.classList.toggle('selected',active);tile.setAttribute('aria-pressed',String(active));
+    tile.title=active?'대분류 필터 해제':item.menu_label+'만 보기';
+    const name=document.createElement('span');name.textContent=item.menu_label;
+    const value=document.createElement('strong');value.textContent=number(item.series_views);
+    const users=document.createElement('small');users.textContent=number(item.users)+' 브라우저';
+    tile.append(name,value,users);
+    tile.onclick=()=>{form.elements.menu.value=active?'':item.menu;buildCategories();void refresh();};
+    menus.append(tile);
+  }
   const bars=$('dailyBars');bars.replaceChildren();const max=Math.max(1,...data.daily.map(x=>x.views));
   for(const item of data.daily){const wrap=document.createElement('div');wrap.className='bar-item';wrap.title=`${item.day}: ${number(item.views)}회 / ${number(item.users)} 브라우저`;
     const value=document.createElement('span');value.textContent=number(item.views);const bar=document.createElement('div');bar.className='bar';bar.style.height=(item.views/max*76)+'px';const label=document.createElement('span');label.textContent=item.day.slice(5);wrap.append(value,bar,label);bars.append(wrap);}
@@ -161,7 +196,7 @@ function forecastCell(tr,item){
 function productCell(tr,item){
   const product=cell(tr,item.product_label||item.product_id);const sub=document.createElement('span');sub.className='secondary';
   const details=item.details?.length?item.details:(item.detail_token?[{token:item.detail_token,label:item.detail_label}]:[]);
-  sub.textContent=[region(item.region),item.view_context==='compare'?'비교':'단일',details[0]?detailText(details[0]):''].filter(Boolean).join(' · ');
+  sub.textContent=[[item.menu_label||menuName(item.menu),categoryOf(item)].filter(Boolean).join(' › '),item.view_context==='compare'?'비교':'단일',details[0]?detailText(details[0]):''].filter(Boolean).join(' · ');
   if(details.length)product.title='보조 선택: '+details.map(detailText).join(', ');
   if(details.length>1){
     const rows=details.map(entry=>({main:detailText(entry),sub:entry.views>1?`${number(entry.views)}회`:''}));
@@ -203,7 +238,9 @@ async function refresh(append=false){
 }
 function preset(days){const end=today(),start=new Date(Date.parse(end+'T00:00:00Z')-(days-1)*86400000).toISOString().slice(0,10);form.elements.start.value=form.elements.start.min&&start<form.elements.start.min?form.elements.start.min:start;form.elements.end.value=end;syncAuto();document.querySelectorAll('[data-days]').forEach(button=>button.classList.toggle('selected',Number(button.dataset.days)===days));}
 form.onsubmit=event=>{event.preventDefault();void refresh();};
-form.onchange=event=>{if(event.target.type==='date'){document.querySelectorAll('[data-days]').forEach(button=>button.classList.remove('selected'));syncAuto();}void refresh();};
+form.onchange=event=>{if(event.target.name==='menu')buildCategories();
+  if(event.target.name==='category'&&event.target.value){form.elements.menu.value=event.target.value.split(':')[0];buildCategories();}
+  if(event.target.type==='date'){document.querySelectorAll('[data-days]').forEach(button=>button.classList.remove('selected'));syncAuto();}void refresh();};
 document.querySelectorAll('[data-days]').forEach(button=>button.onclick=()=>{preset(Number(button.dataset.days));void refresh();});
 document.querySelectorAll('[data-tab]').forEach(button=>button.onclick=()=>{setTab(button.dataset.tab);void refresh();});
 $('more').onclick=()=>void refresh(true);$('clearUser').onclick=()=>{visitor='';void refresh();};
@@ -214,4 +251,4 @@ function syncAuto(){const live=liveRange();$('auto').disabled=!live;$('autoLabel
 $('auto').checked=store.get('auto')==='1';$('auto').onchange=event=>{event.stopPropagation();store.set('auto',$('auto').checked?'1':'0');};
 setInterval(()=>{if($('auto').checked&&liveRange()&&document.visibilityState==='visible'&&!document.querySelector('.alias-editor')&&!leadPopup.el)void refresh();},30000);
 preset(1);setTab(store.get('tab')||'overview');form.elements.start.max=today();form.elements.end.max=today();
-api('whoami').then(owner=>{$('owner').textContent=owner.email;const min=new Date(Date.parse(today()+'T00:00:00Z')-(owner.retention_days-1)*86400000).toISOString().slice(0,10);form.elements.start.min=min;form.elements.end.min=min;return refresh();}).catch(error=>{$('error').textContent=error.message;$('error').hidden=false;$('status').textContent='인증 필요';});
+api('whoami').then(owner=>{$('owner').textContent=owner.email;labels={menus:owner.menus||{},categories:owner.categories||{}};buildCategories();const min=new Date(Date.parse(today()+'T00:00:00Z')-(owner.retention_days-1)*86400000).toISOString().slice(0,10);form.elements.start.min=min;form.elements.end.min=min;return refresh();}).catch(error=>{$('error').textContent=error.message;$('error').hidden=false;$('status').textContent='인증 필요';});

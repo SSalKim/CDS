@@ -25,11 +25,12 @@ const add=(visitor,series,extra)=>insert(db,{...cleanEvent({event_id:crypto.rand
 // 40 leads in one grouped row: the popup must scroll.
 for(let index=0;index<40;index++){const hour=index*6;await add('a','long',{forecast_hour:hour,valid_utc:new Date(Date.parse(run)+hour*3600000).toISOString()});}
 await add('b','compare',{model_label:'KIM_GDAPS',view_context:'compare'});
-await add('b','skewt',{product_id:'skewt',product_label:'예상단열선도',detail_token:'47108',detail_label:'지점 108 서울'});
-await add('a','skewt-old',{product_id:'skewt',product_label:'예상단열선도',detail_token:'47159'});
+await add('c','analysis',{menu:'analysis',region:'asia',model_id:'kim_anal',model_label:'KIM_ANAL',product_id:'surf',product_label:'지상'});
+await add('b','skewt',{region:'skew',product_id:'skewt',product_label:'예상단열선도',detail_token:'47108',detail_label:'지점 108 서울'});
+await add('a','skewt-old',{region:'skew',product_id:'skewt',product_label:'예상단열선도',detail_token:'47159'});
 // Same browser, model, run and product; only the station differs -> one history row with an aux list.
-await add('b','skewt-busan',{product_id:'skewt',product_label:'예상단열선도',detail_token:'47159',detail_label:'지점 159 부산'});
-await add('b','skewt',{product_id:'skewt',product_label:'예상단열선도',detail_token:'47108',detail_label:'지점 108 서울'});
+await add('b','skewt-busan',{region:'skew',product_id:'skewt',product_label:'예상단열선도',detail_token:'47159',detail_label:'지점 159 부산'});
+await add('b','skewt',{region:'skew',product_id:'skewt',product_label:'예상단열선도',detail_token:'47108',detail_label:'지점 108 서울'});
 const env={DB:db,LOCAL_PREVIEW:'true',ASSETS:{async fetch(request){const name=new URL(request.url).pathname;const file=path.join(root,'analytics_service/web',name==='/'?'index.html':name.slice(1));
   return new Response(fs.readFileSync(file),{headers:{'Content-Type':types[path.extname(file)]}});}}};
 const browser=await chromium.launch({headless:true,channel:process.env.PLAYWRIGHT_CHANNEL||'msedge'});
@@ -51,17 +52,36 @@ try{
   await page.locator('#topRows tr').first().waitFor();
   const text=await page.locator('main').textContent();
   assert(!text.includes('GDAPS_KIM'),'Old catalog name must not appear');
-  assert.deepEqual(await page.locator('#topRows tr').evaluateAll(rows=>rows.map(row=>row.cells[1].textContent)),['KIM_GDAPS','KIM_GDAPS']);
-  assert.deepEqual(await page.locator('select[name=model_id] option').allTextContents(),['전체 모델','KIM_GDAPS']);
+  assert.deepEqual(await page.locator('#topRows tr').evaluateAll(rows=>rows.map(row=>[...row.cells].slice(1,5).map(c=>c.textContent))),
+    [['예보장','KIM_GDAPS','예상단열선도','예상단열선도'],['예보장','KIM_GDAPS','기본예상도','500 고도'],['분석장','KIM_ANAL','분석일기도','지상']]);
+  assert.deepEqual(await page.locator('select[name=model_id] option').allTextContents(),['전체 모델','KIM_GDAPS','KIM_ANAL']);
+  // All five main menus, in viewer order, even with no views.
+  assert.deepEqual(await page.locator('.menu-tile span').allTextContents(),['편집일기도','분석장','예보장','위험기상','앙상블']);
+  assert.deepEqual(await page.locator('.menu-tile strong').allTextContents(),['0','1','5','0','0']);
+  assert.deepEqual(await page.locator('select[name=category] optgroup').evaluateAll(groups=>groups.map(group=>group.label)),['편집일기도','분석장','예보장','위험기상','앙상블']);
+  assert.equal(await page.locator('select[name=category] option[value="forecast:city"]').textContent(),'연직시계열');
+  // Category filter narrows to that menu's dropdown entry; menu tile toggles the menu filter.
+  await page.locator('select[name=category]').selectOption('forecast:skew');await page.waitForFunction(()=>document.querySelectorAll('#topRows tr').length===1);
+  assert.equal(await page.locator('select[name=menu]').inputValue(),'forecast');
+  assert.deepEqual(await page.locator('select[name=category] optgroup').evaluateAll(groups=>groups.map(group=>group.label)),['예보장']);
+  assert.match(await page.locator('#export').getAttribute('href'),/menu=forecast&region=skew/);
+  await page.locator('select[name=category]').selectOption('');await page.locator('select[name=menu]').selectOption('');
+  await page.waitForFunction(()=>document.querySelectorAll('#topRows tr').length===3);
+  await page.locator('.menu-tile',{hasText:'분석장'}).click();await page.waitForFunction(()=>document.querySelectorAll('#topRows tr').length===1);
+  assert.equal(await page.locator('.menu-tile.selected span').textContent(),'분석장');
+  await page.locator('.menu-tile',{hasText:'분석장'}).click();await page.waitForFunction(()=>document.querySelectorAll('#topRows tr').length===3);
   assert.match(await page.locator('#viewsNote').textContent(),/비교 화면 1회/);
-  assert.deepEqual(await page.locator('#detailRows tr').evaluateAll(rows=>rows.map(row=>row.cells[2].textContent)),['지점 159 부산','지점 108 서울']);
+  assert.deepEqual(await page.locator('#detailRows tr').evaluateAll(rows=>rows.map(row=>[...row.cells].slice(1,5).map(c=>c.textContent))),
+    [['예보장','예상단열선도','예상단열선도','지점 159 부산'],['예보장','예상단열선도','예상단열선도','지점 108 서울']]);
   await page.screenshot({path:path.join(output,'overview-desktop.png'),fullPage:true});
 
   await page.getByRole('button',{name:'전체 조회 이력',exact:true}).click();
   const button=page.locator('.lead-count');await button.waitFor();
   assert.equal(await button.textContent(),'[40]');
   assert.match(await page.locator('#historyRows').textContent(),/지점 108 서울/);
-  assert.equal(await page.locator('#historyRows tr').count(),4,'Station-only differences share one row');
+  assert.equal(await page.locator('#historyRows tr').count(),5,'Station-only differences share one row');
+  assert.match(await page.locator('#historyRows').textContent(),/예보장 › 예상단열선도 · 단일 · 지점 108 서울/);
+  assert.match(await page.locator('#historyRows').textContent(),/분석장 › 분석일기도 · 단일/);
   const aux=page.locator('.detail-count');assert.equal(await aux.count(),1);assert.equal(await aux.textContent(),'[2]');
   assert.equal(await page.locator('#historyRows tr').filter({has:aux}).locator('.lead-count').count(),0,'Same lead: no lead list');
   await aux.hover();await popup(page).waitFor();

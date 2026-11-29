@@ -13,4 +13,10 @@ td .lead-count,td .detail-count{margin-left:7px;color:#087e8b;font-size:11px;pad
 .lead-close{display:inline-flex;align-items:center;justify-content:center;width:26px;min-height:26px;padding:0;border:0;color:#60727b;background:none}.lead-tooltip:not(.pinned) .lead-close{visibility:hidden}
 .lead-list{flex:1 1 auto;min-height:0;list-style:none;margin:0;padding:4px 0;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;touch-action:pan-y}.lead-list li{display:flex;gap:14px;justify-content:space-between;padding:3px 12px;line-height:1.5;white-space:nowrap}.lead-list b{font-weight:600}.lead-list b.mono{font-family:Consolas,monospace}.lead-list span{color:#718087}
 .metrics small{display:block;margin-top:5px;font-size:11px;color:#718087;min-height:14px}td.num,th.num{text-align:right}td.rank{color:#7a888e}.hint{font-size:11px;color:#728087;margin:8px 0 0}.details{margin-top:26px}.auto.disabled{opacity:.5}
+
+.menus{margin:22px 0 0}.menu-tiles{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px}
+.menu-tile{display:flex;flex-direction:column;align-items:flex-start;gap:4px;text-align:left;padding:10px 12px;border:1px solid #d5e0e4;border-radius:4px;background:#fff}
+.menu-tile span{font-size:12px;color:#56656d}.menu-tile strong{font-size:20px;color:#273942}.menu-tile small{font-size:11px;color:#718087}
+.menu-tile.selected{border-color:#81b9bd;background:#e8f5f5}.menu-tile.selected strong{color:#087e8b}
+@media(max-width:700px){.menu-tiles{grid-template-columns:repeat(3,minmax(0,1fr))}.menu-tile strong{font-size:17px}}
 @media(max-width:700px){header{padding:14px 16px;align-items:start}.account span{display:none}main{padding:16px}.metrics{grid-template-columns:repeat(3,minmax(0,1fr));gap:20px 10px}.metrics strong{font-size:23px}h1{font-size:17px}.tabs{gap:12px}.tabs button{font-size:12px;min-width:0}.filters label{flex:1;min-width:130px}.filters label:nth-of-type(n+3){min-width:90px}.filters input,.filters select{width:100%;max-width:none}.presets{width:100%}.status-row{align-items:start}.bar-item span{font-size:9px}.note{font-size:11px}.section-heading{align-items:start}}

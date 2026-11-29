@@ -13,6 +13,18 @@ export const MODEL_LABELS={
   kim_anal:'KIM_ANAL',kas:'KAS',kim_klps:'KIM_KLPS',um_anal:'UM_ANAL',ecmwf_ra:'ECMWF_RA',um_klps:'UM_KLPS',
   obs_upper:'OBS_UPPER',sat_gk2a:'SAT_GK2A',usst:'USST',edit_chart:'EDIT_CHART'
 };
+// Main menus in viewer order and the first-dropdown category names per menu (ids repeat across
+// menus, e.g. asia). Kept in sync with the viewer catalogs by a test.
+export const MENU_LABELS={edit:'편집일기도',analysis:'분석장',forecast:'예보장',hazard:'위험기상',ensemble:'앙상블'};
+export const CATEGORY_LABELS={
+  edit:{surf:'지상12',ghmd_s24:'지상24H예상',sfc3:'지상03',up92:'925hPa',up85:'850hPa',up70:'700hPa',up50:'500hPa',up30:'300hPa',up20:'200hPa',up10:'100hPa'},
+  analysis:{asia:'분석일기도',hkor:'분석일기도(한반도)',typh:'분석일기도(태풍영역)',kas0:'분석장 영역 일기도',axas:'보조분석도',nhem:'북반구분석도',rain24:'24시간강수',skewan:'분석단열선도',skewob:'관측단열선도',skewds:'하강단열선도',grtopo:'지형과바람',ssta:'해수면온도',dust:'황사일기도'},
+  forecast:{asia:'기본예상도',hkor:'기본예상도(한반도)',typh:'기본예상도(태풍영역)',lkor1:'국지모델(한반도)',lkor2:'국지모델(상세영역)',nhem:'북반구예상',radm:'구름모의영상',isen:'등온위면분석',wtem1:'상세-바람기온',wtem2:'상세바람-기온(확장영역)',skew:'예상단열선도',city:'연직시계열'},
+  hazard:{stbl:'안정도(대류)',stbk:'안정도(대류)-한반도',lgtn:'낙뢰',fogv:'안개',airq:'대기안정도'},
+  ensemble:{srf3:'EPS: EPSgram(단기:5.5일)',mrf6:'EPS: EPSgram(중기:12일)',lrf6:'EPS: EPSgram(중기:15일)',trd3:'EPS: 예측경향(단기:5.5일)',trd6:'EPS: 예측경향(중기:12일)',prob:'EPS: 예측경향(강수확률분포)',mp03:'EPS: 강수량(단기 3.5일)',mp06:'EPS: 강수량(단기 5.5일)',days:'EPS: 강수량(단기예보용)',mpda:'EPS: 강수량(중기)',prep:'EPS: 강수확률',snwp:'EPS: 강설확률',efie:'EPS: 극값예측지수(EFI)',stdv:'EPS: 평균/편차',spgt:'EPS: 스파게티',stmp:'EPS: Stamp map',nhem:'EPS: 북반구일기도',week:'EPS: 앙상블-주간예보',cnf1:'EPS: 주간강수신뢰도(일)',cnf2:'EPS: 주간강수신뢰도(오전/오후)',metg:'LENS: EPSgram(단기:3일)',rn03:'LENS: 강수량(3시간)',rn12:'LENS: 강수량(12시간)',rday:'LENS: 강수량(단기예보용)',pm03:'LENS: 강수량(확률매칭:3시간)',pm01:'LENS: 강수량(확률매칭:1시간)',prn3:'LENS: 강수확률(3시간)',prn1:'LENS: 강수확률(1시간)',psn3:'LENS: 강설확률(3시간)',psn1:'LENS: 강설확률(1시간)',pvis:'LENS: 시정확률(1시간)',fogf:'LENS: 시정확률-안개분율',pgst:'LENS: 강풍확률-강풍가이던스',mwnd:'LENS: 강풍확률-평균(mean)',sprd:'LENS: 평균/편차'}
+};
+export const menuLabel=menu=>MENU_LABELS[menu]||menu||'';
+export const categoryLabel=(menu,id)=>CATEGORY_LABELS[menu]?.[id]||id||'';
 const SYSTEM_FIRST=/^(GDAPS|RDAPS|LDAPS|KLAPS|VDAPS|EPSG|LENS|ANAL|KLPS)_(KIM|UM|UKUM|WRF)$/;
 
 export function modelLabel(id,label){
@@ -20,7 +32,14 @@ export function modelLabel(id,label){
   const value=String(label||id||'');
   return value.replace(SYSTEM_FIRST,'$2_$1');
 }
-const labelRows=rows=>{for(const row of rows) if('model_id' in row) row.model_label=modelLabel(row.model_id,row.model_label);return rows;};
+const labelRows=rows=>{
+  for(const row of rows){
+    if('model_id' in row) row.model_label=modelLabel(row.model_id,row.model_label);
+    if('menu' in row) row.menu_label=menuLabel(row.menu);
+    if('menu' in row && 'region' in row) row.category_label=categoryLabel(row.menu,row.region);
+  }
+  return rows;
+};
 
 // detail_label arrived after 0003; add it once per database so deploy order never breaks collection.
 const schemaReady=new WeakMap();
@@ -117,26 +136,33 @@ export async function statistics(db,scope){
       SUM(CASE WHEN outcome='view' THEN load_ms END) AS load_sum,
       COUNT(CASE WHEN outcome='view' THEN load_ms END) AS load_count
       FROM filtered GROUP BY day ORDER BY day`),
-    query(`, pairs AS MATERIALIZED (SELECT visitor_key,model_id,MAX(model_label) AS model_label,product_id,
+    query(`, pairs AS MATERIALIZED (SELECT visitor_key,menu,model_id,MAX(model_label) AS model_label,product_id,
       MAX(product_label) AS product_label,region,run_utc,detail_token,MAX(detail_label) AS detail_label
       FROM filtered WHERE outcome='view' GROUP BY visitor_key,series_key)
-      SELECT 'top' AS kind,model_id,MAX(model_label) AS model_label,product_id,MAX(product_label) AS product_label,region,
+      SELECT 'top' AS kind,menu,model_id,MAX(model_label) AS model_label,product_id,MAX(product_label) AS product_label,region,
         NULL AS detail_token,NULL AS detail_label,COUNT(*) AS series_views,COUNT(DISTINCT visitor_key) AS users,
-        COUNT(DISTINCT run_utc) AS cycles FROM pairs GROUP BY model_id,product_id,region
-      UNION ALL SELECT 'detail',NULL,NULL,product_id,MAX(product_label),NULL,detail_token,MAX(detail_label),
+        COUNT(DISTINCT run_utc) AS cycles FROM pairs GROUP BY menu,model_id,product_id,region
+      UNION ALL SELECT 'detail',menu,NULL,NULL,product_id,MAX(product_label),region,detail_token,MAX(detail_label),
         COUNT(*),COUNT(DISTINCT visitor_key),COUNT(DISTINCT model_id) FROM pairs WHERE detail_token<>''
-        GROUP BY product_id,detail_token
-      UNION ALL SELECT 'total',NULL,NULL,NULL,NULL,NULL,NULL,NULL,COUNT(*),COUNT(DISTINCT visitor_key),NULL FROM pairs`)
+        GROUP BY menu,region,product_id,detail_token
+      UNION ALL SELECT 'menu',menu,NULL,NULL,NULL,NULL,NULL,NULL,NULL,COUNT(*),COUNT(DISTINCT visitor_key),NULL FROM pairs GROUP BY menu
+      UNION ALL SELECT 'total',NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,COUNT(*),COUNT(DISTINCT visitor_key),NULL FROM pairs`)
   ]);
   const daily=dailyResult.results,rows=groupResult.results;
   const sum=key=>daily.reduce((total,item)=>total+Number(item[key]||0),0);
   const total=rows.find(row=>row.kind==='total')||{series_views:0,users:0};
-  const rank=(a,b)=>b.series_views-a.series_views||b.users-a.users||String(a.model_id||'').localeCompare(String(b.model_id||''))||
-    String(a.product_id).localeCompare(String(b.product_id))||String(a.region||a.detail_token).localeCompare(String(b.region||b.detail_token));
+  const text=value=>String(value??'');
+  const rank=(a,b)=>b.series_views-a.series_views||b.users-a.users||text(a.menu).localeCompare(text(b.menu))||
+    text(a.model_id).localeCompare(text(b.model_id))||text(a.region).localeCompare(text(b.region))||
+    text(a.product_id).localeCompare(text(b.product_id))||text(a.detail_token).localeCompare(text(b.detail_token));
   const strip=({kind,...row})=>row;
   const top=labelRows(rows.filter(row=>row.kind==='top').sort(rank).map(strip));
-  const details=rows.filter(row=>row.kind==='detail').sort(rank).slice(0,50)
-    .map(({kind,model_id,model_label,region,cycles,...row})=>({...row,models:cycles}));
+  const details=labelRows(rows.filter(row=>row.kind==='detail').sort(rank).slice(0,50)
+    .map(({kind,model_id,model_label,cycles,...row})=>({...row,models:cycles})));
+  // Every main menu in viewer order, including those with no views in the range.
+  const menuRows=rows.filter(row=>row.kind==='menu');
+  const menus=[...Object.keys(MENU_LABELS),...menuRows.map(row=>row.menu).filter(menu=>!Object.hasOwn(MENU_LABELS,menu))]
+    .map(menu=>{const row=menuRows.find(item=>item.menu===menu);return {menu,menu_label:menuLabel(menu),series_views:row?.series_views||0,users:row?.users||0};});
   const models=new Map();
   for(const row of top) models.set(row.model_id,{model_id:row.model_id,model_label:row.model_label,
     series_views:(models.get(row.model_id)?.series_views||0)+row.series_views});
@@ -144,7 +170,7 @@ export async function statistics(db,scope){
   return {
     overview:{views:sum('views'),users:total.users,series_views:total.series_views,missing:sum('missing'),
       compare_views:sum('compare_views'),average_load_ms:loadCount?sum('load_sum')/loadCount:null},
-    top:top.slice(0,50),details,daily:daily.map(({load_sum,load_count,...item})=>item),
+    top:top.slice(0,50),details,menus,daily:daily.map(({load_sum,load_count,...item})=>item),
     distribution:[...models.values()].sort((a,b)=>b.series_views-a.series_views),range:{start:scope.start,end:scope.end}};
 }
 
@@ -238,7 +264,7 @@ export async function groupedHistory(db,scope,cursor,limit=100){
 }
 
 export function csv(rows){
-  const names=['occurred_at','received_at','visitor_key','ip_address','city','country','outcome','menu','region','model_id','model_label','product_id','product_label',
+  const names=['occurred_at','received_at','visitor_key','ip_address','city','country','outcome','menu','menu_label','region','category_label','model_id','model_label','product_id','product_label',
     'detail_token','detail_label','run_utc','forecast_hour','valid_utc','view_context','load_ms','nickname','device_class'];
   const cell=value=>{
     let str=String(value ?? '');

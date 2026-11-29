@@ -1,5 +1,5 @@
 import {administrator,fingerprint} from './auth.js';
-import {cleanEvent,filters,insert,statistics,users,history,groupedHistory,saveNickname,csv,ensureSchema,RETENTION_DAYS} from './data.js';
+import {cleanEvent,filters,insert,statistics,users,history,groupedHistory,saveNickname,csv,ensureSchema,RETENTION_DAYS,MENU_LABELS,CATEGORY_LABELS} from './data.js';
 import {captureConnection,revealConnections,connectionRetention} from './connection.js';
 import {chartImage} from './chart-image.js';
 
@@ -74,7 +74,8 @@ async function admin(request,env){
     }catch{return json({error:'Invalid nickname'},400);}
   }
   if(request.method!=='GET') return json({error:'Method not allowed'},405);
-  if(route==='/admin/api/whoami') return json({email:owner.email,retention_days:retention(env),connection_retention_days:connectionRetention(env)});
+  if(route==='/admin/api/whoami') return json({email:owner.email,retention_days:retention(env),connection_retention_days:connectionRetention(env),
+    menus:MENU_LABELS,categories:CATEGORY_LABELS});
   if(route.startsWith('/admin/api/')){
     if(!env.DB) return json({error:'Database unavailable'},503);
     await ensureSchema(env.DB);
