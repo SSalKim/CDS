@@ -59,9 +59,10 @@ browser+series grouping), and auto refresh only runs for ranges that include tod
 
 Administrator nicknames are stored separately in `visitor_aliases` (migration
 0003), are never returned by public endpoints, and can be removed by saving an
-empty nickname. Grouped dashboard history merges the same browser/series/outcome/
-view context/source/device within the selected range and includes every lead in
-actual viewing order. Raw CSV remains event-level. Device classes are browser
+empty nickname. Grouped dashboard history merges the same browser/menu/region/model/
+product/initialization/outcome/view context/device within the selected range,
+whatever the image source or aux-panel selection, and lists every lead and every
+aux selection in actual viewing order. Raw CSV remains event-level. Device classes are browser
 estimates, not verified hardware identities.
 
 The chart-image endpoint accepts only allowlisted public KMA chart paths and

@@ -108,7 +108,8 @@ function placeLeads(){
   el.style.left=Math.max(8,Math.min(innerWidth-width-8,rect.left))+'px';
   el.style.top=Math.max(8,height<=below||below>=above?rect.bottom+4:rect.top-height-4)+'px';
 }
-function showLeads(button,list,pin){
+// spec: {title, name, rows:[{main, sub}]} — used for forecast leads and aux-panel selections.
+function showLeads(button,spec,pin){
   if(leadPopup.button===button){
     clearTimeout(leadPopup.timer);
     if(pin){leadPopup.pinned=true;leadPopup.el.classList.add('pinned');}
@@ -117,14 +118,14 @@ function showLeads(button,list,pin){
   hideLeads();
   const el=document.createElement('div');el.className='lead-tooltip';el.id='leadTooltip';el.setAttribute('role','tooltip');
   const head=document.createElement('div');head.className='lead-head';
-  const title=document.createElement('span');title.textContent=`예측시간 ${list.length}장 · 조회순`;
-  const close=document.createElement('button');close.type='button';close.className='lead-close';close.title='닫기';close.setAttribute('aria-label','예측시간 목록 닫기');
+  const title=document.createElement('span');title.textContent=spec.title;
+  const close=document.createElement('button');close.type='button';close.className='lead-close';close.title='닫기';close.setAttribute('aria-label',spec.name+' 목록 닫기');
   close.append(CDSAdminIcon('X'));close.onclick=()=>{hideLeads();refocus(button);};
   head.append(title,close);
   const items=document.createElement('ol');items.className='lead-list';
-  for(const entry of list){
-    const item=document.createElement('li');const hour=document.createElement('b');hour.textContent=lead(entry.hour);item.append(hour);
-    if(entry.valid_utc){const valid=document.createElement('span');valid.textContent=date(entry.valid_utc).slice(5)+' KST';item.append(valid);}
+  for(const row of spec.rows){
+    const item=document.createElement('li');const main=document.createElement('b');main.textContent=row.main;if(row.mono)main.className='mono';item.append(main);
+    if(row.sub){const sub=document.createElement('span');sub.textContent=row.sub;item.append(sub);}
     items.append(item);
   }
   el.append(head,items);
@@ -136,19 +137,37 @@ function showLeads(button,list,pin){
   button.setAttribute('aria-expanded','true');button.setAttribute('aria-describedby','leadTooltip');
   placeLeads();
 }
+function listButton(className,count,label,spec){
+  const button=document.createElement('button');button.type='button';button.className=className;button.textContent=`[${count}]`;
+  button.setAttribute('aria-label',label);button.setAttribute('aria-expanded','false');
+  button.addEventListener('pointerenter',event=>{if(event.pointerType==='mouse')showLeads(button,spec,false);});
+  button.addEventListener('pointerleave',event=>{if(event.pointerType==='mouse')scheduleHideLeads();});
+  button.addEventListener('focus',()=>{if(quietFocus!==button&&button.matches(':focus-visible'))showLeads(button,spec,false);});
+  button.addEventListener('blur',event=>{if(!leadPopup.el?.contains(event.relatedTarget)&&!hovered())scheduleHideLeads();});
+  button.addEventListener('click',()=>{if(leadPopup.button===button&&leadPopup.pinned)hideLeads();else showLeads(button,spec,true);});
+  return button;
+}
+const detailText=entry=>entry.label||entry.detail_label||entry.token||entry.detail_token||'';
 function forecastCell(tr,item){
   const list=item.forecasts||[{hour:item.forecast_hour,valid_utc:item.valid_utc}];
   const td=cell(tr,lead(list[0]?.hour));
-  if(list.length>1){
-    const button=document.createElement('button');button.type='button';button.className='lead-count';button.textContent=`[${list.length}]`;
-    button.setAttribute('aria-label',`조회 ${list.length}장, 예측시간 목록`);button.setAttribute('aria-expanded','false');
-    button.addEventListener('pointerenter',event=>{if(event.pointerType==='mouse')showLeads(button,list,false);});
-    button.addEventListener('pointerleave',event=>{if(event.pointerType==='mouse')scheduleHideLeads();});
-    button.addEventListener('focus',()=>{if(quietFocus!==button&&button.matches(':focus-visible'))showLeads(button,list,false);});
-    button.addEventListener('blur',event=>{if(!leadPopup.el?.contains(event.relatedTarget)&&!hovered())scheduleHideLeads();});
-    button.addEventListener('click',()=>{if(leadPopup.button===button&&leadPopup.pinned)hideLeads();else showLeads(button,list,true);});
-    td.append(button);
+  // A row can hold several aux selections; only offer the lead list when the leads themselves differ.
+  if(list.length>1&&new Set(list.map(entry=>String(entry.hour))).size>1){
+    const several=(item.details||[]).length>1;
+    const rows=list.map(entry=>({mono:true,main:lead(entry.hour),sub:[several?detailText(entry):'',entry.valid_utc?date(entry.valid_utc).slice(5)+' KST':''].filter(Boolean).join(' · ')}));
+    td.append(listButton('lead-count',list.length,`조회 ${list.length}장, 예측시간 목록`,{title:`예측시간 ${list.length}장 · 조회순`,name:'예측시간',rows}));
   }
+}
+function productCell(tr,item){
+  const product=cell(tr,item.product_label||item.product_id);const sub=document.createElement('span');sub.className='secondary';
+  const details=item.details?.length?item.details:(item.detail_token?[{token:item.detail_token,label:item.detail_label}]:[]);
+  sub.textContent=[region(item.region),item.view_context==='compare'?'비교':'단일',details[0]?detailText(details[0]):''].filter(Boolean).join(' · ');
+  if(details.length)product.title='보조 선택: '+details.map(detailText).join(', ');
+  if(details.length>1){
+    const rows=details.map(entry=>({main:detailText(entry),sub:entry.views>1?`${number(entry.views)}회`:''}));
+    sub.append(listButton('detail-count',details.length,`보조 선택 ${details.length}개 목록`,{title:`보조 선택 ${details.length}개 · 조회순`,name:'보조 선택',rows}));
+  }
+  product.append(sub);
 }
 document.addEventListener('pointerdown',event=>{if(leadPopup.el&&!leadPopup.el.contains(event.target)&&!leadPopup.button?.contains(event.target))hideLeads();});
 document.addEventListener('keydown',event=>{if(event.key==='Escape'&&leadPopup.el){const button=leadPopup.button;hideLeads();refocus(button);}});
@@ -162,9 +181,7 @@ function showHistory(data,append){
     if(item.view_count>1)stamp.title=date(item.first_seen,'Asia/Seoul',true)+' ~ '+date(item.occurred_at,'Asia/Seoul',true);
     userButton(tr,item.visitor_key,item.nickname);
     cell(tr,item.ip_address||'기록 없음','ip-address');cell(tr,locationLabel(item));cell(tr,item.model_label||item.model_id);
-    const product=cell(tr,item.product_label||item.product_id);const sub=document.createElement('span');sub.className='secondary';
-    sub.textContent=[region(item.region),item.view_context==='compare'?'비교':'단일',item.detail_label||item.detail_token].filter(Boolean).join(' · ');
-    if(item.detail_label||item.detail_token)product.title='보조 선택: '+(item.detail_label||item.detail_token);product.append(sub);
+    productCell(tr,item);
     cell(tr,date(item.run_utc,'UTC'));forecastCell(tr,item);
     cell(tr,date(item.forecasts?.[0]?.valid_utc||item.valid_utc));cell(tr,device(item.device_class));cell(tr,item.outcome==='view'?'조회':'미표출');body.append(tr);}
   if(!body.children.length)empty(body,11);cursor=data.next;$('more').hidden=!cursor;
