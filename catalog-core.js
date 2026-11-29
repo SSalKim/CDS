@@ -84,6 +84,39 @@ return MODELS[modelId]?.timelineName || MODELS[modelId]?.name || modelId;
 }
 
 
+/* One label per model for usage statistics: the model-menu name (e.g. KIM_GDAPS), in single and compare views alike. */
+function getAnalyticsModelLabel(modelId=currentModel){
+
+if(typeof getModelDisplayLabel==='function'){
+return getModelDisplayLabel(modelId);
+}
+
+let groups=typeof modelGroups!=='undefined' && Array.isArray(modelGroups) ? modelGroups : [];
+for(let group of groups){
+for(let model of group.models || []){
+if(model[0]===modelId) return model[1];
+}
+}
+
+return getCurrentModelName(modelId);
+
+}
+
+
+function getAnalyticsDetailLabel(detailToken){
+
+if(!detailToken) return '';
+
+try{
+return typeof getCurrentAuxAnalyticsLabel==='function' ? (getCurrentAuxAnalyticsLabel() || '') : '';
+}
+catch(error){
+return '';
+}
+
+}
+
+
 function getCurrentProductLabel(product=getCurrentProduct()){
 
 return product?.label || '현재 선택한 산출자료';

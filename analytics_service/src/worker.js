@@ -1,5 +1,5 @@
 import {administrator,fingerprint} from './auth.js';
-import {cleanEvent,filters,insert,statistics,users,history,groupedHistory,saveNickname,csv,RETENTION_DAYS} from './data.js';
+import {cleanEvent,filters,insert,statistics,users,history,groupedHistory,saveNickname,csv,ensureSchema,RETENTION_DAYS} from './data.js';
 import {captureConnection,revealConnections,connectionRetention} from './connection.js';
 import {chartImage} from './chart-image.js';
 
@@ -48,6 +48,7 @@ async function collect(request,env){
   const visitor=await fingerprint(env.HMAC_SECRET,'browser:'+payload.client_id);
   const session=await fingerprint(env.HMAC_SECRET,'session:'+payload.client_id+':'+payload.session_id);
   const connection=await captureConnection(request,env);
+  await ensureSchema(env.DB);
   const statements=[];
   for(const event of events){
     const series=await fingerprint(env.HMAC_SECRET,JSON.stringify([event.menu,event.region,event.model_id,
@@ -76,6 +77,7 @@ async function admin(request,env){
   if(route==='/admin/api/whoami') return json({email:owner.email,retention_days:retention(env),connection_retention_days:connectionRetention(env)});
   if(route.startsWith('/admin/api/')){
     if(!env.DB) return json({error:'Database unavailable'},503);
+    await ensureSchema(env.DB);
     let scope;
     try{scope=filters(url,Date.now(),retention(env));}
     catch{return json({error:'Invalid date range or filter'},400);}
@@ -110,7 +112,7 @@ export default {
       const url=new URL(request.url);
       if(url.pathname==='/collect') return await collect(request,env);
       if(url.pathname==='/chart-image') return await chartImage(request,env);
-      if(url.pathname==='/health') return json({service:'cds-usage-analytics',version:3});
+      if(url.pathname==='/health') return json({service:'cds-usage-analytics',version:4});
       if(url.pathname==='/admin' || url.pathname.startsWith('/admin/')) return await admin(request,env);
       return json({error:'Not found'},404);
     }catch{return json({error:'Service temporarily unavailable'},503);}

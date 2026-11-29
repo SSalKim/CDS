@@ -101,7 +101,7 @@ assert.match(await admin.locator('#userRows').textContent(),/모바일/);
 await admin.screenshot({path:path.join(output,'analytics-nickname-desktop.png')});
 await admin.getByRole('button',{name:'예보 사용자 A',exact:true}).click();await admin.locator('.lead-count').waitFor();
 assert.equal(await admin.locator('#historyRows tr').count(),1);assert.equal(await admin.locator('.lead-count').textContent(),'[6]');
-await admin.locator('.lead-count').hover();assert.equal(await admin.locator('.lead-tooltip').textContent(),'+000\n+003\n+012\n+120\n+240\n+084');
+await admin.locator('.lead-count').hover();assert.deepEqual(await admin.locator('.lead-tooltip .lead-list b').allTextContents(),['+000','+003','+012','+120','+240','+084']);
 await admin.screenshot({path:path.join(output,'analytics-grouped-history.png')});
 await admin.setViewportSize({width:390,height:844});await admin.getByRole('button',{name:'사용자별 이력',exact:true}).click();
 await admin.screenshot({path:path.join(output,'analytics-mobile.png')});
