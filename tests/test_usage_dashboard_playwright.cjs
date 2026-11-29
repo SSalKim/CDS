@@ -27,6 +27,9 @@ for(let index=0;index<40;index++){const hour=index*6;await add('a','long',{forec
 await add('b','compare',{model_label:'KIM_GDAPS',view_context:'compare'});
 await add('b','skewt',{product_id:'skewt',product_label:'예상단열선도',detail_token:'47108',detail_label:'지점 108 서울'});
 await add('a','skewt-old',{product_id:'skewt',product_label:'예상단열선도',detail_token:'47159'});
+// Same browser, model, run and product; only the station differs -> one history row with an aux list.
+await add('b','skewt-busan',{product_id:'skewt',product_label:'예상단열선도',detail_token:'47159',detail_label:'지점 159 부산'});
+await add('b','skewt',{product_id:'skewt',product_label:'예상단열선도',detail_token:'47108',detail_label:'지점 108 서울'});
 const env={DB:db,LOCAL_PREVIEW:'true',ASSETS:{async fetch(request){const name=new URL(request.url).pathname;const file=path.join(root,'analytics_service/web',name==='/'?'index.html':name.slice(1));
   return new Response(fs.readFileSync(file),{headers:{'Content-Type':types[path.extname(file)]}});}}};
 const browser=await chromium.launch({headless:true,channel:process.env.PLAYWRIGHT_CHANNEL||'msedge'});
@@ -51,13 +54,23 @@ try{
   assert.deepEqual(await page.locator('#topRows tr').evaluateAll(rows=>rows.map(row=>row.cells[1].textContent)),['KIM_GDAPS','KIM_GDAPS']);
   assert.deepEqual(await page.locator('select[name=model_id] option').allTextContents(),['전체 모델','KIM_GDAPS']);
   assert.match(await page.locator('#viewsNote').textContent(),/비교 화면 1회/);
-  assert.deepEqual(await page.locator('#detailRows tr').evaluateAll(rows=>rows.map(row=>row.cells[2].textContent)),['지점 108 서울','47159']);
+  assert.deepEqual(await page.locator('#detailRows tr').evaluateAll(rows=>rows.map(row=>row.cells[2].textContent)),['지점 159 부산','지점 108 서울']);
   await page.screenshot({path:path.join(output,'overview-desktop.png'),fullPage:true});
 
   await page.getByRole('button',{name:'전체 조회 이력',exact:true}).click();
   const button=page.locator('.lead-count');await button.waitFor();
   assert.equal(await button.textContent(),'[40]');
   assert.match(await page.locator('#historyRows').textContent(),/지점 108 서울/);
+  assert.equal(await page.locator('#historyRows tr').count(),4,'Station-only differences share one row');
+  const aux=page.locator('.detail-count');assert.equal(await aux.count(),1);assert.equal(await aux.textContent(),'[2]');
+  assert.equal(await page.locator('#historyRows tr').filter({has:aux}).locator('.lead-count').count(),0,'Same lead: no lead list');
+  await aux.hover();await popup(page).waitFor();
+  assert.deepEqual(await page.locator('.lead-tooltip .lead-list b').allTextContents(),['지점 108 서울','지점 159 부산']);
+  assert.deepEqual(await page.locator('.lead-tooltip .lead-list span').allTextContents(),['2회']);
+  assert.match(await page.locator('.lead-tooltip .lead-head').textContent(),/보조 선택 2개/);
+  await page.screenshot({path:path.join(output,'aux-popup.png')});
+  await aux.click();await page.mouse.move(5,5);await page.waitForTimeout(450);assert.equal(await popup(page).count(),1,'Pinned aux list stays');
+  await page.keyboard.press('Escape');assert.equal(await popup(page).count(),0);
   // Hover opens it; moving the pointer onto the popup (across the gap) and scrolling keeps it open.
   await button.hover();await popup(page).waitFor();
   const list=page.locator('.lead-list');

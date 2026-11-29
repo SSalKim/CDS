@@ -191,8 +191,9 @@ export async function saveNickname(db,key,value){
 }
 
 export async function groupedHistory(db,scope,cursor,limit=100){
-  // image_source is not shown, so it must not split one visible history row into look-alike duplicates.
-  const partition='visitor_key,series_key,outcome,view_context,device_class';
+  // One row per browser and chart series, ignoring what the table does not show (image_source) and the
+  // aux-panel selection (station, level...), which is listed per row like the leads.
+  const partition='visitor_key,menu,region,model_id,product_id,run_utc,outcome,view_context,device_class';
   const cte=`WITH filtered AS (SELECT * FROM events WHERE ${scope.where}), ranked AS
     (SELECT *,ROW_NUMBER() OVER (PARTITION BY ${partition} ORDER BY occurred_at DESC,event_id DESC) AS rn,
     COUNT(*) OVER (PARTITION BY ${partition}) AS view_count,
@@ -210,18 +211,27 @@ export async function groupedHistory(db,scope,cursor,limit=100){
   if(rows.length){
     const keys=partition.split(',');
     const queries=[];
-    for(let index=0;index<rows.length;index+=10){
-      const batch=rows.slice(index,index+10);
-      const conditions=batch.map(()=>'(visitor_key=? AND series_key=? AND outcome=? AND view_context=? AND device_class=?)');
-      queries.push(db.prepare(`SELECT ${partition},forecast_hour,valid_utc,occurred_at FROM events
+    // 8 groups x 9 keys + at most 7 filter values stays under D1's 100 bound parameters.
+    for(let index=0;index<rows.length;index+=8){
+      const batch=rows.slice(index,index+8);
+      const conditions=batch.map(()=>'('+keys.map(key=>key+'=?').join(' AND ')+')');
+      queries.push(db.prepare(`SELECT ${partition},forecast_hour,valid_utc,occurred_at,detail_token,detail_label FROM events
         WHERE ${scope.where} AND (${conditions.join(' OR ')}) ORDER BY occurred_at,event_id`)
         .bind(...scope.args,...batch.flatMap(row=>keys.map(key=>row[key]))));
     }
     const details=await db.batch(queries);
     const identity=row=>JSON.stringify(keys.map(key=>row[key]));
     const groups=new Map(rows.map(row=>[identity(row),row]));
-    rows.forEach(row=>{row.forecasts=[];delete row.rn;});
-    for(const detail of details)for(const item of detail.results) groups.get(identity(item)).forecasts.push({hour:item.forecast_hour,valid_utc:item.valid_utc,occurred_at:item.occurred_at});
+    rows.forEach(row=>{row.forecasts=[];row.details=[];delete row.rn;});
+    for(const detail of details)for(const item of detail.results){
+      const row=groups.get(identity(item));
+      row.forecasts.push({hour:item.forecast_hour,valid_utc:item.valid_utc,occurred_at:item.occurred_at,
+        detail_token:item.detail_token||'',detail_label:item.detail_label||''});
+      if(!item.detail_token) continue;
+      const known=row.details.find(entry=>entry.token===item.detail_token);
+      if(known){known.views++;known.label||=item.detail_label||'';}
+      else row.details.push({token:item.detail_token,label:item.detail_label||'',views:1});
+    }
   }
   const last=rows.at(-1);
   return {rows,next:result.results.length>limit && last?`${last.occurred_at}:${last.event_id}`:null};

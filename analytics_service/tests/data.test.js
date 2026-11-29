@@ -189,3 +189,22 @@ test('schema upgrade adds detail_label once on databases created before migratio
  assert.equal((await db.prepare('SELECT detail_label FROM events').all()).results[0].detail_label,'지점');
  assert.deepEqual((await db.prepare('SELECT name FROM d1_migrations').all()).results.map(row=>row.name),['0004_detail_label.sql']);
 });
+test('grouped history merges rows that differ only by aux selection and lists the selections in order',async()=>{
+ const db=database(),scope=filters(new URL('https://test/?start=2026-11-17&end=2026-11-17'),now),key='a'.repeat(64);
+ const add=(index,series,extra)=>insert(db,{...event({product_id:'skewt',product_label:'예상단열선도',occurred_at:now+index,...extra}),visitor_key:key,session_key:'s',series_key:series}).run();
+ await add(0,'seoul',{detail_token:'47108',detail_label:'지점 108 서울'});await add(1,'busan',{detail_token:'47159'});
+ await add(2,'busan',{detail_token:'47159',detail_label:'지점 159 부산',forecast_hour:27});await add(3,'seoul',{detail_token:'47108',detail_label:'지점 108 서울'});
+ await add(4,'other-run',{detail_token:'47108',run_utc:'2026-11-17T06:00:00Z'});await add(5,'gph',{product_id:'gph500',product_label:'500 고도'});
+ const rows=(await groupedHistory(db,scope,null,10)).rows;
+ assert.equal(rows.length,3,'skewt same run merges; other run and other product stay separate');
+ const skew=rows.find(row=>row.product_id==='skewt'&&row.run_utc==='2026-11-17T00:00:00.000Z');
+ assert.equal(skew.view_count,4);
+ assert.deepEqual(skew.details,[{token:'47108',label:'지점 108 서울',views:2},{token:'47159',label:'지점 159 부산',views:2}]);
+ assert.deepEqual(skew.forecasts.map(item=>[item.hour,item.detail_token]),[[24,'47108'],[24,'47159'],[27,'47159'],[24,'47108']]);
+ assert.deepEqual(rows.find(row=>row.product_id==='gph500').details,[]);
+ // 20 groups with all filters set still keep every detail query under D1's parameter limit.
+ const many=database(),limited={...db,prepare(sql){const statement=many.prepare(sql);return {...statement,bind(...values){assert(values.length<=100,'D1 parameter limit');return statement.bind(...values);}};}};
+ for(let index=0;index<20;index++) await insert(many,{...event({run_utc:new Date(Date.parse('2026-11-16T00:00:00Z')+index*3600000).toISOString(),occurred_at:now+index}),visitor_key:key,session_key:'s',series_key:'k'+index}).run();
+ const full=filters(new URL('https://test/?start=2026-11-17&end=2026-11-17&model_id=gfs&region=asia&menu=forecast&product_id=gph500&visitor_key='+key),now);
+ assert.equal((await groupedHistory(limited,full,null,20)).rows.length,20);
+});
