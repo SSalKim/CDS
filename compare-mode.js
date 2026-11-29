@@ -1823,6 +1823,7 @@ detailToken=typeof getCurrentAuxToken==='function' ? (getCurrentAuxToken() || ''
 catch(error){
 detailToken='';
 }
+let detailLabel=typeof getAnalyticsDetailLabel==='function' ? getAnalyticsDetailLabel(detailToken) : '';
 
 let category=product?.category || '';
 let productId=product?.id || currentProduct || '';
@@ -1844,7 +1845,7 @@ category,
 product_id:productId,
 product_name:product?.label || productId,
 model_id:modelId,
-model_name:typeof getModelDisplayLabel==='function' ? getModelDisplayLabel(modelId) : modelId,
+model_name:typeof getAnalyticsModelLabel==='function' ? getAnalyticsModelLabel(modelId) : modelId,
 forecast_hour:Number(forecastHour),
 run_utc:payload.runUTC instanceof Date && !Number.isNaN(payload.runUTC.getTime()) ? payload.runUTC.toISOString() : '',
 valid_utc:payload.runUTC instanceof Date && !Number.isNaN(payload.runUTC.getTime())
@@ -1852,6 +1853,7 @@ valid_utc:payload.runUTC instanceof Date && !Number.isNaN(payload.runUTC.getTime
 analytics_version:4,
 load_ms:payload.loadMs,
 detail_token:detailToken,
+detail_label:detailLabel,
 view_context:'compare',
 image_source:window.CDSAnalytics.sourceFromUrl(payload.urls?.[0] || ''),
 url_count:Array.isArray(payload.urls) ? payload.urls.length : 0,

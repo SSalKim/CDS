@@ -538,6 +538,7 @@ detailToken=typeof getCurrentAuxToken==='function' ? (getCurrentAuxToken() || ''
 catch(error){
 detailToken='';
 }
+let detailLabel=typeof getAnalyticsDetailLabel==='function' ? getAnalyticsDetailLabel(detailToken) : '';
 
 let productKey=[
 currentMainMenu || '',
@@ -555,13 +556,14 @@ category,
 product_id:productId,
 product_name:product?.label || productId,
 model_id:modelId,
-model_name:typeof getCurrentModelName==='function' ? getCurrentModelName(modelId) : modelId,
+model_name:typeof getAnalyticsModelLabel==='function' ? getAnalyticsModelLabel(modelId) : modelId,
 forecast_hour:lead,
 run_utc:runUTC instanceof Date && !Number.isNaN(runUTC.getTime()) ? runUTC.toISOString() : '',
 valid_utc:validUTC ? validUTC.toISOString() : '',
 analytics_version:4,
 load_ms:Number.isFinite(loadMs) ? Math.round(loadMs) : undefined,
 detail_token:detailToken,
+detail_label:detailLabel,
 view_context:viewContext,
 image_source:getAnalyticsUrlSource(urls),
 url_count:Array.isArray(urls) ? urls.length : 0,

@@ -111,7 +111,7 @@ menu:clean(params.menu,30),region:clean(params.category,40),product_id:clean(par
 product_label:clean(params.product_label || params.product_name),model_id:clean(params.model_id,50),
 model_label:clean(params.model_name,80),run_utc:clean(params.run_utc,30),valid_utc:clean(params.valid_utc,30),
 forecast_hour:params.forecast_hour!==undefined && Number.isFinite(lead) ? lead : null,
-detail_token:clean(params.detail_token,60),view_context:params.view_context==='compare' ? 'compare' : 'single',
+detail_token:clean(params.detail_token,60),detail_label:clean(params.detail_label,80),view_context:params.view_context==='compare' ? 'compare' : 'single',
 image_source:clean(params.image_source,60),loaded_count:Number(params.loaded_count || 0),
 expected_count:Number(params.url_count || 0),load_ms:Number.isFinite(params.load_ms) ? params.load_ms : null,
 device_class:deviceClass()};

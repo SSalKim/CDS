@@ -20,6 +20,8 @@ const params={menu:'forecast',category:'asia',model_id:'gfs',model_name:'GFS',pr
  assert.equal(active.calls.length,1);assert.equal(active.calls[0].body.events[0].forecast_hour,24);
  assert.equal(active.calls[0].body.events[0].email,undefined);assert.equal(active.calls[0].body.events[0].image_url,undefined);
  assert.equal(active.calls[0].credentials,'omit');
+ const aux=environment();aux.context.CDSUsage.record('cds_product_view',{...params,detail_token:'47108',detail_label:'지점 108 서울'});await aux.context.CDSUsage.flush();
+ assert.equal(aux.calls[0].body.events[0].detail_token,'47108');assert.equal(aux.calls[0].body.events[0].detail_label,'지점 108 서울');
  for(const [agent,expected] of [['Mozilla/5.0 (iPhone) Mobile','mobile'],['Mozilla/5.0 (Android) Mobile','mobile'],['Mozilla/5.0 (iPad)','tablet'],['Mozilla/5.0 (Windows NT 10.0)','desktop']]){
  const state=environment();state.context.navigator.userAgent=agent;state.context.CDSUsage.record('cds_product_view',params);await state.context.CDSUsage.flush();assert.equal(state.calls[0].body.events[0].device_class,expected);
  }

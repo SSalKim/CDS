@@ -1,5 +1,40 @@
 export const RETENTION_DAYS=90;
 const DAY=86400000;
+
+// One display name per model id, mirroring the viewer's model menu (model-menu.js).
+// Older single-view events sent the catalog name (e.g. GDAPS_KIM) while compare view
+// sent the menu name (KIM_GDAPS); the dashboard always shows the canonical one.
+export const MODEL_LABELS={
+  kim_gdps:'KIM_GDAPS',ukmo:'UKUM',ecmwf:'ECMWF',aifs:'AIFS',gfs:'GFS',aigfs:'AIGFS',cmc:'CMC',icon:'ICON',
+  kim_rdps:'KIM_RDAPS',kim_ldps:'KIM_LDAPS',kim_klfs:'KIM_KLAPS',
+  kim_epsg:'KIM_EPSG',ukmo_epsg:'UKUM_EPSG',ecmwf_eps:'ECMWF_EPS',kim_lens:'KIM_LENS',
+  um_gdps:'UM_GDAPS',um_rdps:'UM_RDAPS',kwrf_rdps:'WRF_RDAPS',um_ldps:'UM_LDAPS',um_klfs:'UM_KLAPS',um_vdps:'UM_VDAPS',
+  um_epsg:'UM_EPSG',um_lens:'UM_LENS',
+  kim_anal:'KIM_ANAL',kas:'KAS',kim_klps:'KIM_KLPS',um_anal:'UM_ANAL',ecmwf_ra:'ECMWF_RA',um_klps:'UM_KLPS',
+  obs_upper:'OBS_UPPER',sat_gk2a:'SAT_GK2A',usst:'USST',edit_chart:'EDIT_CHART'
+};
+const SYSTEM_FIRST=/^(GDAPS|RDAPS|LDAPS|KLAPS|VDAPS|EPSG|LENS|ANAL|KLPS)_(KIM|UM|UKUM|WRF)$/;
+
+export function modelLabel(id,label){
+  if(Object.hasOwn(MODEL_LABELS,id)) return MODEL_LABELS[id];
+  const value=String(label||id||'');
+  return value.replace(SYSTEM_FIRST,'$2_$1');
+}
+const labelRows=rows=>{for(const row of rows) if('model_id' in row) row.model_label=modelLabel(row.model_id,row.model_label);return rows;};
+
+// detail_label arrived after 0003; add it once per database so deploy order never breaks collection.
+const schemaReady=new WeakMap();
+export function ensureSchema(db){
+  if(!schemaReady.has(db)) schemaReady.set(db,(async()=>{
+    const info=await db.prepare('PRAGMA table_info(events)').all();
+    if(info.results.some(column=>column.name==='detail_label')) return;
+    try{await db.prepare('ALTER TABLE events ADD COLUMN detail_label TEXT').run();}
+    catch(error){if(!/duplicate column/i.test(String(error?.message||error))) throw error;}
+    // Mark migration 0004 as applied so a later `wrangler d1 migrations apply` does not repeat it.
+    try{await db.prepare("INSERT OR IGNORE INTO d1_migrations (name) VALUES ('0004_detail_label.sql')").run();}catch{}
+  })().catch(error=>{schemaReady.delete(db);throw error;}));
+  return schemaReady.get(db);
+}
 const text=(value,max)=>typeof value==='string' ? value.trim().replace(/[\u0000-\u001f\u007f]/g,'').slice(0,max) : '';
 
 function iso(value){
@@ -17,7 +52,7 @@ export function cleanEvent(value,now=Date.now()){
   if(!Number.isSafeInteger(occurred) || occurred<now-DAY || occurred>now+300000) throw new Error('Invalid event time');
   const event={event_id:value.event_id,occurred_at:occurred,received_at:now,outcome:value.outcome};
   for(const [name,max] of Object.entries({menu:30,region:40,product_id:60,product_label:100,model_id:50,
-    model_label:80,detail_token:60,image_source:60})) event[name]=text(value[name],max);
+    model_label:80,detail_token:60,detail_label:80,image_source:60})) event[name]=text(value[name],max);
   for(const name of ['menu','region','product_id','model_id']){
     if(!/^[a-z0-9_-]+$/i.test(event[name])) throw new Error('Invalid chart field');
   }
@@ -61,38 +96,56 @@ export function filters(url,now=Date.now(),retention=RETENTION_DAYS){
 
 const columns=['event_id','occurred_at','received_at','visitor_key','session_key','series_key','outcome','menu',
   'region','product_id','product_label','model_id','model_label','run_utc','forecast_hour','valid_utc','detail_token',
-  'view_context','image_source','loaded_count','expected_count','load_ms','device_class','connection_ciphertext'];
+  'view_context','image_source','loaded_count','expected_count','load_ms','device_class','connection_ciphertext','detail_label'];
 
 export function insert(db,event){
   return db.prepare(`INSERT INTO events (${columns.join(',')}) VALUES (${columns.map(()=>'?').join(',')})
     ON CONFLICT(event_id) DO NOTHING`).bind(...columns.map(key=>event[key] ?? null));
 }
 
+// Two scans of the selected range: per-day totals, and one browser+series grouping that feeds
+// the overall distinct counts, product TOP and aux-selection TOP (previously five scans).
 export async function statistics(db,scope){
   const cte=`WITH filtered AS (SELECT * FROM events WHERE ${scope.where})`;
   const query=sql=>db.prepare(`${cte} ${sql}`).bind(...scope.args);
-  const results=await db.batch([
-    query(`SELECT COUNT(CASE WHEN outcome='view' THEN 1 END) AS views,
-      COUNT(DISTINCT CASE WHEN outcome='view' THEN visitor_key END) AS users,
-      COUNT(DISTINCT CASE WHEN outcome='view' THEN session_key END) AS sessions,
-      COUNT(CASE WHEN outcome='missing' THEN 1 END) AS missing,
-      AVG(CASE WHEN outcome='view' THEN load_ms END) AS average_load_ms,
-      (SELECT COUNT(*) FROM (SELECT visitor_key,series_key FROM filtered WHERE outcome='view'
-       GROUP BY visitor_key,series_key)) AS series_views FROM filtered`),
-    query(`SELECT model_id,MAX(model_label) AS model_label,product_id,MAX(product_label) AS product_label,region,
-      COUNT(*) AS series_views,COUNT(DISTINCT visitor_key) AS users,COUNT(DISTINCT run_utc) AS cycles FROM
-      (SELECT visitor_key,series_key,model_id,model_label,product_id,product_label,region,run_utc
-       FROM filtered WHERE outcome='view' GROUP BY visitor_key,series_key)
-      GROUP BY model_id,product_id,region ORDER BY series_views DESC,model_id,product_id LIMIT 50`),
+  const [dailyResult,groupResult]=await db.batch([
     query(`SELECT strftime('%Y-%m-%d',occurred_at/1000,'unixepoch','+9 hours') AS day,
       COUNT(CASE WHEN outcome='view' THEN 1 END) AS views,
       COUNT(DISTINCT CASE WHEN outcome='view' THEN visitor_key END) AS users,
-      COUNT(CASE WHEN outcome='missing' THEN 1 END) AS missing FROM filtered GROUP BY day ORDER BY day`),
-    query(`SELECT model_id,MAX(model_label) AS model_label,region,view_context,COUNT(*) AS views
-      FROM filtered WHERE outcome='view' GROUP BY model_id,region,view_context ORDER BY views DESC LIMIT 100`)
+      COUNT(CASE WHEN outcome='missing' THEN 1 END) AS missing,
+      COUNT(CASE WHEN outcome='view' AND view_context='compare' THEN 1 END) AS compare_views,
+      SUM(CASE WHEN outcome='view' THEN load_ms END) AS load_sum,
+      COUNT(CASE WHEN outcome='view' THEN load_ms END) AS load_count
+      FROM filtered GROUP BY day ORDER BY day`),
+    query(`, pairs AS MATERIALIZED (SELECT visitor_key,model_id,MAX(model_label) AS model_label,product_id,
+      MAX(product_label) AS product_label,region,run_utc,detail_token,MAX(detail_label) AS detail_label
+      FROM filtered WHERE outcome='view' GROUP BY visitor_key,series_key)
+      SELECT 'top' AS kind,model_id,MAX(model_label) AS model_label,product_id,MAX(product_label) AS product_label,region,
+        NULL AS detail_token,NULL AS detail_label,COUNT(*) AS series_views,COUNT(DISTINCT visitor_key) AS users,
+        COUNT(DISTINCT run_utc) AS cycles FROM pairs GROUP BY model_id,product_id,region
+      UNION ALL SELECT 'detail',NULL,NULL,product_id,MAX(product_label),NULL,detail_token,MAX(detail_label),
+        COUNT(*),COUNT(DISTINCT visitor_key),COUNT(DISTINCT model_id) FROM pairs WHERE detail_token<>''
+        GROUP BY product_id,detail_token
+      UNION ALL SELECT 'total',NULL,NULL,NULL,NULL,NULL,NULL,NULL,COUNT(*),COUNT(DISTINCT visitor_key),NULL FROM pairs`)
   ]);
-  return {overview:results[0].results[0],top:results[1].results,daily:results[2].results,
-    distribution:results[3].results,range:{start:scope.start,end:scope.end}};
+  const daily=dailyResult.results,rows=groupResult.results;
+  const sum=key=>daily.reduce((total,item)=>total+Number(item[key]||0),0);
+  const total=rows.find(row=>row.kind==='total')||{series_views:0,users:0};
+  const rank=(a,b)=>b.series_views-a.series_views||b.users-a.users||String(a.model_id||'').localeCompare(String(b.model_id||''))||
+    String(a.product_id).localeCompare(String(b.product_id))||String(a.region||a.detail_token).localeCompare(String(b.region||b.detail_token));
+  const strip=({kind,...row})=>row;
+  const top=labelRows(rows.filter(row=>row.kind==='top').sort(rank).map(strip));
+  const details=rows.filter(row=>row.kind==='detail').sort(rank).slice(0,50)
+    .map(({kind,model_id,model_label,region,cycles,...row})=>({...row,models:cycles}));
+  const models=new Map();
+  for(const row of top) models.set(row.model_id,{model_id:row.model_id,model_label:row.model_label,
+    series_views:(models.get(row.model_id)?.series_views||0)+row.series_views});
+  const loadCount=sum('load_count');
+  return {
+    overview:{views:sum('views'),users:total.users,series_views:total.series_views,missing:sum('missing'),
+      compare_views:sum('compare_views'),average_load_ms:loadCount?sum('load_sum')/loadCount:null},
+    top:top.slice(0,50),details,daily:daily.map(({load_sum,load_count,...item})=>item),
+    distribution:[...models.values()].sort((a,b)=>b.series_views-a.series_views),range:{start:scope.start,end:scope.end}};
 }
 
 export async function users(db,scope){
@@ -120,10 +173,10 @@ export async function history(db,scope,cursor,limit=100){
     args.push(Number(match[1]),Number(match[1]),match[2]);
   }
   const result=await db.prepare(`SELECT event_id,occurred_at,received_at,connection_ciphertext,visitor_key,outcome,menu,region,product_id,product_label,
-    model_id,model_label,run_utc,forecast_hour,valid_utc,detail_token,view_context,image_source,load_ms,device_class,
+    model_id,model_label,run_utc,forecast_hour,valid_utc,detail_token,detail_label,view_context,image_source,load_ms,device_class,
     (SELECT nickname FROM visitor_aliases WHERE visitor_key=events.visitor_key) AS nickname
     FROM events WHERE ${clause} ORDER BY occurred_at DESC,event_id DESC LIMIT ?`).bind(...args,limit+1).all();
-  const rows=result.results.slice(0,limit);
+  const rows=labelRows(result.results.slice(0,limit));
   const last=rows.at(-1);
   return {rows,next:result.results.length>limit && last ? `${last.occurred_at}:${last.event_id}` : null};
 }
@@ -138,7 +191,8 @@ export async function saveNickname(db,key,value){
 }
 
 export async function groupedHistory(db,scope,cursor,limit=100){
-  const partition='visitor_key,series_key,outcome,view_context,image_source,device_class';
+  // image_source is not shown, so it must not split one visible history row into look-alike duplicates.
+  const partition='visitor_key,series_key,outcome,view_context,device_class';
   const cte=`WITH filtered AS (SELECT * FROM events WHERE ${scope.where}), ranked AS
     (SELECT *,ROW_NUMBER() OVER (PARTITION BY ${partition} ORDER BY occurred_at DESC,event_id DESC) AS rn,
     COUNT(*) OVER (PARTITION BY ${partition}) AS view_count,
@@ -151,14 +205,14 @@ export async function groupedHistory(db,scope,cursor,limit=100){
   const result=await db.prepare(`${cte} SELECT *,
     (SELECT nickname FROM visitor_aliases WHERE visitor_key=ranked.visitor_key) AS nickname
     FROM ranked WHERE rn=1 ${after} ORDER BY occurred_at DESC,event_id DESC LIMIT ?`).bind(...args,limit+1).all();
-  const rows=result.results.slice(0,limit);
+  const rows=labelRows(result.results.slice(0,limit));
   // Fetch complete ordered lead lists for the page, never split a group at a raw-event boundary.
   if(rows.length){
     const keys=partition.split(',');
     const queries=[];
     for(let index=0;index<rows.length;index+=10){
       const batch=rows.slice(index,index+10);
-      const conditions=batch.map(()=>'(visitor_key=? AND series_key=? AND outcome=? AND view_context=? AND image_source=? AND device_class=?)');
+      const conditions=batch.map(()=>'(visitor_key=? AND series_key=? AND outcome=? AND view_context=? AND device_class=?)');
       queries.push(db.prepare(`SELECT ${partition},forecast_hour,valid_utc,occurred_at FROM events
         WHERE ${scope.where} AND (${conditions.join(' OR ')}) ORDER BY occurred_at,event_id`)
         .bind(...scope.args,...batch.flatMap(row=>keys.map(key=>row[key]))));
@@ -174,8 +228,8 @@ export async function groupedHistory(db,scope,cursor,limit=100){
 }
 
 export function csv(rows){
-  const names=['occurred_at','received_at','visitor_key','ip_address','city','country','outcome','menu','region','model_id','product_id','product_label',
-    'run_utc','forecast_hour','valid_utc','view_context','load_ms','nickname','device_class'];
+  const names=['occurred_at','received_at','visitor_key','ip_address','city','country','outcome','menu','region','model_id','model_label','product_id','product_label',
+    'detail_token','detail_label','run_utc','forecast_hour','valid_utc','view_context','load_ms','nickname','device_class'];
   const cell=value=>{
     let str=String(value ?? '');
     if(/^[\s]*[=+@-]/.test(str)) str="'"+str;

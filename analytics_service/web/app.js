@@ -19,7 +19,8 @@ async function api(route,p=params()){
 }
 function cell(row,value,cls){const td=document.createElement('td');td.textContent=value??'';if(cls)td.className=cls;row.append(td);return td;}
 function empty(tbody,columns){const tr=document.createElement('tr');const td=cell(tr,'조회된 기록이 없습니다.','empty');td.colSpan=columns;tbody.replaceChildren(tr);}
-function setTab(value){tab=value;document.querySelectorAll('.view').forEach(el=>el.hidden=el.id!==tab);document.querySelectorAll('[data-tab]').forEach(el=>el.setAttribute('aria-selected',String(el.dataset.tab===tab)));}
+const store={get(key){try{return localStorage.getItem('cds.admin.'+key);}catch{return null;}},set(key,value){try{localStorage.setItem('cds.admin.'+key,value);}catch{}}};
+function setTab(value){if(!document.getElementById(value))value='overview';tab=value;store.set('tab',value);document.querySelectorAll('.view').forEach(el=>el.hidden=el.id!==tab);document.querySelectorAll('[data-tab]').forEach(el=>el.setAttribute('aria-selected',String(el.dataset.tab===tab)));}
 function userButton(row,key,nickname='',editable=false){
   nicknames.set(key,nickname||'');
   const td=cell(row,'');td.className='user-identity';
@@ -48,16 +49,29 @@ function editNickname(td,key,nickname){
 function showStats(data){
   const o=data.overview;
   $('views').textContent=number(o.views);$('usersCount').textContent=number(o.users);$('series').textContent=number(o.series_views);$('missing').textContent=number(o.missing);$('load').textContent=o.average_load_ms===null?'-':(o.average_load_ms/1000).toFixed(1)+'초';
+  $('viewsNote').textContent=o.compare_views?`비교 화면 ${number(o.compare_views)}회 포함`:'';
   const top=$('topRows');top.replaceChildren();
-  data.top.forEach((item,index)=>{const tr=document.createElement('tr');[index+1,item.model_label||item.model_id,item.product_label||item.product_id,region(item.region),number(item.series_views),number(item.users),number(item.cycles)].forEach(value=>cell(tr,value));top.append(tr);});
+  data.top.forEach((item,index)=>{const tr=document.createElement('tr');cell(tr,index+1,'rank');
+    const model=cell(tr,'');const filter=document.createElement('button');filter.type='button';filter.textContent=item.model_label||item.model_id;
+    filter.title=(form.elements.model_id.value===item.model_id?'모델 필터 해제':'이 모델만 보기');
+    filter.onclick=()=>{form.elements.model_id.value=form.elements.model_id.value===item.model_id?'':item.model_id;void refresh();};model.append(filter);
+    [item.product_label||item.product_id,region(item.region)].forEach(value=>cell(tr,value));
+    [number(item.series_views),number(item.users),number(item.cycles)].forEach(value=>cell(tr,value,'num'));top.append(tr);});
   if(!data.top.length)empty(top,7);
+  const details=$('detailRows');details.replaceChildren();
+  (data.details||[]).forEach((item,index)=>{const tr=document.createElement('tr');cell(tr,index+1,'rank');cell(tr,item.product_label||item.product_id);
+    const detail=cell(tr,item.detail_label||item.detail_token);if(!item.detail_label)detail.title='선택값 이름 수집 전 기록 (코드: '+item.detail_token+')';
+    [number(item.series_views),number(item.users),number(item.models)].forEach(value=>cell(tr,value,'num'));details.append(tr);});
+  if(!(data.details||[]).length)empty(details,6);
   const bars=$('dailyBars');bars.replaceChildren();const max=Math.max(1,...data.daily.map(x=>x.views));
   for(const item of data.daily){const wrap=document.createElement('div');wrap.className='bar-item';wrap.title=`${item.day}: ${number(item.views)}회 / ${number(item.users)} 브라우저`;
     const value=document.createElement('span');value.textContent=number(item.views);const bar=document.createElement('div');bar.className='bar';bar.style.height=(item.views/max*76)+'px';const label=document.createElement('span');label.textContent=item.day.slice(5);wrap.append(value,bar,label);bars.append(wrap);}
   if(!data.daily.length){const span=document.createElement('p');span.className='note';span.textContent='조회된 기록이 없습니다.';bars.append(span);}
   // Preserve the selected filter while adding newly observed models.
   const select=form.elements.model_id;
-  for(const item of data.distribution){if([...select.options].some(x=>x.value===item.model_id))continue;const opt=document.createElement('option');opt.value=item.model_id;opt.textContent=item.model_label||item.model_id;select.append(opt);}
+  for(const item of data.distribution){const known=[...select.options].find(x=>x.value===item.model_id);
+    if(known){known.textContent=item.model_label||item.model_id;continue;}
+    const opt=document.createElement('option');opt.value=item.model_id;opt.textContent=item.model_label||item.model_id;select.append(opt);}
 }
 function locationLabel(item){return item.city || item.country ? [item.city||'도시 미확인',item.country].filter(Boolean).join(' · ') : '기록 없음';}
 function renderUsers(){
@@ -71,26 +85,76 @@ function renderUsers(){
   if(!rows.length)empty(body,9);
 }
 function showUsers(data){recentUsers=data.rows;renderUsers();}
-const lead=value=>value===null?'-':`+${String(value).padStart(3,'0')}`;
-let leadTooltip=null;
-function hideLeads(){leadTooltip?.remove();leadTooltip=null;}
+const lead=value=>value===null||value===undefined?'-':`+${String(value).padStart(3,'0')}`;
+// Lead list popup: opens on hover/focus, stays while the pointer moves onto it (short close delay),
+// and a click or tap pins it open until tapped again, clicked outside or Escape.
+const leadPopup={el:null,button:null,pinned:false,timer:0};
+let quietFocus=null;
+const hovered=()=>!!leadPopup.el?.matches(':hover');
+function refocus(button){quietFocus=button;button?.focus();quietFocus=null;}
+function hideLeads(){
+  clearTimeout(leadPopup.timer);leadPopup.el?.remove();
+  if(leadPopup.button){leadPopup.button.setAttribute('aria-expanded','false');leadPopup.button.removeAttribute('aria-describedby');}
+  Object.assign(leadPopup,{el:null,button:null,pinned:false});
+}
+function scheduleHideLeads(){if(!leadPopup.el||leadPopup.pinned)return;clearTimeout(leadPopup.timer);leadPopup.timer=setTimeout(hideLeads,300);}
+function placeLeads(){
+  const {el,button}=leadPopup;if(!el||!button)return;
+  const rect=button.getBoundingClientRect();
+  if(rect.bottom<0||rect.top>innerHeight){hideLeads();return;}
+  const below=innerHeight-rect.bottom-12,above=rect.top-12,room=Math.max(below,above);
+  el.style.maxHeight=Math.max(120,Math.min(340,room))+'px';
+  const height=el.getBoundingClientRect().height,width=el.getBoundingClientRect().width;
+  el.style.left=Math.max(8,Math.min(innerWidth-width-8,rect.left))+'px';
+  el.style.top=Math.max(8,height<=below||below>=above?rect.bottom+4:rect.top-height-4)+'px';
+}
+function showLeads(button,list,pin){
+  if(leadPopup.button===button){
+    clearTimeout(leadPopup.timer);
+    if(pin){leadPopup.pinned=true;leadPopup.el.classList.add('pinned');}
+    return;
+  }
+  hideLeads();
+  const el=document.createElement('div');el.className='lead-tooltip';el.id='leadTooltip';el.setAttribute('role','tooltip');
+  const head=document.createElement('div');head.className='lead-head';
+  const title=document.createElement('span');title.textContent=`예측시간 ${list.length}장 · 조회순`;
+  const close=document.createElement('button');close.type='button';close.className='lead-close';close.title='닫기';close.setAttribute('aria-label','예측시간 목록 닫기');
+  close.append(CDSAdminIcon('X'));close.onclick=()=>{hideLeads();refocus(button);};
+  head.append(title,close);
+  const items=document.createElement('ol');items.className='lead-list';
+  for(const entry of list){
+    const item=document.createElement('li');const hour=document.createElement('b');hour.textContent=lead(entry.hour);item.append(hour);
+    if(entry.valid_utc){const valid=document.createElement('span');valid.textContent=date(entry.valid_utc).slice(5)+' KST';item.append(valid);}
+    items.append(item);
+  }
+  el.append(head,items);
+  el.addEventListener('pointerenter',()=>clearTimeout(leadPopup.timer));
+  el.addEventListener('pointerleave',event=>{if(event.pointerType==='mouse')scheduleHideLeads();});
+  el.addEventListener('focusout',event=>{if(!el.contains(event.relatedTarget)&&event.relatedTarget!==button&&!hovered())scheduleHideLeads();});
+  document.body.append(el);
+  Object.assign(leadPopup,{el,button,pinned:!!pin});el.classList.toggle('pinned',!!pin);
+  button.setAttribute('aria-expanded','true');button.setAttribute('aria-describedby','leadTooltip');
+  placeLeads();
+}
 function forecastCell(tr,item){
   const list=item.forecasts||[{hour:item.forecast_hour,valid_utc:item.valid_utc}];
   const td=cell(tr,lead(list[0]?.hour));
   if(list.length>1){
     const button=document.createElement('button');button.type='button';button.className='lead-count';button.textContent=`[${list.length}]`;
-    const lines=list.map(entry=>lead(entry.hour)).join('\n');button.setAttribute('aria-label',`조회 ${list.length}장, 예측시간 목록`);
-    const show=()=>{
-      hideLeads();leadTooltip=document.createElement('div');leadTooltip.className='lead-tooltip';leadTooltip.id='leadTooltip';leadTooltip.setAttribute('role','tooltip');leadTooltip.textContent=lines;
-      document.body.append(leadTooltip);button.setAttribute('aria-describedby','leadTooltip');
-      const rect=button.getBoundingClientRect(),height=leadTooltip.getBoundingClientRect().height;
-      leadTooltip.style.left=Math.max(8,Math.min(innerWidth-140,rect.left))+'px';
-      leadTooltip.style.top=Math.max(8,rect.bottom+height+8<innerHeight?rect.bottom+5:rect.top-height-5)+'px';
-    };
-    button.onmouseenter=show;button.onfocus=show;button.onmouseleave=hideLeads;button.onblur=hideLeads;
-    button.onclick=show;td.append(button);
+    button.setAttribute('aria-label',`조회 ${list.length}장, 예측시간 목록`);button.setAttribute('aria-expanded','false');
+    button.addEventListener('pointerenter',event=>{if(event.pointerType==='mouse')showLeads(button,list,false);});
+    button.addEventListener('pointerleave',event=>{if(event.pointerType==='mouse')scheduleHideLeads();});
+    button.addEventListener('focus',()=>{if(quietFocus!==button&&button.matches(':focus-visible'))showLeads(button,list,false);});
+    button.addEventListener('blur',event=>{if(!leadPopup.el?.contains(event.relatedTarget)&&!hovered())scheduleHideLeads();});
+    button.addEventListener('click',()=>{if(leadPopup.button===button&&leadPopup.pinned)hideLeads();else showLeads(button,list,true);});
+    td.append(button);
   }
 }
+document.addEventListener('pointerdown',event=>{if(leadPopup.el&&!leadPopup.el.contains(event.target)&&!leadPopup.button?.contains(event.target))hideLeads();});
+document.addEventListener('keydown',event=>{if(event.key==='Escape'&&leadPopup.el){const button=leadPopup.button;hideLeads();refocus(button);}});
+// Scrolling inside the popup must not close it; scrolling the page moves it with its button.
+window.addEventListener('scroll',event=>{if(leadPopup.el&&!leadPopup.el.contains(event.target))placeLeads();},true);
+window.addEventListener('resize',placeLeads);
 function showHistory(data,append){
   hideLeads();
   const body=$('historyRows');if(!append)body.replaceChildren();
@@ -99,7 +163,8 @@ function showHistory(data,append){
     userButton(tr,item.visitor_key,item.nickname);
     cell(tr,item.ip_address||'기록 없음','ip-address');cell(tr,locationLabel(item));cell(tr,item.model_label||item.model_id);
     const product=cell(tr,item.product_label||item.product_id);const sub=document.createElement('span');sub.className='secondary';
-    sub.textContent=region(item.region)+(item.view_context==='compare'?' · 비교':' · 단일');product.append(sub);
+    sub.textContent=[region(item.region),item.view_context==='compare'?'비교':'단일',item.detail_label||item.detail_token].filter(Boolean).join(' · ');
+    if(item.detail_label||item.detail_token)product.title='보조 선택: '+(item.detail_label||item.detail_token);product.append(sub);
     cell(tr,date(item.run_utc,'UTC'));forecastCell(tr,item);
     cell(tr,date(item.forecasts?.[0]?.valid_utc||item.valid_utc));cell(tr,device(item.device_class));cell(tr,item.outcome==='view'?'조회':'미표출');body.append(tr);}
   if(!body.children.length)empty(body,11);cursor=data.next;$('more').hidden=!cursor;
@@ -119,14 +184,17 @@ async function refresh(append=false){
   }catch(error){$('error').textContent=error.message;$('error').hidden=false;$('status').textContent='조회 실패';}
   finally{busy=false;for(const button of form.querySelectorAll('button'))button.disabled=false;}
 }
-function preset(days){const end=today(),start=new Date(Date.parse(end+'T00:00:00Z')-(days-1)*86400000).toISOString().slice(0,10);form.elements.start.value=start;form.elements.end.value=end;document.querySelectorAll('[data-days]').forEach(button=>button.classList.toggle('selected',Number(button.dataset.days)===days));}
+function preset(days){const end=today(),start=new Date(Date.parse(end+'T00:00:00Z')-(days-1)*86400000).toISOString().slice(0,10);form.elements.start.value=form.elements.start.min&&start<form.elements.start.min?form.elements.start.min:start;form.elements.end.value=end;syncAuto();document.querySelectorAll('[data-days]').forEach(button=>button.classList.toggle('selected',Number(button.dataset.days)===days));}
 form.onsubmit=event=>{event.preventDefault();void refresh();};
-form.onchange=event=>{if(event.target.type==='date')document.querySelectorAll('[data-days]').forEach(button=>button.classList.remove('selected'));void refresh();};
+form.onchange=event=>{if(event.target.type==='date'){document.querySelectorAll('[data-days]').forEach(button=>button.classList.remove('selected'));syncAuto();}void refresh();};
 document.querySelectorAll('[data-days]').forEach(button=>button.onclick=()=>{preset(Number(button.dataset.days));void refresh();});
 document.querySelectorAll('[data-tab]').forEach(button=>button.onclick=()=>{setTab(button.dataset.tab);void refresh();});
 $('more').onclick=()=>void refresh(true);$('clearUser').onclick=()=>{visitor='';void refresh();};
 $('userSearch').oninput=renderUsers;
-setInterval(()=>{if($('auto').checked&&document.visibilityState==='visible'&&!document.querySelector('.alias-editor'))void refresh();},30000);
-window.addEventListener('scroll',hideLeads,true);window.addEventListener('resize',hideLeads);
-preset(1);form.elements.start.max=today();form.elements.end.max=today();
+// Past-only ranges cannot change, so auto refresh skips them (saves D1 reads); it also waits while a popup or editor is open.
+function liveRange(){return form.elements.end.value>=today();}
+function syncAuto(){const live=liveRange();$('auto').disabled=!live;$('autoLabel').title=live?'':'오늘이 포함된 기간에서만 자동 갱신합니다.';$('autoLabel').classList.toggle('disabled',!live);}
+$('auto').checked=store.get('auto')==='1';$('auto').onchange=event=>{event.stopPropagation();store.set('auto',$('auto').checked?'1':'0');};
+setInterval(()=>{if($('auto').checked&&liveRange()&&document.visibilityState==='visible'&&!document.querySelector('.alias-editor')&&!leadPopup.el)void refresh();},30000);
+preset(1);setTab(store.get('tab')||'overview');form.elements.start.max=today();form.elements.end.max=today();
 api('whoami').then(owner=>{$('owner').textContent=owner.email;const min=new Date(Date.parse(today()+'T00:00:00Z')-(owner.retention_days-1)*86400000).toISOString().slice(0,10);form.elements.start.min=min;form.elements.end.min=min;return refresh();}).catch(error=>{$('error').textContent=error.message;$('error').hidden=false;$('status').textContent='인증 필요';});

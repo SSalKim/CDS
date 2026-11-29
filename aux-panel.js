@@ -342,6 +342,26 @@ return selected.value;
 }
 
 
+/* Human-readable aux selection for usage statistics, e.g. "지점 108 서울". */
+function getCurrentAuxAnalyticsLabel(){
+
+let config=getCurrentAuxConfig();
+let token=getCurrentAuxToken();
+
+if(!config || !token) return '';
+
+let selected=config.items.find(
+item=>item.type==='item' && item.value===token
+);
+
+return [config.title,selected?.label || token]
+.filter(Boolean)
+.join(' ')
+.slice(0,80);
+
+}
+
+
 function renderAuxSidebar(){
 
 let config=getCurrentAuxConfig();

@@ -2,15 +2,15 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
 import {readFileSync,readdirSync} from 'node:fs';
-import {cleanEvent,filters,insert,statistics,history,groupedHistory,saveNickname,users,csv} from '../src/data.js';
+import {cleanEvent,filters,insert,statistics,history,groupedHistory,saveNickname,users,csv,ensureSchema,modelLabel,MODEL_LABELS} from '../src/data.js';
 import {captureConnection,revealConnections} from '../src/connection.js';
 import {administrator,fingerprint} from '../src/auth.js';
 import worker from '../src/worker.js';
 import {generateKeyPair,exportJWK,SignJWT} from 'jose';
 
-function database(){
+function database(last='9999'){
  const sqlite=new DatabaseSync(':memory:');
- for(const file of readdirSync(new URL('../migrations/',import.meta.url)).filter(name=>name.endsWith('.sql')).sort())
+ for(const file of readdirSync(new URL('../migrations/',import.meta.url)).filter(name=>name.endsWith('.sql')).sort().filter(name=>name<=last))
   sqlite.exec(readFileSync(new URL('../migrations/'+file,import.meta.url),'utf8'));
  const db={prepare(sql){let args=[];return {bind(...values){args=values;return this;},async all(){return {results:sqlite.prepare(sql).all(...args)};},async run(){return sqlite.prepare(sql).run(...args);}};},async batch(items){const rows=[];for(const item of items)rows.push(await item.all());return rows;}};
  return db;
@@ -138,4 +138,54 @@ test('expired connection details are hidden immediately and pruned without delet
  await worker.scheduled({},env);
  const rows=(await db.prepare('SELECT * FROM events').all()).results;
  assert.equal(rows.length,1);assert.equal(rows[0].connection_ciphertext,null);
+});
+
+test('one model id is shown and summed under the menu name, whichever label older events carried',async()=>{
+ const db=database(),scope=filters(new URL('https://test/?start=2026-11-17&end=2026-11-17'),now);
+ const add=(visitor,series,extra)=>insert(db,{...event({model_id:'kim_gdps',...extra}),visitor_key:visitor.repeat(64),session_key:'s',series_key:series}).run();
+ await add('a','one',{model_label:'GDAPS_KIM'});await add('b','one',{model_label:'KIM_GDAPS',view_context:'compare'});
+ await add('a','two',{model_label:'GDAPS_KIM',run_utc:'2026-11-17T06:00:00Z'});
+ const data=await statistics(db,scope);
+ assert.deepEqual(data.top.map(row=>[row.model_id,row.model_label,row.series_views,row.users,row.cycles]),[['kim_gdps','KIM_GDAPS',3,2,2]]);
+ assert.deepEqual(data.distribution.map(row=>row.model_label),['KIM_GDAPS']);
+ assert.equal(data.overview.views,3);assert.equal(data.overview.compare_views,1);assert.equal(data.overview.series_views,3);assert.equal(data.overview.users,2);
+ assert.deepEqual([...new Set((await history(db,scope,null,10)).rows.map(row=>row.model_label))],['KIM_GDAPS']);
+ assert.deepEqual([...new Set((await groupedHistory(db,scope,null,10)).rows.map(row=>row.model_label))],['KIM_GDAPS']);
+ assert.match(csv((await history(db,scope,null,10)).rows),/"KIM_GDAPS"/);
+ assert.doesNotMatch(csv((await history(db,scope,null,10)).rows),/GDAPS_KIM/);
+ assert.equal(modelLabel('unknown_rdps','RDAPS_KIM'),'KIM_RDAPS');assert.equal(modelLabel('new_model','NEW'),'NEW');
+});
+test('dashboard model names match the viewer model menu',()=>{
+ const menu=readFileSync(new URL('../../model-menu.js',import.meta.url),'utf8');
+ const pairs=[...menu.matchAll(/\['([a-z0-9_]+)',\s*'([^']+)'\]/g)].map(match=>[match[1],match[2]]);
+ assert(pairs.length>20);
+ for(const [id,label] of pairs) assert.equal(MODEL_LABELS[id],id==='ecmwf_ra'?'ECMWF_RA':label,id);
+});
+test('aux selections are ranked per product with readable labels, also for older unlabeled events',async()=>{
+ const db=database(),scope=filters(new URL('https://test/?start=2026-11-17&end=2026-11-17'),now);
+ const add=(visitor,series,extra)=>insert(db,{...event({product_id:'skewt',product_label:'예상단열선도',...extra}),visitor_key:visitor.repeat(64),session_key:'s',series_key:series}).run();
+ await add('a','seoul-a',{detail_token:'47108'});await add('b','seoul-b',{detail_token:'47108',detail_label:'지점 108 서울'});
+ await add('b','seoul-b',{detail_token:'47108',detail_label:'지점 108 서울',forecast_hour:27});
+ await add('a','busan',{detail_token:'47159'});await add('a','plain',{product_id:'gph500',product_label:'500 고도'});
+ const {details}=await statistics(db,scope);
+ assert.deepEqual(details.map(row=>[row.product_id,row.detail_token,row.detail_label||'',row.series_views,row.users]),
+  [['skewt','47108','지점 108 서울',2,2],['skewt','47159','',1,1]]);
+ assert.equal((await history(db,scope,null,10)).rows.find(row=>row.detail_label).detail_label,'지점 108 서울');
+ assert.equal(event({detail_label:'x'.repeat(200)}).detail_label.length,80);
+});
+test('grouped history does not split one visible row by hidden image source',async()=>{
+ const db=database(),scope=filters(new URL('https://test/?start=2026-11-17&end=2026-11-17'),now);
+ for(const [index,source] of ['r2','drive_thumbnail','r2'].entries())
+  await insert(db,{...event({forecast_hour:index*3,occurred_at:now+index,image_source:source}),visitor_key:'a'.repeat(64),session_key:'s',series_key:'same'}).run();
+ const rows=(await groupedHistory(db,scope,null,10)).rows;
+ assert.equal(rows.length,1);assert.deepEqual(rows[0].forecasts.map(row=>row.hour),[0,3,6]);
+});
+test('schema upgrade adds detail_label once on databases created before migration 0004',async()=>{
+ const db=database('0003_visitor_aliases.sql');
+ await db.prepare('CREATE TABLE d1_migrations (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE, applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL)').run();
+ await assert.rejects(insert(db,{...event(),visitor_key:'a',session_key:'b',series_key:'c'}).run());
+ await Promise.all([ensureSchema(db),ensureSchema(db)]);await ensureSchema(db);
+ await insert(db,{...event({detail_label:'지점'}),visitor_key:'a',session_key:'b',series_key:'c'}).run();
+ assert.equal((await db.prepare('SELECT detail_label FROM events').all()).results[0].detail_label,'지점');
+ assert.deepEqual((await db.prepare('SELECT name FROM d1_migrations').all()).results.map(row=>row.name),['0004_detail_label.sql']);
 });

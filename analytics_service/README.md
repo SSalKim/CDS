@@ -45,6 +45,18 @@ recent matching event, while detailed history retains each event's metadata.
 CSV exports include administrator-only connection data, are limited to 5,000
 filtered rows, and escape spreadsheet formulas. Export timestamps use UTC ISO.
 
+Model names are shown by model id with the viewer's menu name (`MODEL_LABELS` in
+`src/data.js`, kept in sync with `model-menu.js` by a test), so older events that
+carried a catalog name such as `GDAPS_KIM` are shown and summed as `KIM_GDAPS`.
+Aux-panel selections (station, level, criterion, overlay) are stored as
+`detail_token` plus a readable `detail_label` (migration 0004). The Worker adds
+the `detail_label` column itself on first use and records 0004 in `d1_migrations`,
+so deploying the Worker before or after applying 0004 both work. Events from
+before this change show the raw token (e.g. a station number).
+
+The statistics API reads the selected range twice (per-day totals and one
+browser+series grouping), and auto refresh only runs for ranges that include today.
+
 Administrator nicknames are stored separately in `visitor_aliases` (migration
 0003), are never returned by public endpoints, and can be removed by saving an
 empty nickname. Grouped dashboard history merges the same browser/series/outcome/
