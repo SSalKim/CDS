@@ -1,9 +1,9 @@
 export const RETENTION_DAYS=90;
 const DAY=86400000;
 
-// One display name per model id, mirroring the viewer's model menu (model-menu.js).
-// Older single-view events sent the catalog name (e.g. GDAPS_KIM) while compare view
-// sent the menu name (KIM_GDAPS); the dashboard always shows the canonical one.
+// 모델 id마다 표시 이름 하나. 뷰어 모델 메뉴(model-menu.js)와 같게 유지한다.
+// 예전 단일 보기 이벤트는 카탈로그 이름(예: GDAPS_KIM)을, 비교 보기는
+// 메뉴 이름(KIM_GDAPS)을 보냈다. 대시보드는 항상 표준 이름을 보여 준다.
 export const MODEL_LABELS={
   kim_gdps:'KIM_GDAPS',ukmo:'UKUM',ecmwf:'ECMWF',aifs:'AIFS',gfs:'GFS',aigfs:'AIGFS',cmc:'CMC',icon:'ICON',
   kim_rdps:'KIM_RDAPS',kim_ldps:'KIM_LDAPS',kim_klfs:'KIM_KLAPS',
@@ -13,8 +13,8 @@ export const MODEL_LABELS={
   kim_anal:'KIM_ANAL',kas:'KAS',kim_klps:'KIM_KLPS',um_anal:'UM_ANAL',ecmwf_ra:'ECMWF_RA',um_klps:'UM_KLPS',
   obs_upper:'OBS_UPPER',sat_gk2a:'SAT_GK2A',usst:'USST',edit_chart:'EDIT_CHART'
 };
-// Main menus in viewer order and the first-dropdown category names per menu (ids repeat across
-// menus, e.g. asia). Kept in sync with the viewer catalogs by a test.
+// 뷰어 순서의 대분류 메뉴와 메뉴별 첫 번째 드롭다운 분류 이름(id는 메뉴끼리
+// 겹칠 수 있음, 예: asia). 테스트로 뷰어 카탈로그와 일치하는지 확인한다.
 export const MENU_LABELS={edit:'편집일기도',analysis:'분석장',forecast:'예보장',hazard:'위험기상',ensemble:'앙상블'};
 export const CATEGORY_LABELS={
   edit:{surf:'지상12',ghmd_s24:'지상24H예상',sfc3:'지상03',up92:'925hPa',up85:'850hPa',up70:'700hPa',up50:'500hPa',up30:'300hPa',up20:'200hPa',up10:'100hPa'},
@@ -41,7 +41,7 @@ const labelRows=rows=>{
   return rows;
 };
 
-// detail_label arrived after 0003; add it once per database so deploy order never breaks collection.
+// detail_label은 0003 이후에 추가됐다. DB마다 한 번만 추가해 배포 순서와 관계없이 수집이 깨지지 않게 한다.
 const schemaReady=new WeakMap();
 export function ensureSchema(db){
   if(!schemaReady.has(db)) schemaReady.set(db,(async()=>{
@@ -49,7 +49,7 @@ export function ensureSchema(db){
     if(info.results.some(column=>column.name==='detail_label')) return;
     try{await db.prepare('ALTER TABLE events ADD COLUMN detail_label TEXT').run();}
     catch(error){if(!/duplicate column/i.test(String(error?.message||error))) throw error;}
-    // Mark migration 0004 as applied so a later `wrangler d1 migrations apply` does not repeat it.
+    // 이후 `wrangler d1 migrations apply`가 같은 작업을 반복하지 않도록 0004 마이그레이션을 적용됨으로 표시한다.
     try{await db.prepare("INSERT OR IGNORE INTO d1_migrations (name) VALUES ('0004_detail_label.sql')").run();}catch{}
   })().catch(error=>{schemaReady.delete(db);throw error;}));
   return schemaReady.get(db);
@@ -122,8 +122,8 @@ export function insert(db,event){
     ON CONFLICT(event_id) DO NOTHING`).bind(...columns.map(key=>event[key] ?? null));
 }
 
-// Two scans of the selected range: per-day totals, and one browser+series grouping that feeds
-// the overall distinct counts, product TOP and aux-selection TOP (previously five scans).
+// 선택 기간을 두 번만 훑는다: 일별 합계, 그리고 브라우저+시리즈 묶음 하나로
+// 전체 고유 수, 산출물 TOP, 보조 선택 TOP을 함께 계산한다(예전에는 다섯 번).
 export async function statistics(db,scope){
   const cte=`WITH filtered AS (SELECT * FROM events WHERE ${scope.where})`;
   const query=sql=>db.prepare(`${cte} ${sql}`).bind(...scope.args);
@@ -159,7 +159,7 @@ export async function statistics(db,scope){
   const top=labelRows(rows.filter(row=>row.kind==='top').sort(rank).map(strip));
   const details=labelRows(rows.filter(row=>row.kind==='detail').sort(rank).slice(0,50)
     .map(({kind,model_id,model_label,cycles,...row})=>({...row,models:cycles})));
-  // Every main menu in viewer order, including those with no views in the range.
+  // 기간 안에 조회가 없는 메뉴까지 포함해 모든 대분류 메뉴를 뷰어 순서로.
   const menuRows=rows.filter(row=>row.kind==='menu');
   const menus=[...Object.keys(MENU_LABELS),...menuRows.map(row=>row.menu).filter(menu=>!Object.hasOwn(MENU_LABELS,menu))]
     .map(menu=>{const row=menuRows.find(item=>item.menu===menu);return {menu,menu_label:menuLabel(menu),series_views:row?.series_views||0,users:row?.users||0};});
@@ -217,8 +217,8 @@ export async function saveNickname(db,key,value){
 }
 
 export async function groupedHistory(db,scope,cursor,limit=100){
-  // One row per browser and chart series, ignoring what the table does not show (image_source) and the
-  // aux-panel selection (station, level...), which is listed per row like the leads.
+  // 브라우저와 차트 시리즈마다 한 행. 표에 나오지 않는 값(image_source)과
+  // 보조 패널 선택(지점, 고도 등)은 묶음 기준에서 빼고, 선택값은 리드 시간처럼 행마다 목록으로 보여 준다.
   const partition='visitor_key,menu,region,model_id,product_id,run_utc,outcome,view_context,device_class';
   const cte=`WITH filtered AS (SELECT * FROM events WHERE ${scope.where}), ranked AS
     (SELECT *,ROW_NUMBER() OVER (PARTITION BY ${partition} ORDER BY occurred_at DESC,event_id DESC) AS rn,
@@ -233,11 +233,11 @@ export async function groupedHistory(db,scope,cursor,limit=100){
     (SELECT nickname FROM visitor_aliases WHERE visitor_key=ranked.visitor_key) AS nickname
     FROM ranked WHERE rn=1 ${after} ORDER BY occurred_at DESC,event_id DESC LIMIT ?`).bind(...args,limit+1).all();
   const rows=labelRows(result.results.slice(0,limit));
-  // Fetch complete ordered lead lists for the page, never split a group at a raw-event boundary.
+  // 페이지에 나온 묶음의 리드 목록을 순서대로 모두 가져온다. 원시 이벤트 경계에서 묶음을 자르지 않는다.
   if(rows.length){
     const keys=partition.split(',');
     const queries=[];
-    // 8 groups x 9 keys + at most 7 filter values stays under D1's 100 bound parameters.
+    // 묶음 8개 x 키 9개 + 필터 값 최대 7개는 D1의 바인딩 파라미터 한도 100개 안에 든다.
     for(let index=0;index<rows.length;index+=8){
       const batch=rows.slice(index,index+8);
       const conditions=batch.map(()=>'('+keys.map(key=>key+'=?').join(' AND ')+')');

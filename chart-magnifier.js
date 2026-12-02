@@ -1,7 +1,7 @@
 (function(global){
 'use strict';
-// A round loupe over the chart images. In comparison mode every chart shows a loupe at the
-// same relative position, so the same place can be compared across models at a glance.
+// 차트 이미지 위의 원형 돋보기. 비교 모드에서는 모든 차트가 같은
+// 상대 위치에 돋보기를 보여 주어, 같은 지점을 모델끼리 한눈에 비교할 수 있다.
 const SIZE=190,MIN_ZOOM=1.5,MAX_ZOOM=6,STORE='cds.viewer.magnifier-zoom';
 let active=false,zoom=2.5,lenses=new Map(),last=null,buttons=new Set();
 try{const saved=Number(localStorage.getItem(STORE));if(saved>=MIN_ZOOM&&saved<=MAX_ZOOM)zoom=saved;}catch{}
@@ -23,11 +23,11 @@ return lens;
 function hide(){for(const lens of lenses.values())lens.hidden=true;}
 function clear(){for(const lens of lenses.values())lens.remove();lenses=new Map();}
 
-// fx, fy: position inside the image as fractions of its displayed size.
+// fx, fy: 표시된 이미지 크기에 대한 비율로 나타낸 이미지 안의 위치.
 function place(img,fx,fy,touch){
 const rect=img.getBoundingClientRect(),lens=lensFor(img);
 const x=rect.left+fx*rect.width,y=rect.top+fy*rect.height;
-const offsetY=touch?SIZE*.75:0;  // keep the loupe above a finger
+const offsetY=touch?SIZE*.75:0;  // 돋보기가 손가락에 가리지 않도록 위쪽에 둔다
 lens.style.width=lens.style.height=SIZE+'px';
 lens.style.left=(x-SIZE/2)+'px';lens.style.top=(y-SIZE/2-offsetY)+'px';
 lens.style.backgroundImage=`url("${(img.currentSrc||img.src).replace(/"/g,'%22')}")`;

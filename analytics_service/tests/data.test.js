@@ -202,7 +202,7 @@ test('grouped history merges rows that differ only by aux selection and lists th
  assert.deepEqual(skew.details,[{token:'47108',label:'지점 108 서울',views:2},{token:'47159',label:'지점 159 부산',views:2}]);
  assert.deepEqual(skew.forecasts.map(item=>[item.hour,item.detail_token]),[[24,'47108'],[24,'47159'],[27,'47159'],[24,'47108']]);
  assert.deepEqual(rows.find(row=>row.product_id==='gph500').details,[]);
- // 20 groups with all filters set still keep every detail query under D1's parameter limit.
+ // 필터를 모두 걸고 묶음 20개를 조회해도 상세 쿼리마다 D1 파라미터 한도를 넘지 않는다.
  const many=database(),limited={...db,prepare(sql){const statement=many.prepare(sql);return {...statement,bind(...values){assert(values.length<=100,'D1 parameter limit');return statement.bind(...values);}};}};
  for(let index=0;index<20;index++) await insert(many,{...event({run_utc:new Date(Date.parse('2026-11-16T00:00:00Z')+index*3600000).toISOString(),occurred_at:now+index}),visitor_key:key,session_key:'s',series_key:'k'+index}).run();
  const full=filters(new URL('https://test/?start=2026-11-17&end=2026-11-17&model_id=gfs&region=asia&menu=forecast&product_id=gph500&visitor_key='+key),now);

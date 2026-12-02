@@ -1,4 +1,4 @@
-/* Date/time, cycle-hour, and run-time control helpers. Depends on app.js globals at call time. */
+/* 날짜/시각, 사이클 시, 실행 시각 컨트롤 도우미. 호출 시점에 app.js 전역값에 의존한다. */
 
 let lastRunSelectionUTC=null;
 
@@ -240,7 +240,7 @@ Math.abs(Number(cycle)-numericValue)<1e-6
 }
 
 
-// UKMO and ECMWF 06/18Z exist only as public charts, which leave after 48 h; KMA has no such cycles.
+// UKMO와 ECMWF 06/18Z는 공개 차트로만 있고 48시간 뒤 빠진다. KMA에는 이 사이클이 없다.
 function getCyclesForSelection(modelId,product,date){
 let cycles=getCyclesForSelectionInWindow(modelId,product,date);
 if(!['ukmo','ecmwf'].includes(modelId) || typeof CDSPublicCharts==='undefined' || !date?.getTime) return cycles;
@@ -385,7 +385,7 @@ if(optionToSelect && [...runHour.options].some(o=>o.value===optionToSelect)){
 runHour.value=optionToSelect;
 }
 else if([...runHour.options].some(o=>o.value===runHour.value)){
-/* keep current value */
+/* 현재 값 유지 */
 }
 else{
 runHour.selectedIndex=0;

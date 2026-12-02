@@ -1,4 +1,4 @@
-/* Model groups, visibility, and model button rendering. Depends on app.js globals at call time. */
+/* 모델 그룹, 표시 여부, 모델 버튼 렌더링. 호출 시점에 app.js 전역값에 의존한다. */
 
 const modelGroups=[
 

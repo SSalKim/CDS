@@ -1,4 +1,4 @@
-/* Main menu binding and default product helpers. Depends on app.js globals at call time. */
+/* 대분류 메뉴 연결과 기본 산출물 도우미. 호출 시점에 app.js 전역값에 의존한다. */
 
 function inferMainMenuIdFromButton(btn,index){
 

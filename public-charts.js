@@ -7,22 +7,22 @@ const COMMON_PRODUCTS=new Set(['gph200','gph500','gph700','ept850','ept925','wnd
 const ROW_PRODUCTS=new Set([...COMMON_PRODUCTS,'gph300','surfce','acptot','acptot1','acrain','acrain1']);
 const DRIVE_HOSTS=new Set(['drive.google.com','drive.usercontent.google.com','lh3.googleusercontent.com']);
 const REMOTE_MANIFEST='https://raw.githubusercontent.com/SSalKim/CDS-Public-Charts/main/data/public_charts_manifest.json';
-// R2 custom-domain origin with a trailing slash, e.g. 'https://charts.example.com/'.
-// Empty keeps the Git manifest as the only source.
+// 끝에 슬래시가 붙은 R2 사용자 도메인 주소, 예: 'https://charts.example.com/'.
+// 비워 두면 Git 매니페스트만 소스로 쓴다.
 const R2_BASE='https://cds.uzo1o1.party/';
 const R2_SCHEMA=2;
 const R2_FETCH_CONCURRENCY=6;
 const R2_RUN=/^(aifs|gfs|aigfs|cmc|ecmwf|icon|ukmo)\/(\d{10})$/;
 const R2_EXTRA_FIELDS=['kma_confirmed_at','kma_reference_hour'];
-// Producer object name under charts/{model}/{cycle}/; an alias row names the image it reuses.
+// charts/{model}/{cycle}/ 아래 생산 쪽 객체 이름. 별칭 행은 재사용하는 이미지를 가리킨다.
 const R2_IMAGE=/^(aifs|gfs|aigfs|cmc|ecmwf|icon|ukmo)_(asia|hkor)_([a-z0-9]+)_s(\d{3})_(\d{10})_([a-f0-9]{16})\.webp$/;
 const DRIVE_FILE_ID=/^[A-Za-z0-9_-]{1,200}$/;
 const ZERO_ACRAIN_CUTOVER='2026111612';
 const UKMO_WINTER_CUTOVER='2026111800';
-// From this cycle GFS/AIFS/AIGFS run to 360 h and ECMWF 00/12Z continues KMA's images (to 240 h) to 360 h.
+// 이 사이클부터 GFS/AIFS/AIGFS는 360 h까지 돌고, ECMWF 00/12Z는 KMA 이미지(240 h까지)를 360 h까지 이어 간다.
 const EXTENSION_CUTOVER='2026112212';
 
-// Offset applied to Date.now() when the R2 index shows the device clock is clearly wrong.
+// R2 색인으로 보아 기기 시계가 확실히 틀렸을 때 Date.now()에 더하는 보정값.
 let clockOffsetMs=0;
 
 function clockNow(){
@@ -33,9 +33,9 @@ function calibrateClock(generatedAt){
 const reference=Date.parse(generatedAt);
 if(!Number.isFinite(reference)) return;
 const local=Date.now();
-// generated_at is always in the past, so a clock behind it is wrong. Between production runs
-// the index can be tens of minutes old, so only a clock more than two hours ahead is treated
-// as wrong; smaller offsets cannot matter for the 48-hour windows this clock decides.
+// generated_at은 항상 과거이므로 시계가 그보다 이르면 틀린 것이다. 생산 실행 사이에는
+// 색인이 수십 분 묵을 수 있으므로, 시계가 두 시간 넘게 앞설 때만 틀린 것으로
+// 본다. 그보다 작은 차이는 이 시계가 정하는 48시간 구간에 영향이 없다.
 clockOffsetMs=local<reference-60000 || local>reference+2*3600000 ? reference-local : 0;
 }
 
@@ -76,8 +76,8 @@ cycleFromDate(runUTC)>=UKMO_WINTER_CUTOVER && age>=0 && age<=48*3600000 &&
 (month>=10 || month<=4) && [0,12].includes(runUTC?.getUTCHours?.());
 }
 
-// UKMO and ECMWF public charts (06/18Z, UKMO +156/168 h, ECMWF 00/12Z +252-360 h) are kept for 48 h after
-// the cycle. After that only KMA's own images remain: UKMO to +144 h and ECMWF 00/12Z to +240 h.
+// UKMO와 ECMWF 공개 차트(06/18Z, UKMO +156/168 h, ECMWF 00/12Z +252-360 h)는 사이클 후 48시간 동안
+// 유지된다. 그 뒤에는 KMA 자체 이미지만 남는다: UKMO는 +144 h, ECMWF 00/12Z는 +240 h까지.
 const PUBLIC_WINDOW_MODELS=new Set(['ukmo','ecmwf']);
 const PUBLIC_WINDOW_MS=48*3600000;
 
@@ -216,7 +216,7 @@ notifyChange();
 return changed;
 }
 
-// R2 fragments carry the producer's lead list; the Git manifest falls back to local rules.
+// R2 조각(fragment)에는 생산 쪽 리드 목록이 있고, Git 매니페스트는 로컬 규칙으로 대신한다.
 function hourAllowed(model,hour,runUTC,leads=leadsByRun){
 const runLeads=leads.get(model+'/'+cycleFromDate(runUTC));
 return runLeads ? Number.isInteger(hour) && runLeads.has(hour) : validHour(model,hour,runUTC);
@@ -248,10 +248,10 @@ if(row.domain==='asia' && ['acptot','acptot1','acrain','acrain1'].includes(row.p
 if(row.model==='aigfs' && ['acptot1','acrain1'].includes(row.product)) continue;
 if(row.hour===0 && ['acrain','acrain1'].includes(row.product) && !supportsZeroAccumulation(run)) continue;
 const key=[row.model,row.cycle,row.hour,row.domain,row.product].join('/');
-// Only fields the viewer uses, so the Git and R2 sources produce identical snapshots.
+// 뷰어가 쓰는 필드만 남겨 Git과 R2 소스가 같은 스냅숏을 만들게 한다.
 const entry={model:row.model,cycle:row.cycle,hour:row.hour,domain:row.domain,
 product:row.product,url:row.url,...(validUrl(row.fallback)?{fallback:row.fallback}:{})};
-// A conflicting key must not silently select whichever upload was listed last.
+// 키가 충돌할 때 마지막에 나열된 업로드가 조용히 선택되면 안 된다.
 if(next.has(key) && JSON.stringify(next.get(key))!==JSON.stringify(entry)) conflicts.add(key);
 next.set(key,entry);
 }
@@ -276,7 +276,7 @@ if(!supportsProduct(modelId,product) || !Number.isFinite(runUTC?.getTime?.())) r
 const month=runUTC.getUTCMonth()+1;
 if(product.id==='gph200') return [month>=11 || month<=4?'gph300':'gph200'];
 if(product.id==='acrain' && forecastHour===0 && !supportsZeroAccumulation(runUTC)) return [];
-// Winter precipitation composites start in October, one month before 300 hPa.
+// 겨울 강수 합성도는 300 hPa보다 한 달 이른 10월에 시작한다.
 const winter=month>=10 || month<=4;
 if(product.category==='hkor' && ['surfce','acptot'].includes(product.id)){
 return variant==='compare' && winter && modelId!=='aigfs'
@@ -306,7 +306,7 @@ const row=[...entries.values()].find(row=>row.url===value) ||
 (id ? [...entries.values()].find(row=>{try{return new URL(row.url).searchParams.get('id')===id;}catch(error){return false;}}) : null);
 if(!row) return [];
 const result=[];
-// An R2 copy that fails to load falls back to the same image on Drive.
+// R2 사본을 불러오지 못하면 Drive의 같은 이미지로 대체한다.
 if(row.fallback) result.push(...(browserImageCandidates(row.fallback).length?browserImageCandidates(row.fallback):[row.fallback]));
 if(row.model==='ukmo' && !ukmoFullCatalog(parseCycle(row.cycle),row.hour)){
 const product=row.product.replace(/1$/,'');
@@ -364,13 +364,13 @@ return parts.length===3 && R2_RUN.test(parts[0]+'/'+parts[1]) && !!r2ImageUrl(pa
 function fragmentRows(model,cycle,fragment){
 return fragment.charts.map(item=>{
 if(!Array.isArray(item) || item.length<4 || item.length>5 || !DRIVE_FILE_ID.test(String(item[3]))) return null;
-// "r2_..." identifies an image stored in R2 alone: it has no Drive file to fall back to.
+// "r2_..."는 R2에만 저장된 이미지를 뜻한다: 대체할 Drive 파일이 없다.
 const r2Only=String(item[3]).startsWith('r2_');
 const row={model,cycle,hour:item[0],domain:item[1],product:item[2],url:r2Only?'':driveUrl(item[3])};
 const extra=item[4];
 if(extra && typeof extra==='object'){
 for(const name of R2_EXTRA_FIELDS) if(name in extra) row[name]=extra[name];
-// Images copied to R2 load from the custom domain; Drive stays the fallback when it has a copy.
+// R2에 복사된 이미지는 사용자 도메인에서 불러오고, Drive에 사본이 있으면 대체용으로 남는다.
 const r2Url=r2ImageUrl(model,cycle,extra.r2);
 if(r2Url){if(!r2Only) row.fallback=row.url; row.url=r2Url;}
 delete row.r2;
@@ -379,10 +379,10 @@ return r2Only && !row.url ? null : row;
 });
 }
 
-// Poll the small index; download only fragments whose revision changed. A fragment that cannot be
-// read or does not match the index costs only its own run: the run keeps the copy already loaded,
-// or stays hidden until a later poll reads it. Throws only when no run is usable at all, so the
-// caller keeps the last snapshot for this poll.
+// 작은 색인을 확인하고 리비전이 바뀐 조각만 내려받는다. 읽지 못하거나
+// 색인과 맞지 않는 조각은 그 런에만 영향을 준다: 그 런은 이미 불러온 사본을 유지하거나
+// 다음 확인에서 읽힐 때까지 숨겨진다. 쓸 수 있는 런이 하나도 없을 때만 예외를 던지므로
+// 호출하는 쪽은 이번 확인에서 마지막 스냅숏을 유지한다.
 async function loadR2(options){
 const index=await fetchJson(r2Origin+'manifest/index.json',{cache:'no-cache',...options});
 if(index?.schema!==R2_SCHEMA || index.images!=='drive' || !index.runs || typeof index.runs!=='object' ||
@@ -401,7 +401,7 @@ fragment.images!=='drive' || !Array.isArray(fragment.leads) || !Array.isArray(fr
 fragment.charts.length!==item.count) throw new Error('Invalid R2 fragment');
 fetched.set(run,{rev:item.rev,rows:fragmentRows(model,cycle,fragment),leads:fragment.leads});
 }catch(error){
-// This run keeps its earlier copy, if any, and is read again at the next poll.
+// 이 런은 이전 사본이 있으면 유지하고, 다음 확인 때 다시 읽는다.
 }
 }));
 }
@@ -456,12 +456,12 @@ const changed=await withTimeout(30000,options=>loadR2(options));
 source='r2';
 return {ok:true,changed,source:'r2'};
 }catch(error){
-// Images live in R2 alone and the Git manifest is no longer published, so an R2 problem keeps
-// the last snapshot; R2 is retried at the next poll.
+// 이미지는 R2에만 있고 Git 매니페스트는 더 이상 공개되지 않으므로, R2에 문제가 있으면
+// 마지막 스냅숏을 유지하고 다음 확인 때 R2를 다시 시도한다.
 return {ok:false,changed:false,source:'r2'};
 }
 }
-// Without an R2 origin (local development) the bundled Git manifest is the source.
+// R2 주소가 없으면(로컬 개발) 함께 들어 있는 Git 매니페스트를 소스로 쓴다.
 return loadGit();
 })();
 try{ return await pending; }

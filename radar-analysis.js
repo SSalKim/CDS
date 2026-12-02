@@ -1,6 +1,6 @@
-/* Radar analysis standalone page and sidebar launcher.
-   Loop/cache patch: playback skips uncached frames, avoids background UI refresh while playing,
-   and retries previously failed image loads during preload/current-frame requests. */
+/* 레이더 분석 단독 페이지와 사이드바 실행 버튼.
+   반복 재생/캐시 보완: 재생 중에는 캐시되지 않은 프레임을 건너뛰고 배경 UI 갱신을 피하며,
+   미리 불러오기나 현재 프레임 요청 때 이전에 실패한 이미지를 다시 시도한다. */
 
 const RADAR_CMP_IMAGE_URL='https://radar.kma.go.kr/cgi-bin/nph-rdr_cmp_img';
 const RADAR_SFC_PTY_IMAGE_URL='https://radar.kma.go.kr/cgi-bin/center/nph-rdr_sfc_pty_img';
@@ -1678,7 +1678,7 @@ return [...seen];
 }
 
 function refreshRadarCacheInBackground(){
-// A hidden tab does not need fresh frames; syncRadarAfterResume refreshes on return.
+// 숨겨진 탭은 새 프레임이 필요 없다. 돌아오면 syncRadarAfterResume이 새로 고친다.
 if(globalThis.document?.visibilityState==='hidden'){
 return;
 }

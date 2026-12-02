@@ -55,7 +55,7 @@ async function main(){
   const now={value:Date.parse('2026-11-19T06:01:00Z')};
   const api=load(now);
 
-  // Base resolution: off by default, explicit https origins only.
+  // 기본 주소 결정: 기본은 꺼짐, 명시한 https 주소만.
   assert.equal(api.getR2Base(),'https://cds.uzo1o1.party/','Production reads the R2 custom domain');
   const local={hostname:'localhost'};
   assert.equal(api.createStore({location:local}).getR2Base(),'','Local development keeps the bundled manifest');
@@ -82,13 +82,13 @@ async function main(){
   assert.equal(index.options.cache,'no-cache','The index is revalidated, so an unchanged poll is a 304');
   assert(!r2.requests.some(request=>request.url.includes('raw.githubusercontent')),'Git is not touched while R2 works');
 
-  // Unchanged index: one small request, no fragments, no change notification.
+  // 색인이 그대로면: 작은 요청 하나, 조각 없음, 변경 알림 없음.
   r2.requests.length=0;
   result=await store.load();
   assert.equal(result.changed,false);
   assert.deepEqual(r2.requests.map(request=>request.url),[BASE+'manifest/index.json']);
 
-  // One run changes: only its fragment is downloaded.
+  // 런 하나가 바뀌면 그 조각만 내려받는다.
   r2.put(`manifest/runs/gfs/2026111906.${REV_C}.json`,fragment('gfs','2026111906',[[24,'hkor','gph500','FileB'],[24,'asia','gph500','FileC']]));
   r2.index({'gfs/2026111900':{rev:REV_A,count:2},'gfs/2026111906':{rev:REV_C,count:2}});
   r2.requests.length=0;
@@ -98,14 +98,14 @@ async function main(){
     [BASE+'manifest/index.json',`${BASE}manifest/runs/gfs/2026111906.${REV_C}.json`]);
   assert.deepEqual([...store.resolveUrls(selection('gfs','2026111906',24,'gph500','asia'))],[drive('FileC')]);
 
-  // A run leaving the index disappears from the viewer.
+  // 색인에서 빠진 런은 뷰어에서도 사라진다.
   r2.index({'gfs/2026111906':{rev:REV_C,count:2}});
   await store.load();
   assert.deepEqual([...store.resolveUrls(selection('gfs','2026111900',24))],[]);
   assert.deepEqual([...store.readyCycles('gfs')],['2026111906']);
 
-  // A fragment that disagrees with the index costs only its own run (Git is no longer published),
-  // and it is read again at the next poll.
+  // 색인과 맞지 않는 조각은 그 런에만 영향을 주고(Git은 더 이상 공개되지 않음),
+  // 다음 확인 때 다시 읽는다.
   r2.put(`manifest/runs/gfs/2026111912.${REV_A}.json`,fragment('gfs','2026111912',[[24,'hkor','gph500','FileD']]));
   r2.index({'gfs/2026111906':{rev:REV_C,count:2},'gfs/2026111912':{rev:REV_A,count:5}});
   const before=[...store.resolveUrls(selection('gfs','2026111906',24,'gph500','asia'))];
@@ -126,7 +126,7 @@ async function main(){
   }
   assert(!r2.requests.some(request=>request.url.includes('raw.githubusercontent')));
 
-  // Without an R2 origin (local development) the bundled Git manifest is still the source.
+  // R2 주소가 없으면(로컬 개발) 함께 들어 있는 Git 매니페스트가 여전히 소스다.
   const plain=server();
   plain.git={models:{gfs:{published:true}},charts:[{model:'gfs',cycle:'2026111906',hour:24,domain:'hkor',product:'gph500',url:drive('FileB')}]};
   const gitOnlyStore=api.createStore({fetchImpl:plain.fetch,r2Base:''});
@@ -134,7 +134,7 @@ async function main(){
   assert.equal(result.source,'git');
   assert.deepEqual([...gitOnlyStore.resolveUrls(selection('gfs','2026111906',24))],[drive('FileB')]);
 
-  // generated_at corrects a device clock that is days off; a correct clock is left alone.
+  // generated_at으로 며칠씩 틀린 기기 시계를 바로잡고, 맞는 시계는 그대로 둔다.
   const ukmo=server();
   ukmo.put(`manifest/runs/ukmo/2026111906.${REV_A}.json`,fragment('ukmo','2026111906',[[24,'hkor','gph500','FileU']],[0,3,24,69]));
   ukmo.index({'ukmo/2026111906':{rev:REV_A,count:1}},'2026111912'.replace(/(\d{4})(\d\d)(\d\d)(\d\d)/,'$1-$2-$3T$4:00:00Z'));
@@ -158,7 +158,7 @@ async function main(){
   await aheadApi.createStore({fetchImpl:ukmo.fetch,r2Base:BASE}).load();
   assert(Math.abs(aheadApi.clockNow()-Date.parse('2026-11-19T12:00:00Z'))<1000,'A clock hours ahead is corrected');
 
-  // UKMO confirmation fields survive the compact fragment encoding.
+  // UKMO 확인 필드는 압축된 조각 인코딩을 거쳐도 유지된다.
   const gated=server();
   gated.put(`manifest/runs/ukmo/2026111900.${REV_A}.json`,fragment('ukmo','2026111900',[
     [24,'hkor','acptot','FileK',{kma_confirmed_at:'2026-11-19T06:00:00Z',kma_reference_hour:24,other:'ignored'}],
@@ -169,7 +169,7 @@ async function main(){
   assert.deepEqual([...gatedStore.readyHours({modelId:'ukmo',product:{id:'acptot',category:'hkor'},runUTC:date('2026111900')})],[24],
     'Unconfirmed UKMO KMA-gated charts stay hidden');
 
-  // Images copied to R2 load from the custom domain, with the Drive file as the fallback.
+  // R2에 복사된 이미지는 사용자 도메인에서 불러오고, Drive 파일이 대체용이다.
   const sha='0123456789abcdef';
   const own=`gfs_hkor_acptot_s024_2026111900_${sha}.webp`;
   const images=server();
@@ -195,7 +195,7 @@ async function main(){
   assert(imageStore.replacementFallbacks(r2Url).includes(drive('FileR')),'A failed R2 load falls back to Drive');
   assert.deepEqual([...imageStore.replacementFallbacks(drive('FileS'))],[],'Drive-only rows have no extra fallback');
 
-  // Images stored in R2 alone ("r2_" ids) load from R2 and never fall back to a Drive URL.
+  // R2에만 저장된 이미지("r2_" id)는 R2에서 불러오며 Drive URL로 대체하지 않는다.
   const onlyName=`gfs_hkor_gph500_s024_2026111900_${sha}.webp`;
   const only=server();
   only.put(`manifest/runs/gfs/2026111900.${REV_A}.json`,fragment('gfs','2026111900',[
@@ -214,7 +214,7 @@ async function main(){
   assert.deepEqual([...onlyStore.resolveUrls(selection('gfs','2026111900',24,'gph500','hkor'))],[onlyUrl],
     'An unreachable index keeps the R2-only images already shown');
 
-  // A fragment the bucket has already expired hides only its own run, even on a fresh page.
+  // 버킷에서 이미 만료된 조각은 새 페이지에서도 그 런만 숨긴다.
   const expired=server();
   expired.put(`manifest/runs/gfs/2026111900.${REV_A}.json`,fragment('gfs','2026111900',[[24,'hkor','gph500','FileA']]));
   expired.index({'gfs/2026111900':{rev:REV_A,count:1},'gfs/2026111906':{rev:REV_B,count:3}});
@@ -222,12 +222,12 @@ async function main(){
   assert.deepEqual({...await expiredStore.load()},{ok:true,changed:true,source:'r2'});
   assert.deepEqual([...expiredStore.resolveUrls(selection('gfs','2026111900',24))],[drive('FileA')]);
   assert.deepEqual([...expiredStore.readyCycles('gfs')],['2026111900']);
-  // Once the producer uploads it again, the next poll shows that run too.
+  // 생산 쪽이 다시 올리면 다음 확인 때 그 런도 보인다.
   expired.put(`manifest/runs/gfs/2026111906.${REV_B}.json`,fragment('gfs','2026111906',
     [[24,'hkor','gph500','FileB'],[24,'asia','gph500','FileC'],[48,'hkor','gph500','FileE']]));
   assert.deepEqual({...await expiredStore.load()},{ok:true,changed:true,source:'r2'});
   assert.deepEqual([...expiredStore.readyCycles('gfs')],['2026111906','2026111900']);
-  // When nothing at all can be read, the load fails and is retried.
+  // 아무것도 읽을 수 없으면 로드가 실패하고 다시 시도한다.
   const empty=server();
   empty.index({'gfs/2026111900':{rev:REV_A,count:1}});
   assert.equal((await api.createStore({fetchImpl:empty.fetch,r2Base:BASE}).load()).ok,false);

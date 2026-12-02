@@ -532,7 +532,7 @@ const ENSEMBLE_PRODUCTS=[
 
 ];
 
-// Explicit thresholds also prevent unsupported ECMWF requests in model comparison.
+// 임계값을 명시하면 모델 비교에서 지원하지 않는 ECMWF 요청도 막는다.
 ENSEMBLE_PRODUCTS.filter(p=>p.category==='cnf2' && p.id==='ar12').forEach(product=>{
     product.detailPatternByModel=Object.fromEntries(
         Object.entries(product.patternByModel).map(([model,pattern])=>[

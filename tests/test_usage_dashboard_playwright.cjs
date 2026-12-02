@@ -1,5 +1,5 @@
-// Usage dashboard: lead popup works with mouse (hover bridge, scrolling, pin) and touch (tap to pin/close),
-// one model name per model id, and aux-panel selections are visible.
+// 사용 통계 대시보드: 리드 팝업이 마우스(이동 통로, 스크롤, 고정)와 터치(탭으로 고정/닫기)에서 동작하고,
+// 모델 id마다 모델 이름이 하나이며, 보조 패널 선택이 보인다.
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const os=require('node:os');
@@ -22,13 +22,13 @@ let order=0;
 const add=(visitor,series,extra)=>insert(db,{...cleanEvent({event_id:crypto.randomUUID(),occurred_at:now-60000+order++,outcome:'view',menu:'forecast',region:'asia',
   model_id:'kim_gdps',model_label:'GDAPS_KIM',product_id:'gph500',product_label:'500 고도',run_utc:run,valid_utc:run,forecast_hour:0,...extra},now),
   visitor_key:visitor.repeat(64),session_key:'s',series_key:series}).run();
-// 40 leads in one grouped row: the popup must scroll.
+// 한 묶음 행에 리드 40개: 팝업이 스크롤되어야 한다.
 for(let index=0;index<40;index++){const hour=index*6;await add('a','long',{forecast_hour:hour,valid_utc:new Date(Date.parse(run)+hour*3600000).toISOString()});}
 await add('b','compare',{model_label:'KIM_GDAPS',view_context:'compare'});
 await add('c','analysis',{menu:'analysis',region:'asia',model_id:'kim_anal',model_label:'KIM_ANAL',product_id:'surf',product_label:'지상'});
 await add('b','skewt',{region:'skew',product_id:'skewt',product_label:'예상단열선도',detail_token:'47108',detail_label:'지점 108 서울'});
 await add('a','skewt-old',{region:'skew',product_id:'skewt',product_label:'예상단열선도',detail_token:'47159'});
-// Same browser, model, run and product; only the station differs -> one history row with an aux list.
+// 같은 브라우저, 모델, 런, 산출물에서 지점만 다르면 -> 보조 목록이 있는 기록 한 행.
 await add('b','skewt-busan',{region:'skew',product_id:'skewt',product_label:'예상단열선도',detail_token:'47159',detail_label:'지점 159 부산'});
 await add('b','skewt',{region:'skew',product_id:'skewt',product_label:'예상단열선도',detail_token:'47108',detail_label:'지점 108 서울'});
 const env={DB:db,LOCAL_PREVIEW:'true',ASSETS:{async fetch(request){const name=new URL(request.url).pathname;const file=path.join(root,'analytics_service/web',name==='/'?'index.html':name.slice(1));
@@ -55,12 +55,12 @@ try{
   assert.deepEqual(await page.locator('#topRows tr').evaluateAll(rows=>rows.map(row=>[...row.cells].slice(1,5).map(c=>c.textContent))),
     [['예보장','KIM_GDAPS','예상단열선도','예상단열선도'],['예보장','KIM_GDAPS','기본예상도','500 고도'],['분석장','KIM_ANAL','분석일기도','지상']]);
   assert.deepEqual(await page.locator('select[name=model_id] option').allTextContents(),['전체 모델','KIM_GDAPS','KIM_ANAL']);
-  // All five main menus, in viewer order, even with no views.
+  // 조회가 없어도 대분류 메뉴 다섯 개 모두를 뷰어 순서로.
   assert.deepEqual(await page.locator('.menu-tile span').allTextContents(),['편집일기도','분석장','예보장','위험기상','앙상블']);
   assert.deepEqual(await page.locator('.menu-tile strong').allTextContents(),['0','1','5','0','0']);
   assert.deepEqual(await page.locator('select[name=category] optgroup').evaluateAll(groups=>groups.map(group=>group.label)),['편집일기도','분석장','예보장','위험기상','앙상블']);
   assert.equal(await page.locator('select[name=category] option[value="forecast:city"]').textContent(),'연직시계열');
-  // Category filter narrows to that menu's dropdown entry; menu tile toggles the menu filter.
+  // 분류 필터는 그 메뉴의 드롭다운 항목으로 좁히고, 메뉴 타일은 메뉴 필터를 켜고 끈다.
   await page.locator('select[name=category]').selectOption('forecast:skew');await page.waitForFunction(()=>document.querySelectorAll('#topRows tr').length===1);
   assert.equal(await page.locator('select[name=menu]').inputValue(),'forecast');
   assert.deepEqual(await page.locator('select[name=category] optgroup').evaluateAll(groups=>groups.map(group=>group.label)),['예보장']);
@@ -91,7 +91,7 @@ try{
   await page.screenshot({path:path.join(output,'aux-popup.png')});
   await aux.click();await page.mouse.move(5,5);await page.waitForTimeout(450);assert.equal(await popup(page).count(),1,'Pinned aux list stays');
   await page.keyboard.press('Escape');assert.equal(await popup(page).count(),0);
-  // Hover opens it; moving the pointer onto the popup (across the gap) and scrolling keeps it open.
+  // 마우스를 올리면 열린다. 포인터를 팝업으로 옮기고(틈을 지나) 스크롤해도 열린 채 유지된다.
   await button.hover();await popup(page).waitFor();
   const list=page.locator('.lead-list');
   assert(await list.evaluate(el=>el.scrollHeight>el.clientHeight+20),'40 leads must overflow and scroll');
@@ -103,7 +103,7 @@ try{
   await page.waitForTimeout(400);assert.equal(await popup(page).count(),1,'Scrolling inside must not close the popup');
   await page.screenshot({path:path.join(output,'lead-popup-scrolled.png')});
   await page.mouse.move(5,5);await page.waitForTimeout(500);assert.equal(await popup(page).count(),0,'Leaving closes an unpinned popup');
-  // Click pins: leaving does not close; page scroll keeps it attached; outside click and Escape close it.
+  // 클릭하면 고정: 벗어나도 닫히지 않고, 페이지를 스크롤해도 붙어 있으며, 바깥 클릭과 Escape로 닫힌다.
   await button.click();await popup(page).waitFor();await page.mouse.move(5,5);await page.waitForTimeout(500);
   assert.equal(await popup(page).count(),1);assert.equal(await button.getAttribute('aria-expanded'),'true');
   await page.mouse.click(700,40);assert.equal(await popup(page).count(),0);
@@ -111,7 +111,7 @@ try{
   await button.click();await button.click();assert.equal(await popup(page).count(),0,'Second click closes');
   await button.click();await page.locator('.lead-close').click();assert.equal(await popup(page).count(),0,'Close button closes');
 
-  // Touch: tap pins, the list scrolls without closing, a second tap closes; nothing overflows the phone width.
+  // 터치: 탭하면 고정, 목록은 닫히지 않고 스크롤되며, 다시 탭하면 닫힌다. 휴대폰 폭을 넘치는 것이 없다.
   const phone=await open({viewport:{width:390,height:780},hasTouch:true,isMobile:true});
   assert.equal(await phone.locator('[data-tab=history]').getAttribute('aria-selected'),'false');
   await phone.getByRole('button',{name:'전체 조회 이력',exact:true}).tap();
@@ -130,7 +130,7 @@ try{
   const tabs=await phone.locator('.tabs button').evaluateAll(items=>items.map(item=>item.getBoundingClientRect().right));
   assert(Math.max(...tabs)<=390,'All three tabs are visible on a phone');
   await phone.screenshot({path:path.join(output,'history-phone.png')});
-  // Tab choice persists for the next visit.
+  // 탭 선택은 다음 방문에도 유지된다.
   await phone.reload({waitUntil:'networkidle'});assert.equal(await phone.locator('[data-tab=history]').getAttribute('aria-selected'),'true');
   assert.deepEqual(errors,[]);
   console.log('Usage dashboard: popup mouse/touch, canonical KIM_GDAPS, aux selections and tab persistence passed; screenshots in '+output);

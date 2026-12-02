@@ -128,7 +128,7 @@ const TYPHOON_MODEL_INFO=[
 {name:'FengWu-ECMWF',description:'[AI] 홍콩기상청(HKO) 수행 FengWu (ECMWF 초기장)'},
 ];
 
-// Keep temporary model visibility changes reversible without removing catalog metadata.
+// 카탈로그 메타데이터를 지우지 않고 임시 모델 표시 변경을 되돌릴 수 있게 한다.
 const TYPHOON_INACTIVE_MODEL_IDS=new Set(['COAMPS_EPS','AFUM']);
 
 const TYPHOON_DEFAULT_MODEL_TARGET=TYPHOON_MODEL_INFO.filter(item=>{
@@ -2320,7 +2320,7 @@ let preferredSlotIndex=preferredDataTime
 if(preferredSlotIndex>=0){
 typhoonState.selectedSlotIndex=preferredSlotIndex;
 }
-// Initial summary entries and the full storm manifest can have different slot counts.
+// 처음 요약 항목과 전체 태풍 매니페스트의 슬롯 수가 다를 수 있다.
 else if(!preferredDataTime || typhoonState.selectedSlotIndex<0 || typhoonState.selectedSlotIndex>=typhoonState.slots.length || !typhoonState.slots[typhoonState.selectedSlotIndex]?.entry){
 selectDefaultSlotForStorm();
 }

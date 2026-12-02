@@ -1,9 +1,9 @@
 (function(global){
 'use strict';
 
-// Shows a ▼ button at the bottom of a scroll container while more content sits below it.
-// The desktop sidebar and the mobile model dock scroll in different elements, so both get one;
-// CSS shows only the hint whose container is actually scrolling at the current size.
+// 스크롤 영역 아래에 내용이 더 있으면 하단에 ▼ 버튼을 보여 준다.
+// 데스크톱 사이드바와 모바일 모델 독은 서로 다른 요소에서 스크롤되므로 각각 하나씩 두고,
+// CSS는 현재 크기에서 실제로 스크롤되는 영역의 안내만 보여 준다.
 function attach(container,className){
 if(!container) return;
 const hint=document.createElement('button');
@@ -36,8 +36,8 @@ global.addEventListener('resize',update,{passive:true});
 update();
 }
 
-// Desktop toolbar: keep everything on one line while the product row still fits beside the
-// time row (selects may shrink to their minimum); otherwise put the product row on its own line.
+// 데스크톱 도구 모음: 산출물 줄이 시간 줄 옆에 들어가는 동안은 한 줄로 유지하고
+// (선택 상자는 최소 폭까지 줄 수 있음), 아니면 산출물 줄을 따로 한 줄에 둔다.
 const MOBILE=global.matchMedia?.('(max-width: 700px) and (orientation: portrait)');
 const SELECT_MINIMUM=120+150+8;
 function fitToolbar(){
@@ -60,7 +60,7 @@ const toolsWidth=[...tools.children].reduce((sum,child)=>sum+child.getBoundingCl
 Math.max(0,tools.children.length-1)*toolGap;
 const productWidth=SELECT_MINIMUM+8+toolsWidth;
 left.classList.toggle('is-stacked',timeWidth+gap+productWidth>left.clientWidth+1);
-// Too narrow even for its own line: selects fill one line and the tools spread over the next.
+// 따로 한 줄로도 좁으면: 선택 상자가 한 줄을 채우고 도구는 다음 줄에 펼친다.
 left.classList.toggle('is-tight',productWidth>left.clientWidth+1);
 });
 };

@@ -34,11 +34,11 @@ async function encryptionKey(env){
 export async function captureConnection(request,env){
   if(env.COLLECT_CONNECTION_INFO!=='true') return null;
   let ip=networkAddress(request.headers.get('CF-Connecting-IP'));
-  // Pseudo IPv4 replaces the header with a Class E address; preserve the original IPv6.
+  // Pseudo IPv4는 이 헤더를 Class E 주소로 바꾸므로 원래 IPv6 주소를 사용한다.
   if(ip && !ip.includes(':') && Number(ip.split('.')[0])>=240){
     ip=networkAddress(request.headers.get('CF-Connecting-IPv6'));
   }
-  // Cloudflare substitutes a shared address for cross-zone Worker subrequests.
+  // Cloudflare는 다른 영역(zone)에서 온 Worker 하위 요청에 공용 주소를 넣는다.
   if(ip==='2a06:98c0:3600::103') return null;
   const city=typeof request.cf?.city==='string' ? request.cf.city.trim().replace(/[\u0000-\u001f\u007f]/g,'').slice(0,100) : '';
   const country=/^[a-z]{2}$/i.test(request.cf?.country || '') ? request.cf.country.toUpperCase() : '';

@@ -1,20 +1,20 @@
 (function(global){
 'use strict';
 
-// Estimated publication windows in UTC from image timestamps on KMA and R2 (2026-11-20..23):
-// start = median time of the first lead, end = latest time of the last lead, both rounded up
-// to 5 minutes so an estimate errs late rather than early.
-// Each run is checked against real data: R2 runs through the snapshot the viewer holds (and
-// their upload times through HEAD requests), KMA runs by loading the first or last lead image.
+// UTC 기준 예상 공개 시간대. KMA와 R2 이미지 시각(2026-11-20..23)에서 구했다:
+// 시작 = 첫 리드 시각의 중앙값, 끝 = 마지막 리드의 가장 늦은 시각. 둘 다 5분 단위로 올려
+// 예상이 이르기보다 늦게 틀리도록 한다.
+// 각 런은 실제 자료로 확인한다: R2 런은 뷰어가 가진 스냅숏(과 HEAD 요청으로 얻은
+// 업로드 시각)으로, KMA 런은 첫 리드나 마지막 리드 이미지를 불러와서 확인한다.
 const KMA_BASE='https://dmdw.kma.go.kr/map/data/CHT';
 const SCHEDULE=[
 {model:'KIM_GDAPS',status:'kim_gdps',kma:['KIMG','kim_gdps_erly_asia_gph500_ft06_pa4_s{fh}_{run}.png'],runs:[
 [0,'000~288','kma','03:20','05:50'],[6,'000~084','kma','09:20','10:05'],
 [12,'000~288','kma','15:20','17:50'],[18,'000~084','kma','21:20','22:00']]},
-// UKUM 00/12Z: 000-144 h come from KMA; the self-produced 156/168 h are shown only once KMA has
-// released 144 h ({after:'kma'}). KMA rewrites its UKUM files about 3-4 h after release, which
-// resets Last-Modified, so 12Z comes from the producer's KMA confirmations (11-22..23) and 00Z
-// from the status file's live record of 11-24 (06:02-07:19), which replaced a slower 11-23 sample.
+// UKUM 00/12Z: 000-144 h는 KMA 이미지이고, 자체 생산한 156/168 h는 KMA가 144 h를
+// 공개한 뒤에만 보인다({after:'kma'}). KMA는 공개 3-4시간 뒤 UKUM 파일을 다시 써서
+// Last-Modified가 바뀌므로, 12Z는 생산 쪽의 KMA 확인 기록(11-22..23)을, 00Z는
+// 상태 파일에 남은 11-24 실제 기록(06:02-07:19)을 썼다. 이 기록이 더 느렸던 11-23 표본을 대체했다.
 {model:'UKUM',id:'ukmo',status:'ukmo',kma:['GDPS','ukum_erly_asia_gph500_s{fh}_{run}.png'],runs:[
 [0,'000~144','kma','06:05','07:20'],[0,'156~168','self','07:20','07:25',{after:'kma'}],
 [6,'000~069','self','11:35','12:10'],
@@ -50,15 +50,15 @@ const STATE_LABEL={done:'완료',live:'생산중',next:'예정',late:'지연'};
 const DAY=1440;
 const MINUTE=60000;
 const HOUR_MS=3600000;
-// Runs whose estimated end is older than this are taken as finished and not checked;
-// KMA checks load a whole chart image (0.2-0.6 MB), so the window stays short.
+// 예상 종료가 이보다 오래된 런은 끝난 것으로 보고 확인하지 않는다.
+// KMA 확인은 차트 이미지 전체(0.2-0.6 MB)를 불러오므로 이 시간을 짧게 둔다.
 const LATE_WINDOW=3*60;
 const LONG_LATE_WINDOW=6*60;
-// A producing run past its estimated end stays 생산중 while its leads keep arriving; it is late
-// only once nothing new has appeared for this long.
+// 예상 종료가 지난 생산 중인 런은 리드가 계속 들어오는 동안 '생산중'으로 남고,
+// 이 시간 동안 새 리드가 없을 때에만 지연으로 본다.
 const STALL_MS=10*MINUTE;
 const TAB_STORE='cds.schedule.tab';
-// The 24 h timeline starts at 02:00 UTC (11:00 KST) so each day reads 00Z, 06Z, 12Z, 18Z.
+// 24시간 타임라인은 02:00 UTC(11:00 KST)에서 시작해 하루가 00Z, 06Z, 12Z, 18Z 순으로 읽힌다.
 const AXIS_START_UTC=2*60;
 const PRODUCT={category:'asia',id:'gph500'};
 
@@ -90,7 +90,7 @@ firstCheck:checks.first||kind,lastCheck:checks.last||kind,after:checks.after==='
 return rows;
 }
 
-// Every occurrence of every window from two days back to one day ahead, as absolute times.
+// 이틀 전부터 하루 뒤까지, 모든 시간대의 모든 발생을 절대 시각으로.
 function occurrences(now){
 const midnight=Math.floor(now/86400000)*86400000;
 const result=[];
@@ -107,7 +107,7 @@ result.push({...row,startMs,endMs,cycleMs,key:`${row.model}|${row.cycle}|${row.l
 return result;
 }
 
-// ---------- Real data ----------
+// ---------- 실제 자료 ----------
 const probeCache=new Map();
 function kmaImageLoads(url){
 const cached=probeCache.get(url);
@@ -146,9 +146,9 @@ const d=new Date(ms);
 return d.getUTCFullYear()+pad(d.getUTCMonth()+1)+pad(d.getUTCDate())+pad(d.getUTCHours());
 }
 
-// KMA release times published by the producer (status/releases.json on R2). The browser cannot
-// read KMA response headers, so this is where KMA runs get real times; it also spares the
-// viewer from loading whole chart images to see whether a run is out.
+// 생산 쪽이 올린 KMA 공개 시각(R2의 status/releases.json). 브라우저는 KMA 응답
+// 헤더를 읽을 수 없으므로 KMA 런의 실제 시각은 여기서 얻는다. 덕분에 뷰어가 런이 나왔는지
+// 보려고 차트 이미지 전체를 불러오지 않아도 된다.
 const RELEASE_KEY='status/releases.json';
 const RELEASE_STALE=20*MINUTE;
 async function loadReleases(now){
@@ -169,7 +169,7 @@ if(!ctx.releases || !run.status) return undefined;
 return ctx.releases[`${run.status}/${cycleText(run.cycleMs)}`]||null;
 }
 
-// true / false, or null when it cannot be told (no fresh R2 snapshot, KMA not answering).
+// true / false, 알 수 없으면 null(새 R2 스냅숏이 없거나 KMA가 응답하지 않을 때).
 function leadExists(run,hour,kind,ctx){
 if(kind==='public'){
 const store=global.CDSPublicCharts;
@@ -189,9 +189,9 @@ const name=template.replace('{fh}',String(hour).padStart(3,'0')).replace('{run}'
 return kmaImageLoads(`${KMA_BASE}/${folder}/${text.slice(0,6)}/${text.slice(6,8)}/${name}`);
 }
 
-// When a lead appeared: R2 upload time for self-produced runs, the producer's record of KMA's
-// release for KMA runs. Charts shown only after KMA's run (UKUM 156/168 h) count from whichever
-// came later, their upload or KMA's last lead.
+// 리드가 나온 시각: 자체 생산 런은 R2 업로드 시각, KMA 런은 생산 쪽이 기록한 KMA
+// 공개 시각. KMA 런 뒤에만 보이는 차트(UKUM 156/168 h)는 자기 업로드와 KMA 마지막 리드 중
+// 더 늦은 쪽부터 센다.
 function leadTime(run,hour,ctx){
 if(run.source!=='self'){
 const entry=releaseEntry(run,ctx);
@@ -208,8 +208,8 @@ const gate=Date.parse(ctx.releases?.[`${run.after}/${cycleText(run.cycleMs)}`]?.
 return uploaded.then(value=>value===null?null:Number.isFinite(gate)?Math.max(value,gate):value);
 }
 
-// How far a running run has got: the furthest lead out on R2 for self-produced runs, or the
-// producer's record of KMA's furthest lead (checked every 12 h of lead, 6 h for KIM LDAPS).
+// 진행 중인 런이 어디까지 왔는지: 자체 생산 런은 R2에 올라온 가장 먼 리드,
+// KMA 런은 생산 쪽이 기록한 KMA의 가장 먼 리드(리드 12시간마다, KIM LDAPS는 6시간마다 확인).
 function leadProgress(run,ctx){
 const [first,last]=leadRange(run.leads);
 if(run.source==='self'){
@@ -224,8 +224,8 @@ if(!entry?.first || !Number.isFinite(entry.latest)) return null;
 return Math.min(Math.max(entry.latest,first),last);
 }
 
-// When the furthest lead out appeared: its R2 upload for self-produced runs, or the producer's
-// record of KMA's Last-Modified for it.
+// 가장 먼 리드가 나온 시각: 자체 생산 런은 R2 업로드 시각, KMA 런은 생산 쪽이
+// 기록한 그 리드의 KMA Last-Modified.
 function progressTime(run,progress,ctx){
 if(run.source==='self') return leadTime(run,progress,ctx);
 const value=Date.parse(releaseEntry(run,ctx)?.latest_at||'');
@@ -236,7 +236,7 @@ async function resolveRun(run,now,ctx,deep){
 const duration=run.endMs-run.startMs;
 const estimate={...run,showStart:run.startMs,showEnd:run.endMs,realStart:false,realEnd:false};
 if(run.cycleMs>now) return {...estimate,state:'next'};
-// Old runs and runs far from starting are not checked.
+// 오래된 런과 시작까지 먼 런은 확인하지 않는다.
 const recent=run.endMs>=now-ctx.window*MINUTE;
 if(!recent && !deep) return {...estimate,state:'done'};
 if(now<run.startMs-HOUR_MS) return {...estimate,state:'next'};
@@ -250,15 +250,15 @@ const started=await leadExists(run,first,run.firstCheck,ctx);
 if(started===true){
 const start=await leadTime(run,first,ctx);
 const showStart=start??run.startMs;
-// A late start pushes the end back; an early one does not pull it before the estimate.
+// 늦게 시작하면 종료도 늦추지만, 일찍 시작해도 종료를 예상보다 당기지는 않는다.
 let showEnd=Math.max(run.endMs,showStart+duration);
 let state=now>showEnd&&recent?'late':now>showEnd?'done':'live';
 const progress=leadProgress(run,ctx);
 if(state==='late' && Number.isFinite(progress) && progress>first){
 const advanced=await progressTime(run,progress,ctx);
 if(advanced!==null && now-advanced<STALL_MS){
-// Still advancing: project the end from the pace so far. Pacing by lead hours errs late, as
-// later leads are spaced further apart than early ones.
+// 아직 진행 중: 지금까지의 속도로 종료를 추정한다. 리드 시간 기준 속도는 늦게 틀리는데,
+// 뒤쪽 리드가 앞쪽보다 간격이 넓기 때문이다.
 const pace=(advanced-showStart)/(progress-first);
 showEnd=Math.max(now+5*MINUTE,showStart+pace*(last-first));
 state='live';
@@ -269,7 +269,7 @@ return {...estimate,state,showStart,showEnd,realStart:!!start,progress};
 if(finished===false && started===false){
 return {...estimate,state:now>run.endMs?(recent?'late':'done'):'next'};
 }
-// Unknown: fall back to the estimate alone, which never claims a delay.
+// 알 수 없음: 예상만 쓰며, 이 경우 지연이라고 표시하지 않는다.
 return {...estimate,state:now<run.startMs?'next':now<run.endMs?'live':'done'};
 }
 
@@ -279,11 +279,11 @@ const ctx={publicFresh:false,releases:null,window:LATE_WINDOW};
 const [loaded,releases]=await Promise.all([Promise.resolve(store?.load?.()).catch(()=>null),loadReleases(now)]);
 ctx.publicFresh=loaded?.ok===true && store.getSource?.()==='r2';
 ctx.releases=releases;
-// With the producer's record no KMA image has to be loaded, so lateness is watched longer.
+// 생산 쪽 기록이 있으면 KMA 이미지를 불러올 필요가 없으므로 지연을 더 오래 지켜본다.
 if(releases) ctx.window=LONG_LATE_WINDOW;
 const runs=occurrences(now);
-// Each stream's latest older run gets its real times too (it is what "최근 완료" shows) when
-// they are cheap to read: R2 upload times, or KMA times from the producer's record.
+// 스트림마다 가장 최근의 지난 런도 실제 시각을 받는다('최근 완료'에 보이는 값). 단, 읽기 비용이
+// 적을 때만: R2 업로드 시각이나 생산 쪽 기록의 KMA 시각.
 const older=new Map();
 for(const run of runs){
 if(run.endMs>=now-ctx.window*MINUTE || run.source!=='self' && !releases) continue;
@@ -295,14 +295,14 @@ return Promise.all(runs.map(run=>resolveRun(run,now,ctx,deep.has(run.key))
 .catch(()=>({...run,showStart:run.startMs,showEnd:run.endMs,state:run.endMs<now?'done':'next'}))));
 }
 
-// ---------- Board selection ----------
+// ---------- 시간표 보드 선택 ----------
 const STATE_ORDER={late:0,live:1,done:2,next:3};
 function boardRows(states,{model,cycle},now=nowMs()){
 const pool=states.filter(run=>cycle===null||run.cycle===cycle);
 const latestDone=list=>list.filter(run=>run.state==='done').sort((a,b)=>b.showEnd-a.showEnd)[0];
 if(model){
-// Counted in cycles, not streams: a cycle that ECMWF publishes from both KMA (000-240 h) and
-// self-production (252-360 h) shows both rows, for the latest completed cycle and those ahead.
+// 스트림이 아니라 사이클 단위로 센다: ECMWF처럼 한 사이클을 KMA(000-240 h)와
+// 자체 생산(252-360 h)이 함께 내면, 가장 최근 완료 사이클과 앞으로의 사이클에서 두 행을 모두 보인다.
 const mine=pool.filter(run=>run.model===model);
 const cycles=new Set(mine.map(run=>run.cycle)).size;
 const last=latestDone(mine);
@@ -312,8 +312,8 @@ const ahead=[...new Set(mine.filter(run=>run.state!=='done').map(run=>run.cycleM
 const byStart=(a,b)=>a.showStart-b.showStart;
 return [...done.sort(byStart),...mine.filter(run=>run.state!=='done'&&ahead.includes(run.cycleMs)).sort(byStart)];
 }
-// One row per model: a late or producing run, otherwise whichever of its latest completion and
-// its next start is nearer in time. Rows then group by state so the order stays predictable.
+// 모델마다 한 행: 지연되거나 생산 중인 런, 아니면 가장 최근 완료와 다음 시작 중
+// 시간상 더 가까운 쪽. 그다음 상태별로 묶어 순서가 예측 가능하게 한다.
 const picked=[];
 for(const name of MODELS){
 const mine=pool.filter(run=>run.model===name);
@@ -330,7 +330,7 @@ const order=(a,b)=>STATE_ORDER[a.state]-STATE_ORDER[b.state]
 return picked.sort(order);
 }
 
-// ---------- Rendering ----------
+// ---------- 렌더링 ----------
 function duration(value){
 value=Math.max(0,Math.round(value));
 if(value<60) return value+'분';
@@ -351,13 +351,13 @@ try{return typeof timeMode==='string'&&timeMode==='UTC'?'UTC':'KST';}catch{retur
 
 function remainText(run,now){
 if(run.state==='done') return duration((now-run.showEnd)/MINUTE)+' 전 완료';
-// The end is an estimate, so the time left is rounded up to five minutes.
+// 종료는 예상치이므로 남은 시간은 5분 단위로 올린다.
 if(run.state==='live') return '약 '+duration(Math.ceil((run.showEnd-now)/MINUTE/5)*5)+' 남음';
 if(run.state==='late') return duration((now-run.showEnd)/MINUTE)+' 지연';
 return run.showStart>now?duration((run.showStart-now)/MINUTE)+' 후':'시작 대기';
 }
 
-// A producing or late run shows how far it has got, "+168/360h"; others show their lead range.
+// 생산 중이거나 지연된 런은 진행 정도를 "+168/360h"처럼, 나머지는 리드 범위를 보여 준다.
 function leadsCell(run){
 const last=leadRange(run.leads)[1];
 if((run.state==='live' || run.state==='late') && Number.isFinite(run.progress)){
@@ -373,7 +373,7 @@ container.replaceChildren();
 const table=element('table','schedule-board');
 const body=element('tbody');
 if(!states){
-// Holds the board's full ten-row height so the dialog does not grow once the data arrives.
+// 자료가 도착해도 창이 커지지 않도록 보드의 열 줄 높이를 미리 확보한다.
 const loading=element('div','schedule-board-loading');
 loading.setAttribute('role','status');
 loading.append(element('span','schedule-spinner'),element('span','','실제 자료를 확인하고 있습니다'));
@@ -460,7 +460,7 @@ nowLine.append(element('span','schedule-now-label',clock(nowMinutes+offset)));
 container.append(nowLine);
 }
 
-// Cycle tags that would overlap the previous one in the same lane are hidden.
+// 같은 줄에서 앞 사이클 태그와 겹치는 태그는 숨긴다.
 function hideCrowdedTags(root){
 for(const track of root.querySelectorAll('.schedule-lane-track')){
 let right=-Infinity;
@@ -468,7 +468,7 @@ const tags=[...track.querySelectorAll('.schedule-bar-tag')]
 .sort((a,b)=>a.offsetLeft-b.offsetLeft);
 for(const tag of tags){
 tag.hidden=false;
-// A tag at the far right is pulled back inside the track.
+// 오른쪽 끝의 태그는 트랙 안쪽으로 당긴다.
 const overflow=tag.offsetLeft+tag.offsetWidth-track.clientWidth;
 if(overflow>0) tag.style.left=(track.clientWidth-tag.offsetWidth)+'px';
 const left=tag.offsetLeft;
@@ -476,7 +476,7 @@ if(left<right+3){tag.hidden=true;continue;}
 right=left+tag.offsetWidth;
 }
 }
-// Axis hours hidden under the "now" label.
+// "now" 라벨 아래에 가려지는 축 시각.
 const label=root.querySelector('.schedule-now-label')?.getBoundingClientRect();
 for(const tick of root.querySelectorAll('.schedule-axis-tick')){
 tick.style.visibility='';
@@ -526,7 +526,7 @@ table.append(head,body);
 container.append(table);
 }
 
-// Horizontal overflow hint: fades the edge and shows ▶ while more content sits to the right.
+// 가로 넘침 안내: 오른쪽에 내용이 더 있으면 가장자리를 흐리게 하고 ▶를 보여 준다.
 function scrollHint(wrap){
 const arrow=element('button','schedule-scroll-more','▶');
 arrow.type='button';arrow.setAttribute('aria-label','오른쪽 내용 더 보기');arrow.tabIndex=-1;
@@ -565,7 +565,7 @@ close.type='button';close.setAttribute('aria-label','시간표 닫기');close.ti
 close.onclick=()=>dialog.close();
 header.append(title,modes,close);
 
-// Filters: one model, one cycle.
+// 필터: 모델 하나, 사이클 하나.
 const filterBar=element('div','schedule-filters');
 const modelLabel=element('label','schedule-select');
 const modelSelect=element('select');
