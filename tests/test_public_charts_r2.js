@@ -56,7 +56,7 @@ async function main(){
   const api=load(now);
 
   // Base resolution: off by default, explicit https origins only.
-  assert.equal(api.getR2Base(),'https://cds4.uzo1o1.party/','Production reads the R2 custom domain');
+  assert.equal(api.getR2Base(),'https://cds.uzo1o1.party/','Production reads the R2 custom domain');
   const local={hostname:'localhost'};
   assert.equal(api.createStore({location:local}).getR2Base(),'','Local development keeps the bundled manifest');
   assert.equal(api.createStore({location:local,r2Base:'http://localhost:8123'}).getR2Base(),'http://localhost:8123/');

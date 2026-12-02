@@ -9,7 +9,7 @@ const DRIVE_HOSTS=new Set(['drive.google.com','drive.usercontent.google.com','lh
 const REMOTE_MANIFEST='https://raw.githubusercontent.com/SSalKim/CDS-Public-Charts/main/data/public_charts_manifest.json';
 // R2 custom-domain origin with a trailing slash, e.g. 'https://charts.example.com/'.
 // Empty keeps the Git manifest as the only source.
-const R2_BASE='https://cds4.uzo1o1.party/';
+const R2_BASE='https://cds.uzo1o1.party/';
 const R2_SCHEMA=2;
 const R2_FETCH_CONCURRENCY=6;
 const R2_RUN=/^(aifs|gfs|aigfs|cmc|ecmwf|icon|ukmo)\/(\d{10})$/;
