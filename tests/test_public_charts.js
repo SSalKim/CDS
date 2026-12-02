@@ -140,7 +140,7 @@ async function main(){
     return {ok:true,json:async()=>manifest([])};
   }});
   await remoteStore.load();
-  assert.deepEqual(remoteRequests,['https://cds4.uzo1o1.party/manifest/index.json'],
+  assert.deepEqual(remoteRequests,['https://cds.uzo1o1.party/manifest/index.json'],
     'The published site reads only the R2 index; the Git manifest is no longer a fallback');
   payload=manifest([]);
   await api.load();
