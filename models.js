@@ -134,7 +134,7 @@ cycleAvailability:[
 {from:"2026-11-16",cycles:[0,6,12,18]}
 ],
 forecastRules:[
-// From 11-22 12Z the public charts extend KMA's 00/12Z images (to 240 h) with 252-360 h.
+// 11-22 12Z부터 공개 차트가 KMA의 00/12Z 이미지(240 h까지)를 252-360 h로 이어 준다.
 {cycles:[0,12],from:"2026-11-22T12:00:00Z",max:360},
 {cycles:[0,12],max:240},
 {from:"2026-11-16",cycles:[6,18],max:144}
@@ -534,7 +534,7 @@ return [0];
 }
 for(let rule of m.forecastRules){
 if(!rule.cycles.includes(cycleHour)) continue;
-// Callers pass the run date at 00 UTC, so a date-time "from" is compared with the cycle itself.
+// 호출하는 쪽은 실행 날짜를 00 UTC로 넘기므로, 날짜-시각 "from"은 사이클 자체와 비교한다.
 let runTime=rule.from?.includes('T') ? new Date(runDate.getTime()+cycleHour*3600000) : runDate;
 if(rule.from && runTime<new Date(rule.from)) continue;
 if(rule.until && runDate>new Date(rule.until)) continue;
@@ -546,8 +546,8 @@ rule.max
 return [0];
 }
 
-// KMA images stop at UKMO +144 h and ECMWF +240 h; later leads exist only for public-chart products and only
-// while the cycle is within the 48 h public window.
+// KMA 이미지는 UKMO +144 h, ECMWF +240 h에서 끝난다. 그 뒤 리드는 공개 차트 산출물에만 있고,
+// 사이클이 48시간 공개 기간 안에 있을 때만 있다.
 function getKmaOnlyLeadLimit(modelId,product,runUTC){
 if(!['ukmo','ecmwf'].includes(modelId)) return Infinity;
 if(typeof CDSPublicCharts!=='undefined' && CDSPublicCharts.supportsProduct(modelId,product) &&

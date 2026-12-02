@@ -1,4 +1,4 @@
-/* Forecast archive/status, lead-time, and URL selection helpers. Depends on app.js globals at call time. */
+/* 예보 보관/상태, 리드 시간, URL 선택 도우미. 호출 시점에 app.js 전역값에 의존한다. */
 
 function hasProductArchiveOverride(product,modelId){
 

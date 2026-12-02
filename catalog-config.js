@@ -206,7 +206,7 @@ ensemble:{
 };
 
 
-/* expose config for app.js safe lookup */
+/* app.js가 안전하게 찾을 수 있도록 설정을 공개 */
 if(typeof window!=='undefined'){
   window.CATALOG_CONFIG=CATALOG_CONFIG;
 }

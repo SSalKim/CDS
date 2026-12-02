@@ -14,7 +14,7 @@ const day=value=>new Date(value+'T00:00:00Z');
 const cycle=value=>new Date(Date.UTC(Number(value.slice(0,4)),Number(value.slice(4,6))-1,Number(value.slice(6,8)),Number(value.slice(8,10))));
 const hours=(model,date,hour)=>Array.from(context.getForecastHours(model,day(date),hour));
 
-// Schedules switch at the 11-22 12Z cycle, not at the start of the day.
+// 일정은 하루의 시작이 아니라 11-22 12Z 사이클에서 바뀐다.
 for(const model of ['gfs','aifs','aigfs']){
   assert.equal(hours(model,'2026-11-22',6).at(-1),240,model+' 06Z stays at 240 h');
   assert.equal(hours(model,'2026-11-22',12).at(-1),360,model+' 12Z runs to 360 h');
@@ -26,13 +26,13 @@ assert.deepEqual(hours('ecmwf','2026-11-22',12).filter(hour=>hour>=228),[228,240
 assert.equal(hours('ecmwf','2026-11-22',18).at(-1),144,'ECMWF 06/18Z still stops at 144 h');
 assert.equal(hours('ukmo','2026-11-22',0).at(-1),168,'Date-only rules are unchanged');
 
-// KMA-only products keep KMA's own last lead.
+// KMA 전용 산출물은 KMA 자체의 마지막 리드를 유지한다.
 assert.equal(context.getKmaOnlyLeadLimit('ecmwf',{category:'asia',id:'surfce'}),Infinity);
 assert.equal(context.getKmaOnlyLeadLimit('ecmwf',{category:'asia',id:'thk500'}),240);
 assert.equal(context.getKmaOnlyLeadLimit('ukmo',{category:'asia',id:'thk500'}),144);
 assert.equal(context.getKmaOnlyLeadLimit('gfs',{category:'asia',id:'thk500'}),Infinity);
 
-// ECMWF 00/12Z: KMA to 240 h, public charts from 252 h, only from the cutover cycle.
+// ECMWF 00/12Z: KMA는 240 h까지, 공개 차트는 252 h부터, 전환 사이클 이후에만.
 assert(!api.usesSource('ecmwf',cycle('2026112212'),240));
 assert(api.usesSource('ecmwf',cycle('2026112212'),252));
 assert(!api.usesSource('ecmwf',cycle('2026112212')),'Menus and products for 00/12Z stay on KMA');
@@ -54,7 +54,7 @@ const row=(model,run,hour,product='surfce',domain='asia')=>({model,cycle:run,hou
   assert.deepEqual(resolve('gfs','2026112206',252),[],'Pre-cutover GFS leads stop at 240 h');
   assert.deepEqual(Array.from(api.readyHours({modelId:'ecmwf',product,runUTC:cycle('2026112212')})),[252,360]);
 
-  // 48 h after the cycle the UKMO/ECMWF public charts leave and the slider returns to KMA's last lead.
+  // 사이클 48시간 뒤에는 UKMO/ECMWF 공개 차트가 빠지고 슬라이더가 KMA 마지막 리드로 돌아간다.
   const surface={category:'asia',id:'surfce'};
   assert.equal(context.getKmaOnlyLeadLimit('ecmwf',surface,cycle('2026112212')),Infinity);
   assert.equal(context.getKmaOnlyLeadLimit('ukmo',surface,cycle('2026112212')),Infinity);

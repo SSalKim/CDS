@@ -59,7 +59,7 @@ let auxAvailabilityLoading=false;
 const AUX_AVAILABILITY_CONCURRENCY=6;
 
 const IMAGE_PRELOAD_CONCURRENCY=4;
-// Data saver or a 2G/3G connection: fewer parallel chart downloads so the visible frame wins.
+// 데이터 절약 모드나 2G/3G 연결: 동시 차트 다운로드를 줄여 보이는 프레임을 먼저 받는다.
 function getImagePreloadConcurrency(connection=globalThis.navigator?.connection){
 return connection && (connection.saveData || ['slow-2g','2g','3g'].includes(connection.effectiveType))
 ? 2 : IMAGE_PRELOAD_CONCURRENCY;
@@ -1840,11 +1840,11 @@ return false;
 
 async function quietImageExists(url,timeoutMs=PRELOAD_IMAGE_TIMEOUT_MS){
 
-// Do not use fetch(HEAD) for KMA CHT images.
-// KMA image servers may reject HEAD with 405 and/or
-// CORS errors even when normal <img> loading works.  Those rejected probes are
-// harmless functionally, but they flood DevTools with red errors.
-// Returning null lets the regular image loader try the candidate URL directly.
+// KMA CHT 이미지에는 fetch(HEAD)를 쓰지 않는다.
+// KMA 이미지 서버는 HEAD 요청을 405로 거부하거나
+// 일반 <img> 로딩은 되는데도 CORS 오류를 낼 수 있다. 이렇게 거부된 확인 요청은
+// 기능상 문제는 없지만 개발자 도구를 빨간 오류로 가득 채운다.
+// null을 돌려주면 일반 이미지 로더가 후보 URL을 직접 시도한다.
 return null;
 
 }
@@ -1992,7 +1992,7 @@ let safeCount=Math.max(0,Number(count) || 0);
 let defaultOrder=Array.from({length:safeCount},(_,index)=>index);
 
 if(currentMainMenu!=='analysis' || !isRunTimeSliderMode()){
-// Frames next to the one on screen first: stepping forward or back is ready soonest.
+// 화면에 보이는 프레임 바로 옆부터: 앞뒤로 넘길 때 가장 먼저 준비된다.
 let center=Math.max(0,Math.min(safeCount-1,Number(centerIndex) || 0));
 return defaultOrder.sort((a,b)=>Math.abs(a-center)-Math.abs(b-center) || b-a);
 }
@@ -2033,9 +2033,9 @@ if(!(runUTC instanceof Date) || Number.isNaN(runUTC.getTime())){
 return false;
 }
 
-// Treat frames later than the current real UTC minute as not-yet-available.
-// This prevents expected future analysis/edit frames from creating avoidable
-// browser 404/CORS noise when the user searches near real time or presses Now.
+// 현재 실제 UTC 분보다 늦은 프레임은 아직 없는 것으로 본다.
+// 그래야 실시간에 가깝게 검색하거나 Now를 누를 때 아직 나오지 않은
+// 분석/편집 프레임 때문에 불필요한 404/CORS 오류가 브라우저에 쌓이지 않는다.
 let safeNow=new Date(nowUTC.getTime()+60*1000);
 return runUTC.getTime()>safeNow.getTime();
 
@@ -2391,7 +2391,7 @@ return newlyAvailable.size>0;
 function getForecastHoursForProductAtRun(product,modelId,runUTC){
 
 if(isPublicChartModel(modelId,runUTC)){
-// NOW searches use published leads; the slider uses the complete model schedule.
+// NOW 검색은 공개된 리드를, 슬라이더는 모델의 전체 일정을 쓴다.
 return CDSPublicCharts.readyHours({modelId,product,runUTC});
 }
 

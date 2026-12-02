@@ -13,7 +13,7 @@ let intervalCallback=null;
 let intervalCalls=0;
 let clearCalls=0;
 const requests=[];
-// ECMWF fixture cycles are from 11-16, so checks of them pin Date.now inside the 48 h public window.
+// ECMWF 테스트 사이클은 11-16 것이므로, 이를 확인할 때는 Date.now를 48시간 공개 기간 안으로 고정한다.
 const realNow=Date.now;
 const context={
   console,Date,URL,URLSearchParams,
@@ -53,7 +53,7 @@ const app=fs.readFileSync(path.join(root,'app.js'),'utf8');
 function includeAppFunction(name){
   const start=app.search(new RegExp(`^(?:async )?function ${name}\\(`,'m'));
   assert(start>=0,name);
-  // Let the JS parser find a complete function without evaluating adjacent globals.
+  // 주변 전역값을 실행하지 않고 JS 파서가 완전한 함수를 찾게 한다.
   let end=start;
   while((end=app.indexOf('\n}',end+1))>=0){
     const source=app.slice(start,end+2);

@@ -1242,7 +1242,7 @@ analysisTyphoonOverlays:{
 };
 
 
-/* expose aux data for app.js safe lookup */
+/* app.js가 안전하게 찾을 수 있도록 보조 자료를 공개 */
 if(typeof window!=='undefined'){
   window.AUX_OPTION_SETS=AUX_OPTION_SETS;
 }

@@ -27,7 +27,7 @@ const date=(value,zone='Asia/Seoul',seconds=false)=>new Intl.DateTimeFormat('sv-
 const today=()=>new Date(Date.now()+9*3600000).toISOString().slice(0,10);
 function params(){
   const p=new URLSearchParams(new FormData(form));
-  // "menu:category" -> menu + region (the stored column for the first dropdown).
+  // "menu:category" -> menu + region (첫 번째 드롭다운 값이 저장되는 열).
   const [menu,category]=(p.get('category')||'').split(':');p.delete('category');
   if(category){p.set('menu',menu);p.set('region',category);}
   for(const [key,value] of [...p]) if(!value)p.delete(key);return p;
@@ -85,7 +85,7 @@ function showStats(data){
     const detail=cell(tr,item.detail_label||item.detail_token);if(!item.detail_label)detail.title='선택값 이름 수집 전 기록 (코드: '+item.detail_token+')';
     [number(item.series_views),number(item.users),number(item.models)].forEach(value=>cell(tr,value,'num'));details.append(tr);});
   if(!(data.details||[]).length)empty(details,8);
-  // Main-menu tiles: click to filter by that menu, again to clear.
+  // 대분류 메뉴 타일: 누르면 그 메뉴로 거르고, 다시 누르면 해제.
   const menus=$('menuTiles');menus.replaceChildren();
   for(const item of data.menus||[]){
     const tile=document.createElement('button');tile.type='button';tile.className='menu-tile';
@@ -102,7 +102,7 @@ function showStats(data){
   for(const item of data.daily){const wrap=document.createElement('div');wrap.className='bar-item';wrap.title=`${item.day}: ${number(item.views)}회 / ${number(item.users)} 브라우저`;
     const value=document.createElement('span');value.textContent=number(item.views);const bar=document.createElement('div');bar.className='bar';bar.style.height=(item.views/max*76)+'px';const label=document.createElement('span');label.textContent=item.day.slice(5);wrap.append(value,bar,label);bars.append(wrap);}
   if(!data.daily.length){const span=document.createElement('p');span.className='note';span.textContent='조회된 기록이 없습니다.';bars.append(span);}
-  // Preserve the selected filter while adding newly observed models.
+  // 새로 관측된 모델을 추가하면서도 선택한 필터는 유지한다.
   const select=form.elements.model_id;
   for(const item of data.distribution){const known=[...select.options].find(x=>x.value===item.model_id);
     if(known){known.textContent=item.model_label||item.model_id;continue;}
@@ -121,8 +121,8 @@ function renderUsers(){
 }
 function showUsers(data){recentUsers=data.rows;renderUsers();}
 const lead=value=>value===null||value===undefined?'-':`+${String(value).padStart(3,'0')}`;
-// Lead list popup: opens on hover/focus, stays while the pointer moves onto it (short close delay),
-// and a click or tap pins it open until tapped again, clicked outside or Escape.
+// 리드 목록 팝업: 마우스를 올리거나 포커스하면 열리고, 포인터가 팝업으로 옮겨 가는 동안 유지되며(짧은 닫힘 지연),
+// 클릭하거나 탭하면 다시 탭하거나 바깥을 클릭하거나 Escape를 누를 때까지 열린 채 고정된다.
 const leadPopup={el:null,button:null,pinned:false,timer:0};
 let quietFocus=null;
 const hovered=()=>!!leadPopup.el?.matches(':hover');
@@ -143,7 +143,7 @@ function placeLeads(){
   el.style.left=Math.max(8,Math.min(innerWidth-width-8,rect.left))+'px';
   el.style.top=Math.max(8,height<=below||below>=above?rect.bottom+4:rect.top-height-4)+'px';
 }
-// spec: {title, name, rows:[{main, sub}]} — used for forecast leads and aux-panel selections.
+// spec: {title, name, rows:[{main, sub}]} — 예보 리드와 보조 패널 선택 목록에 쓴다.
 function showLeads(button,spec,pin){
   if(leadPopup.button===button){
     clearTimeout(leadPopup.timer);
@@ -186,7 +186,7 @@ const detailText=entry=>entry.label||entry.detail_label||entry.token||entry.deta
 function forecastCell(tr,item){
   const list=item.forecasts||[{hour:item.forecast_hour,valid_utc:item.valid_utc}];
   const td=cell(tr,lead(list[0]?.hour));
-  // A row can hold several aux selections; only offer the lead list when the leads themselves differ.
+  // 한 행에 보조 선택이 여러 개일 수 있다. 리드 자체가 다를 때만 리드 목록을 띄운다.
   if(list.length>1&&new Set(list.map(entry=>String(entry.hour))).size>1){
     const several=(item.details||[]).length>1;
     const rows=list.map(entry=>({mono:true,main:lead(entry.hour),sub:[several?detailText(entry):'',entry.valid_utc?date(entry.valid_utc).slice(5)+' KST':''].filter(Boolean).join(' · ')}));
@@ -206,7 +206,7 @@ function productCell(tr,item){
 }
 document.addEventListener('pointerdown',event=>{if(leadPopup.el&&!leadPopup.el.contains(event.target)&&!leadPopup.button?.contains(event.target))hideLeads();});
 document.addEventListener('keydown',event=>{if(event.key==='Escape'&&leadPopup.el){const button=leadPopup.button;hideLeads();refocus(button);}});
-// Scrolling inside the popup must not close it; scrolling the page moves it with its button.
+// 팝업 안에서 스크롤해도 닫히지 않고, 페이지를 스크롤하면 버튼을 따라 움직인다.
 window.addEventListener('scroll',event=>{if(leadPopup.el&&!leadPopup.el.contains(event.target))placeLeads();},true);
 window.addEventListener('resize',placeLeads);
 function showHistory(data,append){
@@ -245,7 +245,7 @@ document.querySelectorAll('[data-days]').forEach(button=>button.onclick=()=>{pre
 document.querySelectorAll('[data-tab]').forEach(button=>button.onclick=()=>{setTab(button.dataset.tab);void refresh();});
 $('more').onclick=()=>void refresh(true);$('clearUser').onclick=()=>{visitor='';void refresh();};
 $('userSearch').oninput=renderUsers;
-// Past-only ranges cannot change, so auto refresh skips them (saves D1 reads); it also waits while a popup or editor is open.
+// 지난 기간만 고른 경우는 바뀌지 않으므로 자동 새로고침을 건너뛴다(D1 읽기 절약). 팝업이나 편집 창이 열려 있을 때도 기다린다.
 function liveRange(){return form.elements.end.value>=today();}
 function syncAuto(){const live=liveRange();$('auto').disabled=!live;$('autoLabel').title=live?'':'오늘이 포함된 기간에서만 자동 갱신합니다.';$('autoLabel').classList.toggle('disabled',!live);}
 $('auto').checked=store.get('auto')==='1';$('auto').onchange=event=>{event.stopPropagation();store.set('auto',$('auto').checked?'1':'0');};

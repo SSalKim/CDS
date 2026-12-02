@@ -27,7 +27,7 @@ const context={console,Date,compareModels:publicModels,currentForecastList:[132]
 context.window=context;
 vm.createContext(context);
 vm.runInContext(fs.readFileSync(path.join(__dirname,'..','compare-mode.js'),'utf8'),context);
-// Keep real render/message functions, replacing only their unrelated UI/catalog dependencies.
+// 실제 렌더/메시지 함수는 그대로 두고, 관련 없는 UI/카탈로그 의존성만 바꾼다.
 context.shouldTopAlignCompareImage=()=>false;
 context.getModelDisplayLabel=id=>labels[id];
 context.getForecastLeadLabelForHour=hour=>`+${hour}h`;

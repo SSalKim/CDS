@@ -46,7 +46,7 @@ assert(await page.locator('dialog').evaluate(el=>el.getBoundingClientRect().righ
 await page.screenshot({path:path.join(output,'missing-confirmation-mobile.png')});
 await page.getByRole('button',{name:'취소',exact:true}).click();
 await page.setViewportSize({width:1440,height:960});
-// Natural-size, mixed-source panels; the page's fit layout is deliberately smaller.
+// 원래 크기의 여러 소스 패널. 페이지의 맞춤 레이아웃은 일부러 더 작게 했다.
 await page.evaluate(async()=>{
 invalidateSelectionAsyncWork();chartImages.innerHTML='';chartImages.className='chart-images compare-images fit-screen';chartImages.style.setProperty('--compare-columns','2');
 for(const [width,height,color]of [[600,2000,'#ef4444'],[640,730,'#10b981'],[910,660,'#3b82f6']]){
@@ -68,12 +68,12 @@ await page.getByRole('button',{name:'이미지 복사',exact:true}).click();awai
 await page.setViewportSize({width:390,height:844});await page.screenshot({path:path.join(output,'capture-mobile.png')});
 await page.getByRole('button',{name:'닫기',exact:true}).click();
 assert.equal(await page.locator('dialog[open]').count(),0);assert(!await page.locator('.viewer-wrap').evaluate(el=>el.classList.contains('selection-blurred')));
-// Fit by height: one row may overflow horizontally; fit by width: tall charts scroll vertically.
+// 높이 맞춤: 한 줄이 가로로 넘칠 수 있다. 폭 맞춤: 세로로 긴 차트는 세로로 스크롤된다.
 await page.setViewportSize({width:1440,height:960});
 await page.evaluate(()=>{modelCompareMode=true;compareModels=['kim_gdps','ecmwf','gfs','cmc','icon'];currentProduct='acptot';productCategory.value='hkor';compareFitToScreen=true;renderTimelineTopControls();});
 assert.equal(await page.evaluate(()=>getActiveCompareLayout().cols),5);
 await page.getByRole('button',{name:'맞춤 방향',exact:true}).click();
-// Suppress remote rerender in this synthetic-pixel fixture, preserving current panels.
+// 이 합성 픽셀 테스트에서는 원격 재렌더링을 막고 현재 패널을 유지한다.
 await page.evaluate(()=>{renderCompareImages=()=>{};});
 await page.getByRole('radio',{name:'상하',exact:true}).check();
 await page.waitForFunction(()=>document.getElementById('chartImages').classList.contains('fit-height'));

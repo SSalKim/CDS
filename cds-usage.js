@@ -58,7 +58,7 @@ async function getIdentity(){
 if(identity && Date.now()-identityAt<120000) return identity;
 if(identityPending) return identityPending;
 identityPending=(async()=>{
-// Reuse Analytics' browser identifier; never create a replacement if Analytics is blocked.
+// Analytics의 브라우저 식별자를 재사용한다. Analytics가 차단되면 대체 식별자를 만들지 않는다.
 const client=await getTagValue('client_id');
 const session=await getTagValue('session_id');
 identityPending=null;
@@ -97,7 +97,7 @@ queue.unshift(...batch);
 queue.splice(100);
 }
 }
-catch(error){/* Telemetry cannot interrupt charts; no persistent offline browsing log. */}
+catch(error){/* 통계 전송이 차트 표시를 방해하면 안 되며, 오프라인 열람 기록도 남기지 않는다. */}
 finally{sending=false;schedule();}
 }
 

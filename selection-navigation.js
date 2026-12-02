@@ -1,4 +1,4 @@
-/* User-initiated selection changes are committed only after confirmation. */
+/* 사용자가 시작한 선택 변경은 확인한 뒤에만 반영한다. */
 let selectionConfirmation=null;
 
 function createSelectionCancelHandler({runUTC=getSelectedUTCDate()}={}){

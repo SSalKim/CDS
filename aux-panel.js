@@ -1,4 +1,4 @@
-/* Auxiliary selector panel helpers. Depends on app.js globals at call time. */
+/* 보조 선택 패널 도우미. 호출 시점에 app.js 전역값에 의존한다. */
 
 function getCurrentAuxRule(){
 

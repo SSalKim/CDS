@@ -1,4 +1,4 @@
-/* Model comparison mode, comparison timeline, and comparison image rendering helpers. Depends on app.js globals at call time. */
+/* 모델 비교 모드, 비교 타임라인, 비교 이미지 렌더링 도우미. 호출 시점에 app.js 전역값에 의존한다. */
 
 const COMPARE_WINTER_VARIANT_ARCHIVE_START='2020-12-29';
 const COMPARE_WINTER_VARIANT_CATEGORY='hkor';
@@ -363,7 +363,7 @@ if(!['ukmo','aigfs'].includes(modelId)){
 return false;
 }
 
-// UKMO can fall back to a single KMA panel even when a winter composite is supported.
+// UKMO는 겨울 합성도를 지원하더라도 KMA 단일 패널로 대체될 수 있다.
 if(loadedImages && (loadedImages.length!==1 || loadedImages.some(img=>{
 let width=Number(img.naturalWidth || img.width || 0);
 let height=Number(img.naturalHeight || img.height || 0);

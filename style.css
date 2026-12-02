@@ -55,7 +55,7 @@ select{
 }
 
 /* =========================================================
-   Layout
+   레이아웃
    ========================================================= */
 
 .app-shell{
@@ -162,7 +162,7 @@ select{
 }
 
 /* =========================================================
-   Sidebar / menu / model buttons
+   사이드바 / 메뉴 / 모델 버튼
    ========================================================= */
 
 .logo-block{
@@ -325,7 +325,7 @@ select{
 }
 
 /* =========================================================
-   Toolbar / datetime
+   도구 모음 / 날짜·시각
    ========================================================= */
 
 .toolbar{
@@ -413,7 +413,7 @@ option.group-header{
 }
 
 /* =========================================================
-   Aux sidebar
+   보조 사이드바
    ========================================================= */
 
 .aux-sidebar{
@@ -535,7 +535,7 @@ option.group-header{
 }
 
 /* =========================================================
-   Loading / viewer message
+   로딩 / 뷰어 메시지
    ========================================================= */
 
 #modelStatus{
@@ -614,7 +614,7 @@ option.group-header{
 }
 
 /* =========================================================
-   Image area
+   이미지 영역
    ========================================================= */
 
 .chart-images{
@@ -657,7 +657,7 @@ option.group-header{
 }
 
 /* =========================================================
-   Single / compare timeline shared
+   단일 / 비교 타임라인 공통
    ========================================================= */
 
 .forecast-bar{
@@ -893,7 +893,7 @@ option.group-header{
 .forecast-segment.state-unsupported,
 .compare-segment.state-unsupported{
   background-color:var(--unsupported);
-  /* Integer-aligned pixels keep the repeated diagonal mark a uniform width. */
+  /* 픽셀을 정수에 맞춰 반복되는 대각선 표시의 폭을 고르게 한다. */
   background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='6' height='6' shape-rendering='crispEdges'%3E%3Cpath fill='%23757c86' d='M0 5h1v1H0z M1 4h1v1H1z M2 3h1v1H2z M3 2h1v1H3z M4 1h1v1H4z M5 0h1v1H5z'/%3E%3C/svg%3E");
   background-size:6px 6px;
 }
@@ -1034,7 +1034,7 @@ option.group-header{
 }
 
 /* =========================================================
-   Compare controls
+   비교 컨트롤
    ========================================================= */
 
 .compare-controls{
@@ -1174,7 +1174,7 @@ option.group-header{
 }
 
 /* =========================================================
-   Compare images
+   비교 이미지
    ========================================================= */
 
 .chart-images.compare-images{
@@ -1403,7 +1403,7 @@ option.group-header{
 }
 
 /* =========================================================
-   Responsive
+   반응형
    ========================================================= */
 
 @media (max-width:760px){
@@ -1433,7 +1433,7 @@ option.group-header{
   }
 }
 
-/* ===== v13: toolbar time shift, datetime panel compact, single image window ===== */
+/* ===== v13: 도구 모음 시간 이동, 날짜·시각 패널 축소, 단일 이미지 창 ===== */
 #nowBtn{
   height:32px !important;
   min-height:32px !important;
@@ -1645,9 +1645,9 @@ option.group-header{
 }
 
 
-/* ===== v13.1 fixes ===== */
+/* ===== v13.1 수정 ===== */
 
-/* ===== v14: restore separate date/hour controls and simplify timeline header ===== */
+/* ===== v14: 날짜/시 컨트롤 분리 복원, 타임라인 머리글 단순화 ===== */
 .legacy-run-control{
   display:inline-block !important;
 }
@@ -1750,7 +1750,7 @@ option.group-header{
 }
 
 
-/* ===== v14.1: toolbar timeline controls ===== */
+/* ===== v14.1: 도구 모음 타임라인 컨트롤 ===== */
 .timeline-top-controls{
   margin-left:auto;
   display:flex;
@@ -1771,13 +1771,13 @@ option.group-header{
   white-space:nowrap;
 }
 
-/* controls were moved to toolbar, so no separate header row is needed in timeline */
+/* 컨트롤이 도구 모음으로 옮겨져 타임라인에 따로 머리글 줄이 필요 없다 */
 .compare-timeline-header.controls-only,
 .single-timeline-header.controls-only{
   display:none !important;
 }
 
-/* keep the slider block compact after removing header row */
+/* 머리글 줄을 없앤 뒤에도 슬라이더 영역을 촘촘하게 유지 */
 .compare-timeline-list,
 .single-timeline-list{
   gap:0 !important;
@@ -1794,7 +1794,7 @@ option.group-header{
   }
 }
 
-/* ===== v14.2: toolbar controls right alignment + consistent sizing + timeline label space ===== */
+/* ===== v14.2: 도구 모음 컨트롤 오른쪽 정렬 + 일정한 크기 + 타임라인 라벨 공간 ===== */
 .toolbar-left{
   width:100% !important;
   min-width:0 !important;
@@ -1856,7 +1856,7 @@ option.group-header{
   line-height:1 !important;
 }
 
-/* Slider label clipping prevention: keep equal top/bottom breathing room. */
+/* 슬라이더 라벨 잘림 방지: 위아래 여백을 같게 둔다. */
 .forecast-bar{
   padding-top:14px !important;
   padding-bottom:14px !important;
@@ -1899,7 +1899,7 @@ option.group-header{
 }
 
 
-/* ===== v3.12: model menu and timeline polish ===== */
+/* ===== v3.12: 모델 메뉴와 타임라인 다듬기 ===== */
 .model-compare-section{
   margin-top:0 !important;
   margin-bottom:4px !important;
@@ -3454,7 +3454,7 @@ body.radar-overlay-modal-open{
   border:1px solid var(--line-soft) !important;
 }
 
-/* Radar mobile portrait workspace */
+/* 레이더 모바일 세로 작업 영역 */
 @media (max-width: 700px) and (orientation: portrait){
   html,
   body.radar-page-body{
@@ -3775,7 +3775,7 @@ body.radar-overlay-modal-open{
   padding-bottom:6px !important;
 }
 
-/* ===== v3.12.1 hotfix: model labels + collapsible ended group + balanced slider spacing ===== */
+/* ===== v3.12.1 긴급 수정: 모델 라벨 + 접을 수 있는 종료 그룹 + 균형 잡힌 슬라이더 간격 ===== */
 .model-section > .model-section-title:not(.model-section-toggle){
   display:block;
   width:100%;
@@ -3848,7 +3848,7 @@ body.radar-overlay-modal-open{
   align-self:center !important;
 }
 
-/* ===== v3.12.2 hotfix: compact compare rows without clipping labels ===== */
+/* ===== v3.12.2 긴급 수정: 라벨이 잘리지 않는 촘촘한 비교 행 ===== */
 /*
    v3.12.1에서 단일/비교 row를 같은 min-height:42px로 묶으면서
    비교 모드의 모델별 슬라이더 간격까지 커졌다.
@@ -3913,7 +3913,7 @@ body.radar-overlay-modal-open{
 }
 
 
-/* ===== v3.14: compare toggle polish + unified single/one-model timeline height ===== */
+/* ===== v3.14: 비교 토글 다듬기 + 단일/한 모델 타임라인 높이 통일 ===== */
 .model-compare-section{
   margin-top:0 !important;
   margin-bottom:6px !important;
@@ -4014,7 +4014,7 @@ body.radar-overlay-modal-open{
 }
 
 
-/* v3.15: layout selector refinements */
+/* v3.15: 레이아웃 선택기 개선 */
 .timeline-top-controls .compare-layout-button{
   min-width:78px !important;
   gap:6px !important;
@@ -4042,7 +4042,7 @@ body.radar-overlay-modal-open{
   white-space:nowrap;
 }
 
-/* Radar page compact controls */
+/* 레이더 페이지 촘촘한 컨트롤 */
 .radar-page .radar-timeline-bar{
   padding-top:3px !important;
   padding-bottom:3px !important;
@@ -4173,7 +4173,7 @@ body.radar-overlay-modal-open{
   box-shadow:none !important;
 }
 
-/* Unified timeline playback controls */
+/* 통합 타임라인 재생 컨트롤 */
 .radar-playback-row .radar-inline-field:nth-of-type(2) select{
   width:68px !important;
 }
@@ -4240,7 +4240,7 @@ body.radar-overlay-modal-open{
   color:#92400e !important;
 }
 
-/* Match the main chart timeline spacing to the compact radar timeline. */
+/* 메인 차트 타임라인 간격을 촘촘한 레이더 타임라인에 맞춘다. */
 .app-shell .forecast-bar{
   padding-top:3px !important;
   padding-bottom:3px !important;
@@ -4252,7 +4252,7 @@ body.radar-overlay-modal-open{
   padding-bottom:15px !important;
 }
 
-/* Radar controls follow the main chart datetime control height. */
+/* 레이더 컨트롤은 메인 차트 날짜·시각 컨트롤 높이를 따른다. */
 .radar-page .radar-controls button,
 .radar-page .radar-controls select,
 .radar-page .radar-datetime-input,
@@ -4424,7 +4424,7 @@ select option.unsupported-option{
   transform:translate(-50%,0);
 }
 
-/* Typhoon mobile portrait layout must win over shared timeline hotfixes above. */
+/* 태풍 모바일 세로 레이아웃은 위의 공통 타임라인 긴급 수정보다 우선해야 한다. */
 @media (max-width: 700px) and (orientation: portrait){
   body.typhoon-page-body,
   #typhoonGuidanceApp,
@@ -4717,7 +4717,7 @@ select option.unsupported-option{
   }
 }
 
-/* CDS mobile portrait workspace */
+/* CDS 모바일 세로 작업 영역 */
 @media (max-width: 700px) and (orientation: portrait){
   body:has(.app-shell){
     height:100dvh;
@@ -5493,7 +5493,7 @@ select option.unsupported-option{
   }
 }
 
-/* Keep radar portrait overrides after all shared compact-control rules. */
+/* 레이더 세로 화면 재정의는 공통 촘촘한 컨트롤 규칙들 뒤에 둔다. */
 @media (max-width: 700px) and (orientation: portrait){
   .radar-page .radar-controls button,
   .radar-page .radar-controls select,
@@ -5607,7 +5607,7 @@ select option.unsupported-option{
   }
 }
 
-/* Height fitting keeps original aspect ratios and leaves horizontal scrolling to the viewer. */
+/* 높이 맞춤은 원래 가로세로 비율을 유지하고 가로 스크롤은 뷰어에 맡긴다. */
 .app-shell #chartImages.fit-height{
   display:grid !important;
   grid-template-columns:repeat(var(--fit-columns,1),max-content) !important;
@@ -5631,16 +5631,16 @@ select option.unsupported-option{
 }
 .app-shell #chartImages.fit-height .compare-placeholder{height:var(--fit-cell-height);width:320px;}
 
-/* Chart magnifier */
+/* 차트 돋보기 */
 .chart-magnifier-button.active{background:#dbeafe;border-color:#3b82f6;color:#1d4ed8;}
 .chart-magnifier-lens{position:fixed;z-index:60;border-radius:50%;border:2px solid #315882;box-shadow:0 4px 16px rgba(0,0,0,.35),inset 0 0 0 1px rgba(255,255,255,.7);background-color:#fff;background-repeat:no-repeat;pointer-events:none;}
 .chart-magnifier-lens[hidden]{display:none;}
 .magnifier-active #chartImages img{cursor:crosshair;touch-action:none;}
 
-/* ===== v3.7: responsive toolbar rows, scroll hints, model timetable ===== */
+/* ===== v3.7: 반응형 도구 모음 줄, 스크롤 안내, 모델 시간표 ===== */
 
-/* Desktop and tablet: the time row and the product row are real rows. One line while both
-   fit (responsive-layout.js measures it); otherwise the product row takes its own line. */
+/* 데스크톱과 태블릿: 시간 줄과 산출물 줄은 실제 줄이다. 둘 다 들어가면 한 줄
+   (responsive-layout.js가 측정), 아니면 산출물 줄이 따로 한 줄을 차지한다. */
 @media not all and (max-width: 700px) and (orientation: portrait){
   .app-shell .toolbar-left{
     display:flex !important;
@@ -5720,13 +5720,13 @@ select option.unsupported-option{
     margin-left:auto;
   }
 
-  /* Scroll hint for the desktop sidebar; the mobile dock hint is unused here. */
+  /* 데스크톱 사이드바용 스크롤 안내. 모바일 독 안내는 여기서 쓰지 않는다. */
   .app-shell .scroll-hint-dock{
     display:none;
   }
 }
 
-/* Timetable button */
+/* 시간표 버튼 */
 .viewer-icon-button.schedule-button{
   width:auto;
   gap:4px;
@@ -5751,7 +5751,7 @@ select option.unsupported-option{
   height:16px;
 }
 
-/* ---------- Scroll hints ---------- */
+/* ---------- 스크롤 안내 ---------- */
 .scroll-hint{
   position:sticky;
   bottom:0;
@@ -5822,7 +5822,7 @@ select option.unsupported-option{
   .scroll-hint-arrow{animation:none;}
 }
 
-/* ---------- Mobile portrait: product controls move above the model picker ---------- */
+/* ---------- 모바일 세로: 산출물 컨트롤이 모델 선택 위로 이동 ---------- */
 @media (max-width: 700px) and (orientation: portrait){
   .app-shell{
     grid-template-rows:auto auto auto auto minmax(120px,1fr) auto auto;
@@ -5842,7 +5842,7 @@ select option.unsupported-option{
     font-size:12px;
   }
 
-  /* Time row: two lines with full-size targets instead of one cramped line. */
+  /* 시간 줄: 비좁은 한 줄 대신 누르기 쉬운 크기로 두 줄. */
   .app-shell .toolbar-time-row{
     grid-column:2;
     grid-row:2;
@@ -5903,7 +5903,7 @@ select option.unsupported-option{
     content:"+" attr(data-shift-hours) "h";
   }
 
-  /* Product dock: selects on one line, tools on the next, right above the models. */
+  /* 산출물 독: 선택 상자는 한 줄, 도구는 다음 줄, 모델 바로 위. */
   .app-shell .toolbar-product-row{
     grid-column:1 / -1;
     grid-row:6;
@@ -5970,7 +5970,7 @@ select option.unsupported-option{
     height:17px;
   }
 
-  /* The fit toggle shows with a short label; the menu opens upward from the dock. */
+  /* 맞춤 토글은 짧은 라벨로 보이고, 메뉴는 독에서 위쪽으로 열린다. */
   .app-shell .toolbar-product-row .viewer-fit-control{
     display:inline-flex;
     height:38px !important;
@@ -6090,7 +6090,7 @@ select option.unsupported-option{
   }
 }
 
-/* ---------- Model timetable dialog (board style) ---------- */
+/* ---------- 모델 시간표 창 (보드 형식) ---------- */
 .schedule-dialog{
   --ink:#111111;
   --muted:#777777;
@@ -6191,7 +6191,7 @@ select option.unsupported-option{
   color:#555555;
 }
 
-/* Board */
+/* 보드 */
 .schedule-scroll-wrap{
   position:relative;
 }
@@ -6282,7 +6282,7 @@ select option.unsupported-option{
   font-weight:900;
 }
 
-/* How far a producing run has got: real data, so the same navy as real times. */
+/* 생산 중인 런의 진행 정도: 실제 자료이므로 실제 시각과 같은 남색. */
 .schedule-board-leads.is-progress{
   color:#0f2f6b;
   font-weight:700;
@@ -6301,7 +6301,7 @@ select option.unsupported-option{
   font-weight:700;
 }
 
-/* Tabs */
+/* 탭 */
 .schedule-tabs{
   display:flex;
   gap:18px;
@@ -6332,7 +6332,7 @@ select option.unsupported-option{
   display:none;
 }
 
-/* Timeline */
+/* 타임라인 */
 .schedule-timeline{
   --label:86px;
   position:relative;
@@ -6466,7 +6466,7 @@ select option.unsupported-option{
   font-weight:700;
 }
 
-/* Table */
+/* 표 */
 .schedule-table{
   width:100%;
   border-collapse:collapse;
@@ -6498,7 +6498,7 @@ select option.unsupported-option{
   font-family:"Noto Sans KR",sans-serif;
 }
 
-/* Legend */
+/* 범례 */
 .schedule-legend{
   display:flex;
   flex-wrap:wrap;
@@ -6579,7 +6579,7 @@ select option.unsupported-option{
     padding-right:12px !important;
   }
 
-  /* Content wider than the screen scrolls sideways; a fade and ▶ say there is more. */
+  /* 화면보다 넓은 내용은 가로로 스크롤되며, 흐림 효과와 ▶로 더 있음을 알린다. */
   .schedule-scroll-wrap.has-more-right::after{
     content:"";
     position:absolute;
@@ -6667,7 +6667,7 @@ select option.unsupported-option{
   }
 }
 
-/* Timetable filters, live board rows */
+/* 시간표 필터, 실시간 보드 행 */
 .schedule-filters{
   display:flex;
   flex-wrap:wrap;
@@ -6721,7 +6721,7 @@ select option.unsupported-option{
   color:#ffffff;
 }
 
-/* Ten rows show; the rest scroll. */
+/* 열 줄만 보이고 나머지는 스크롤된다. */
 .schedule-board-wrap{
   max-height:351px;
   overflow-y:auto;
@@ -6775,7 +6775,7 @@ select option.unsupported-option{
     flex-wrap:nowrap;
   }
 
-  /* The model select takes what the cycle buttons leave, so both fit on one line. */
+  /* 모델 선택 상자는 사이클 버튼이 남긴 폭을 쓰므로 둘 다 한 줄에 들어간다. */
   .schedule-select{
     flex:1 1 0;
     min-width:0;

@@ -1,4 +1,4 @@
-/* Catalog, product, and model selection helpers. Depends on app.js globals at call time. */
+/* 카탈로그·산출물·모델 선택 도우미. 호출 시점에 app.js 전역값에 의존한다. */
 
 const FORECAST_CATEGORY_PRODUCT_TRANSITIONS={
 "hkor:asia":{

@@ -22,7 +22,7 @@ async function collect(request,env){
   if(request.method!=='POST') return json({error:'Method not allowed'},405,cors);
   if(!env.DB || !env.COLLECT_LIMITER || String(env.HMAC_SECRET||'').length<32) return json({error:'Collector unavailable'},503,cors);
   if(!request.headers.get('Content-Type')?.startsWith('application/json')) return json({error:'JSON required'},415,cors);
-  // Keep the transient rate-limit key separate from encrypted administrator-only metadata.
+  // 일시적인 요청 제한 키는 관리자만 보는 암호화 메타데이터와 따로 만든다.
   const key=await fingerprint(env.HMAC_SECRET,'rate:'+request.headers.get('CF-Connecting-IP'));
   if(!(await env.COLLECT_LIMITER.limit({key})).success) return json({error:'Rate limited'},429,{...cors,'Retry-After':'60'});
   const reader=request.body?.getReader();

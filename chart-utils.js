@@ -1,8 +1,8 @@
 (function(global){
 
-// Chart URLs are built on data.kma.go.kr, but images load from dmdw first: it serves the same
-// files in about 0.15 s and answers a missing chart with a 404, while data.kma.go.kr takes
-// seconds for a chart nobody fetched recently. data.kma.go.kr stays as the backup.
+// 차트 URL은 data.kma.go.kr 기준으로 만들지만 이미지는 dmdw에서 먼저 불러온다. dmdw는 같은
+// 파일을 약 0.15초에 내주고 없는 차트는 바로 404로 답하는데, data.kma.go.kr은 최근에 아무도
+// 받지 않은 차트에 몇 초가 걸린다. data.kma.go.kr은 예비로 남겨 둔다.
 const DEFAULT_CHART_BASE_URL='https://data.kma.go.kr/CHT';
 const DEFAULT_CHART_PRIMARY_BASE_URL='https://dmdw.kma.go.kr/map/data/CHT';
 const DEFAULT_CHART_BACKUP_BASE_URLS=[
@@ -28,7 +28,7 @@ let parsed=new URL(url,typeof window!=='undefined'?window.location.href:undefine
 let roots=[
 {host:'dmdw.kma.go.kr',path:'/map/data/CHT/'},
 {host:'data.kma.go.kr',path:'/CHT/'},
-// Rewrite legacy AFSO URLs to the active sources without requesting AFSO.
+// 예전 AFSO URL은 AFSO에 요청하지 않고 현재 소스로 바꾼다.
 {host:'afso.kma.go.kr',path:'/data/CHT/'}
 ];
 let matched=roots.find(root=>

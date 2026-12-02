@@ -535,7 +535,7 @@ ensemble:{
 };
 
 
-/* expose aux rules for app.js safe lookup */
+/* app.js가 안전하게 찾을 수 있도록 보조 규칙을 공개 */
 if(typeof window!=='undefined'){
   window.AUX_SELECTORS=AUX_SELECTORS;
   window.AUX_USAGE_RULES=AUX_USAGE_RULES;

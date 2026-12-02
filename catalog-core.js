@@ -1,4 +1,4 @@
-/* Catalog metadata and active catalog accessors. Depends on app.js globals at call time. */
+/* 카탈로그 메타데이터와 현재 카탈로그 접근 함수. 호출 시점에 app.js 전역값에 의존한다. */
 
 const MAIN_MENU_META={
 
@@ -84,7 +84,7 @@ return MODELS[modelId]?.timelineName || MODELS[modelId]?.name || modelId;
 }
 
 
-/* One label per model for usage statistics: the model-menu name (e.g. KIM_GDAPS), in single and compare views alike. */
+/* 사용 통계용 모델 이름은 모델당 하나: 단일·비교 보기 모두 모델 메뉴 이름(예: KIM_GDAPS)을 쓴다. */
 function getAnalyticsModelLabel(modelId=currentModel){
 
 if(typeof getModelDisplayLabel==='function'){
