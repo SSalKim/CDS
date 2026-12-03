@@ -32,13 +32,20 @@ Logs are disabled. Connection details are not sent to GA. No collected visitor
 records are committed to Git or saved to chart Drive accounts. Do not regenerate the connection key during ordinary
 deployment: existing envelopes require the same key to remain readable.
 
+The dashboard reads the `series_daily` rollup (one row per KST day, browser,
+session, chart series, outcome, view mode and device, kept current by the
+`events_rollup` trigger), so its D1 reads scale with that table rather than with
+raw events; raw events are read only for the lead lists shown on a history page.
+The Worker creates the rollup and backfills it on first use. Auto refresh runs
+every 5 minutes.
+
 TOP counts distinct browser + model + initialization + product + region + detail
 within the selected KST date range, independent of forecast lead or comparison
 layout. Raw history retains each distinct displayed lead. This is browser usage,
 not an identity system. Data starts at activation; old missing GA parameters
-cannot be reconstructed. Retention deletes records older than 90 days daily.
+cannot be reconstructed. Retention deletes records older than 30 days daily.
 Connection metadata is hidden by the API after 30 days and removed at the next
-daily cleanup, independently of 90-day chart history. Legacy rows remain blank;
+daily cleanup. Legacy rows remain blank;
 their IP or city cannot be reconstructed. A browser can change IP, and multiple
 browsers can share an IP. The user list takes connection metadata from its most
 recent matching event, while detailed history retains each event's metadata.

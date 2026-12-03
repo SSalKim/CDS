@@ -1,4 +1,4 @@
-export const RETENTION_DAYS=90;
+export const RETENTION_DAYS=30;
 const DAY=86400000;
 
 // 모델 id마다 표시 이름 하나. 뷰어 모델 메뉴(model-menu.js)와 같게 유지한다.
@@ -41,16 +41,84 @@ const labelRows=rows=>{
   return rows;
 };
 
-// detail_label은 0003 이후에 추가됐다. DB마다 한 번만 추가해 배포 순서와 관계없이 수집이 깨지지 않게 한다.
+// 대시보드 집계용 요약 테이블. KST 날짜·브라우저·세션·차트 시리즈·결과·보기 방식·기기마다 한 행이며,
+// 이벤트가 저장될 때 트리거가 갱신한다. 통계·사용자·이력 묶음은 원시 이벤트 대신 이 표를 읽어서
+// 대시보드 조회 비용이 이벤트 수가 아니라 요약 행 수에 비례한다(2026-12-03 D1 일일 읽기 한도 초과 대응).
+const ROLLUP_KEY='day,visitor_key,session_key,series_key,outcome,view_context,device_class';
+const KST_DAY="strftime('%Y-%m-%d',occurred_at/1000,'unixepoch','+9 hours')";
+const NEWER='(excluded.last_seen,excluded.last_event_id)>(last_seen,last_event_id)';
+export const ROLLUP_SCHEMA=[
+`CREATE TABLE IF NOT EXISTS series_daily (
+  day TEXT NOT NULL,
+  visitor_key TEXT NOT NULL,
+  session_key TEXT NOT NULL,
+  series_key TEXT NOT NULL,
+  outcome TEXT NOT NULL,
+  view_context TEXT NOT NULL,
+  device_class TEXT NOT NULL,
+  menu TEXT NOT NULL,
+  region TEXT NOT NULL,
+  model_id TEXT NOT NULL,
+  model_label TEXT NOT NULL,
+  product_id TEXT NOT NULL,
+  product_label TEXT NOT NULL,
+  run_utc TEXT NOT NULL,
+  detail_token TEXT NOT NULL,
+  detail_label TEXT,
+  events INTEGER NOT NULL,
+  load_sum INTEGER NOT NULL,
+  load_count INTEGER NOT NULL,
+  first_seen INTEGER NOT NULL,
+  last_seen INTEGER NOT NULL,
+  last_event_id TEXT NOT NULL,
+  last_received_at INTEGER NOT NULL,
+  last_connection TEXT,
+  PRIMARY KEY (${ROLLUP_KEY})
+) WITHOUT ROWID`,
+`CREATE TRIGGER IF NOT EXISTS events_rollup AFTER INSERT ON events BEGIN
+  INSERT INTO series_daily VALUES (strftime('%Y-%m-%d',NEW.occurred_at/1000,'unixepoch','+9 hours'),NEW.visitor_key,
+    NEW.session_key,NEW.series_key,NEW.outcome,NEW.view_context,NEW.device_class,NEW.menu,NEW.region,NEW.model_id,
+    NEW.model_label,NEW.product_id,NEW.product_label,NEW.run_utc,NEW.detail_token,NEW.detail_label,1,
+    COALESCE(NEW.load_ms,0),NEW.load_ms IS NOT NULL,NEW.occurred_at,NEW.occurred_at,NEW.event_id,NEW.received_at,
+    NEW.connection_ciphertext)
+  ON CONFLICT(${ROLLUP_KEY}) DO UPDATE SET events=events+1,load_sum=load_sum+excluded.load_sum,
+    load_count=load_count+excluded.load_count,model_label=max(model_label,excluded.model_label),
+    product_label=max(product_label,excluded.product_label),
+    detail_label=CASE WHEN detail_label IS NULL OR excluded.detail_label>detail_label THEN excluded.detail_label ELSE detail_label END,
+    first_seen=min(first_seen,excluded.first_seen),last_seen=max(last_seen,excluded.last_seen),
+    last_event_id=CASE WHEN ${NEWER} THEN excluded.last_event_id ELSE last_event_id END,
+    last_received_at=CASE WHEN ${NEWER} THEN excluded.last_received_at ELSE last_received_at END,
+    last_connection=CASE WHEN ${NEWER} THEN excluded.last_connection ELSE last_connection END;
+END`,
+// 이미 쌓인 이벤트를 한 번 요약한다. 같은 트랜잭션에서 트리거와 함께 만들어지므로 빠지거나 두 번 세는 이벤트가 없다.
+`INSERT INTO series_daily SELECT day,visitor_key,session_key,series_key,outcome,view_context,device_class,menu,region,model_id,
+  MAX(model_label),product_id,MAX(product_label),run_utc,detail_token,MAX(detail_label),COUNT(*),COALESCE(SUM(load_ms),0),
+  COUNT(load_ms),MIN(occurred_at),MAX(occurred_at),MAX(CASE WHEN rn=1 THEN event_id END),
+  MAX(CASE WHEN rn=1 THEN received_at END),MAX(CASE WHEN rn=1 THEN connection_ciphertext END)
+  FROM (SELECT *,${KST_DAY} AS day,ROW_NUMBER() OVER (PARTITION BY ${KST_DAY},visitor_key,session_key,series_key,outcome,
+    view_context,device_class ORDER BY occurred_at DESC,event_id DESC) AS rn FROM events)
+  WHERE true GROUP BY ${ROLLUP_KEY} ON CONFLICT DO NOTHING`,
+// 이력의 리드 목록은 (브라우저, 시리즈)로 바로 찾는다. 쓰이지 않던 events_scope 인덱스는 지워 쓰기 비용을 그대로 둔다.
+'CREATE INDEX IF NOT EXISTS events_series ON events(visitor_key,series_key,occurred_at)',
+'DROP INDEX IF EXISTS events_scope'
+];
+
+// detail_label(0004)과 요약 테이블(0005)은 Worker가 DB마다 한 번 만든다. 배포 순서와 관계없이 수집이 깨지지 않게 하고,
+// 이후 `wrangler d1 migrations apply`가 같은 작업을 반복하지 않도록 마이그레이션을 적용됨으로 표시한다.
 const schemaReady=new WeakMap();
+const markMigration=name=>`INSERT INTO d1_migrations (name) SELECT '${name}' WHERE EXISTS
+  (SELECT 1 FROM sqlite_master WHERE type='table' AND name='d1_migrations') AND NOT EXISTS (SELECT 1 FROM d1_migrations WHERE name='${name}')`;
 export function ensureSchema(db){
   if(!schemaReady.has(db)) schemaReady.set(db,(async()=>{
     const info=await db.prepare('PRAGMA table_info(events)').all();
-    if(info.results.some(column=>column.name==='detail_label')) return;
-    try{await db.prepare('ALTER TABLE events ADD COLUMN detail_label TEXT').run();}
-    catch(error){if(!/duplicate column/i.test(String(error?.message||error))) throw error;}
-    // 이후 `wrangler d1 migrations apply`가 같은 작업을 반복하지 않도록 0004 마이그레이션을 적용됨으로 표시한다.
-    try{await db.prepare("INSERT OR IGNORE INTO d1_migrations (name) VALUES ('0004_detail_label.sql')").run();}catch{}
+    if(!info.results.some(column=>column.name==='detail_label')){
+      try{await db.prepare('ALTER TABLE events ADD COLUMN detail_label TEXT').run();}
+      catch(error){if(!/duplicate column/i.test(String(error?.message||error))) throw error;}
+      try{await db.prepare(markMigration('0004_detail_label.sql')).run();}catch{}
+    }
+    const found=await db.prepare("SELECT name FROM sqlite_master WHERE name IN ('series_daily','events_rollup','events_series')").all();
+    if(found.results.length===3) return;
+    await db.batch([...ROLLUP_SCHEMA,markMigration('0005_series_daily.sql')].map(sql=>db.prepare(sql)));
   })().catch(error=>{schemaReady.delete(db);throw error;}));
   return schemaReady.get(db);
 }
@@ -101,16 +169,17 @@ export function filters(url,now=Date.now(),retention=RETENTION_DAYS){
   }
   const from=day(start),to=day(end)+DAY;
   if(from>=to || to-from>retention*DAY || from<day(today)-(retention-1)*DAY || end>today) throw new Error('Date outside retained range');
-  const clauses=['occurred_at >= ?','occurred_at < ?'];
-  const args=[from,to];
+  const clauses=[],values=[];
   for(const key of ['model_id','region','menu','product_id','visitor_key']){
     const value=url.searchParams.get(key);
     if(!value) continue;
     if(key==='visitor_key' ? !/^[0-9a-f]{64}$/.test(value) : !/^[a-z0-9_-]{1,60}$/i.test(value)) throw new Error('Invalid filter');
     clauses.push(`${key} = ?`);
-    args.push(value);
+    values.push(value);
   }
-  return {where:clauses.join(' AND '),args,start,end};
+  // 원시 이벤트는 시각으로, 요약 테이블은 KST 날짜로 같은 기간을 고른다. 차트 필터는 두 표에 같은 이름으로 있다.
+  return {where:['occurred_at >= ?','occurred_at < ?',...clauses].join(' AND '),args:[from,to,...values],
+    daily:{where:['day >= ?','day <= ?',...clauses].join(' AND '),args:[start,end,...values]},start,end};
 }
 
 const columns=['event_id','occurred_at','received_at','visitor_key','session_key','series_key','outcome','menu',
@@ -122,19 +191,19 @@ export function insert(db,event){
     ON CONFLICT(event_id) DO NOTHING`).bind(...columns.map(key=>event[key] ?? null));
 }
 
-// 선택 기간을 두 번만 훑는다: 일별 합계, 그리고 브라우저+시리즈 묶음 하나로
-// 전체 고유 수, 산출물 TOP, 보조 선택 TOP을 함께 계산한다(예전에는 다섯 번).
+// 요약 테이블을 두 번 읽는다: 일별 합계, 그리고 브라우저+시리즈 묶음 하나로 전체 고유 수, 산출물 TOP,
+// 보조 선택 TOP을 함께 계산한다. 결과는 원시 이벤트로 계산하던 때와 같다.
 export async function statistics(db,scope){
-  const cte=`WITH filtered AS (SELECT * FROM events WHERE ${scope.where})`;
-  const query=sql=>db.prepare(`${cte} ${sql}`).bind(...scope.args);
+  const cte=`WITH filtered AS (SELECT * FROM series_daily WHERE ${scope.daily.where})`;
+  const query=sql=>db.prepare(`${cte} ${sql}`).bind(...scope.daily.args);
   const [dailyResult,groupResult]=await db.batch([
-    query(`SELECT strftime('%Y-%m-%d',occurred_at/1000,'unixepoch','+9 hours') AS day,
-      COUNT(CASE WHEN outcome='view' THEN 1 END) AS views,
+    query(`SELECT day,
+      COALESCE(SUM(CASE WHEN outcome='view' THEN events END),0) AS views,
       COUNT(DISTINCT CASE WHEN outcome='view' THEN visitor_key END) AS users,
-      COUNT(CASE WHEN outcome='missing' THEN 1 END) AS missing,
-      COUNT(CASE WHEN outcome='view' AND view_context='compare' THEN 1 END) AS compare_views,
-      SUM(CASE WHEN outcome='view' THEN load_ms END) AS load_sum,
-      COUNT(CASE WHEN outcome='view' THEN load_ms END) AS load_count
+      COALESCE(SUM(CASE WHEN outcome='missing' THEN events END),0) AS missing,
+      COALESCE(SUM(CASE WHEN outcome='view' AND view_context='compare' THEN events END),0) AS compare_views,
+      SUM(CASE WHEN outcome='view' THEN load_sum END) AS load_sum,
+      COALESCE(SUM(CASE WHEN outcome='view' THEN load_count END),0) AS load_count
       FROM filtered GROUP BY day ORDER BY day`),
     query(`, pairs AS MATERIALIZED (SELECT visitor_key,menu,model_id,MAX(model_label) AS model_label,product_id,
       MAX(product_label) AS product_label,region,run_utc,detail_token,MAX(detail_label) AS detail_label
@@ -175,17 +244,18 @@ export async function statistics(db,scope){
 }
 
 export async function users(db,scope){
+  // 최근 접속 정보(접속 메타데이터, 기기)는 브라우저마다 가장 늦게 갱신된 요약 행에서 가져온다.
   const result=await db.prepare(`WITH ranked AS (
-    SELECT *,ROW_NUMBER() OVER (PARTITION BY visitor_key ORDER BY occurred_at DESC,event_id DESC) AS rn
-    FROM events WHERE ${scope.where}) SELECT visitor_key,COUNT(*) AS events,
-    COUNT(CASE WHEN outcome='view' THEN 1 END) AS views,COUNT(DISTINCT session_key) AS sessions,
+    SELECT *,ROW_NUMBER() OVER (PARTITION BY visitor_key ORDER BY last_seen DESC,last_event_id DESC) AS rn
+    FROM series_daily WHERE ${scope.daily.where}) SELECT visitor_key,SUM(events) AS events,
+    COALESCE(SUM(CASE WHEN outcome='view' THEN events END),0) AS views,COUNT(DISTINCT session_key) AS sessions,
     COUNT(DISTINCT CASE WHEN outcome='view' THEN series_key END) AS series_views,
-    MIN(occurred_at) AS first_seen,MAX(occurred_at) AS last_seen,
-    MAX(CASE WHEN rn=1 THEN connection_ciphertext END) AS connection_ciphertext,
-    MAX(CASE WHEN rn=1 THEN received_at END) AS received_at,
+    MIN(first_seen) AS first_seen,MAX(last_seen) AS last_seen,
+    MAX(CASE WHEN rn=1 THEN last_connection END) AS connection_ciphertext,
+    MAX(CASE WHEN rn=1 THEN last_received_at END) AS received_at,
     MAX(CASE WHEN rn=1 THEN device_class END) AS device_class,
     (SELECT nickname FROM visitor_aliases WHERE visitor_key=ranked.visitor_key) AS nickname FROM ranked
-    GROUP BY visitor_key ORDER BY last_seen DESC,visitor_key LIMIT 100`).bind(...scope.args).all();
+    GROUP BY visitor_key ORDER BY last_seen DESC,visitor_key LIMIT 100`).bind(...scope.daily.args).all();
   return result.results;
 }
 
@@ -219,43 +289,51 @@ export async function saveNickname(db,key,value){
 export async function groupedHistory(db,scope,cursor,limit=100){
   // 브라우저와 차트 시리즈마다 한 행. 표에 나오지 않는 값(image_source)과
   // 보조 패널 선택(지점, 고도 등)은 묶음 기준에서 빼고, 선택값은 리드 시간처럼 행마다 목록으로 보여 준다.
+  // 묶음은 요약 테이블에서 만들고, 원시 이벤트는 페이지에 나온 묶음의 리드 목록만 (브라우저, 시리즈) 인덱스로 읽는다.
   const partition='visitor_key,menu,region,model_id,product_id,run_utc,outcome,view_context,device_class';
-  const cte=`WITH filtered AS (SELECT * FROM events WHERE ${scope.where}), ranked AS
-    (SELECT *,ROW_NUMBER() OVER (PARTITION BY ${partition} ORDER BY occurred_at DESC,event_id DESC) AS rn,
-    COUNT(*) OVER (PARTITION BY ${partition}) AS view_count,
-    MIN(occurred_at) OVER (PARTITION BY ${partition}) AS first_seen FROM filtered)`;
-  const args=[...scope.args];let after='';
+  const args=[...scope.daily.args];let after='';
   if(cursor){
     const match=/^(\d{13}):([0-9a-f-]{36})$/.exec(cursor);if(!match)throw new Error('Invalid cursor');
-    after=' AND (occurred_at < ? OR (occurred_at = ? AND event_id < ?))';args.push(Number(match[1]),Number(match[1]),match[2]);
+    after='WHERE occurred_at < ? OR (occurred_at = ? AND event_id < ?)';args.push(Number(match[1]),Number(match[1]),match[2]);
   }
-  const result=await db.prepare(`${cte} SELECT *,
-    (SELECT nickname FROM visitor_aliases WHERE visitor_key=ranked.visitor_key) AS nickname
-    FROM ranked WHERE rn=1 ${after} ORDER BY occurred_at DESC,event_id DESC LIMIT ?`).bind(...args,limit+1).all();
+  const result=await db.prepare(`WITH ranked AS (SELECT *,ROW_NUMBER() OVER (PARTITION BY ${partition}
+      ORDER BY last_seen DESC,last_event_id DESC) AS rn FROM series_daily WHERE ${scope.daily.where}),
+    grouped AS (SELECT ${partition},MAX(model_label) AS model_label,MAX(product_label) AS product_label,
+      SUM(events) AS view_count,MIN(first_seen) AS first_seen,MAX(last_seen) AS occurred_at,
+      MAX(CASE WHEN rn=1 THEN last_event_id END) AS event_id,MAX(CASE WHEN rn=1 THEN last_received_at END) AS received_at,
+      MAX(CASE WHEN rn=1 THEN last_connection END) AS connection_ciphertext,
+      MAX(CASE WHEN rn=1 THEN detail_token END) AS detail_token,MAX(CASE WHEN rn=1 THEN detail_label END) AS detail_label,
+      json_group_array(DISTINCT series_key) AS series FROM ranked GROUP BY ${partition})
+    SELECT *,(SELECT nickname FROM visitor_aliases WHERE visitor_key=grouped.visitor_key) AS nickname
+    FROM grouped ${after} ORDER BY occurred_at DESC,event_id DESC LIMIT ?`).bind(...args,limit+1).all();
   const rows=labelRows(result.results.slice(0,limit));
-  // 페이지에 나온 묶음의 리드 목록을 순서대로 모두 가져온다. 원시 이벤트 경계에서 묶음을 자르지 않는다.
   if(rows.length){
     const keys=partition.split(',');
-    const queries=[];
-    // 페이지에 나온 브라우저의 이벤트를 묶음들의 첫 조회~마지막 조회 구간에서 한 번만 읽고 묶음은 여기서 가른다.
-    // (visitor_key, occurred_at) 인덱스를 타므로 읽는 행은 그 구간의 해당 브라우저 이벤트뿐이다. 예전에는 묶음 8개를
-    // OR로 묶은 쿼리를 페이지마다 13번 보냈고, OR 항마다 같은 브라우저의 이벤트를 다시 읽어 2026-12-03 하루 D1
-    // 무료 한도(500만 행)를 넘겼다. 필터 값 최대 7개 + 구간 2개 + 브라우저 91개가 바인딩 한도 100개 안에 든다.
-    const visitors=[...new Set(rows.map(row=>row.visitor_key))];
-    const from=Math.min(...rows.map(row=>row.first_seen)),to=Math.max(...rows.map(row=>row.occurred_at));
-    for(let index=0;index<visitors.length;index+=91){
-      const batch=visitors.slice(index,index+91);
-      queries.push(db.prepare(`SELECT ${partition},forecast_hour,valid_utc,occurred_at,detail_token,detail_label FROM events
-        WHERE ${scope.where} AND visitor_key IN (${batch.map(()=>'?').join(',')}) AND occurred_at >= ? AND occurred_at <= ?
-        ORDER BY occurred_at,event_id`).bind(...scope.args,...batch,from,to));
-    }
-    const details=await db.batch(queries);
     const identity=row=>JSON.stringify(keys.map(key=>row[key]));
     const groups=new Map(rows.map(row=>[identity(row),row]));
-    rows.forEach(row=>{row.forecasts=[];row.details=[];delete row.rn;});
-    for(const detail of details)for(const item of detail.results){
+    // 브라우저 x 시리즈 IN 목록으로 events_series 인덱스를 탄다. 필터 7개 + 브라우저 + 시리즈가 바인딩 한도 100개 안에 들도록 나눈다.
+    const pairs=rows.flatMap(row=>JSON.parse(row.series).map(series=>[row.visitor_key,series]));
+    const queries=[];
+    for(let index=0;index<pairs.length;){
+      const visitors=new Set(),series=new Set();
+      while(index<pairs.length){
+        const [visitor,key]=pairs[index];
+        const size=visitors.size+series.size+(visitors.has(visitor)?0:1)+(series.has(key)?0:1);
+        if(size>90 && visitors.size) break;
+        visitors.add(visitor);series.add(key);index++;
+      }
+      queries.push(db.prepare(`SELECT ${partition},event_id,forecast_hour,valid_utc,occurred_at,detail_token,detail_label FROM events
+        WHERE visitor_key IN (${[...visitors].map(()=>'?').join(',')}) AND series_key IN (${[...series].map(()=>'?').join(',')})
+        AND ${scope.where}`).bind(...visitors,...series,...scope.args));
+    }
+    // 나뉜 쿼리끼리 같은 이벤트가 겹칠 수 있어 event_id로 한 번만 쓰고, 조회 순서대로 정렬한다.
+    const events=new Map();
+    for(const detail of await db.batch(queries)) for(const item of detail.results) events.set(item.event_id,item);
+    const ordered=[...events.values()].sort((a,b)=>a.occurred_at-b.occurred_at||(a.event_id<b.event_id?-1:a.event_id>b.event_id?1:0));
+    rows.forEach(row=>{row.forecasts=[];row.details=[];delete row.series;});
+    for(const item of ordered){
       const row=groups.get(identity(item));
-      if(!row) continue;// 같은 브라우저의 다른 페이지 묶음
+      if(!row) continue;// 같은 브라우저가 같은 시리즈를 다른 기기·보기 방식으로 본 다른 묶음
       row.forecasts.push({hour:item.forecast_hour,valid_utc:item.valid_utc,occurred_at:item.occurred_at,
         detail_token:item.detail_token||'',detail_label:item.detail_label||''});
       if(!item.detail_token) continue;
@@ -266,6 +344,23 @@ export async function groupedHistory(db,scope,cursor,limit=100){
   }
   const last=rows.at(-1);
   return {rows,next:result.results.length>limit && last?`${last.occurred_at}:${last.event_id}`:null};
+}
+
+// 매일 보관 기간이 지난 이벤트와 요약 행을 지우고, 접속 메타데이터는 따로 정한 기간 뒤에 비운다.
+// 요약 행은 KST 날짜 단위라 조회 가능한 첫날(오늘-보관일수+1)보다 이른 날만 지운다.
+export async function cleanup(db,now,retention,connectionRetention){
+  const connectionCutoff=now-connectionRetention*DAY;
+  const firstDay=new Date(now+9*3600000-(retention-1)*DAY).toISOString().slice(0,10);
+  // 조회 시각은 수신 시각보다 최대 5분 늦을 수 있다(cleanEvent). 그 범위로 인덱스를 타서 전체 표를 훑지 않는다.
+  const latest=connectionCutoff+300000,latestDay=new Date(latest+9*3600000).toISOString().slice(0,10);
+  await db.batch([
+    db.prepare(`UPDATE events SET connection_ciphertext = NULL WHERE occurred_at < ? AND received_at < ?
+      AND connection_ciphertext IS NOT NULL`).bind(latest,connectionCutoff),
+    db.prepare(`UPDATE series_daily SET last_connection = NULL WHERE day <= ? AND last_received_at < ?
+      AND last_connection IS NOT NULL`).bind(latestDay,connectionCutoff),
+    db.prepare('DELETE FROM events WHERE occurred_at < ?').bind(now-retention*DAY),
+    db.prepare('DELETE FROM series_daily WHERE day < ?').bind(firstDay)
+  ]);
 }
 
 export function csv(rows){
