@@ -237,13 +237,17 @@ export async function groupedHistory(db,scope,cursor,limit=100){
   if(rows.length){
     const keys=partition.split(',');
     const queries=[];
-    // 묶음 8개 x 키 9개 + 필터 값 최대 7개는 D1의 바인딩 파라미터 한도 100개 안에 든다.
-    for(let index=0;index<rows.length;index+=8){
-      const batch=rows.slice(index,index+8);
-      const conditions=batch.map(()=>'('+keys.map(key=>key+'=?').join(' AND ')+')');
+    // 페이지에 나온 브라우저의 이벤트를 묶음들의 첫 조회~마지막 조회 구간에서 한 번만 읽고 묶음은 여기서 가른다.
+    // (visitor_key, occurred_at) 인덱스를 타므로 읽는 행은 그 구간의 해당 브라우저 이벤트뿐이다. 예전에는 묶음 8개를
+    // OR로 묶은 쿼리를 페이지마다 13번 보냈고, OR 항마다 같은 브라우저의 이벤트를 다시 읽어 2026-12-03 하루 D1
+    // 무료 한도(500만 행)를 넘겼다. 필터 값 최대 7개 + 구간 2개 + 브라우저 91개가 바인딩 한도 100개 안에 든다.
+    const visitors=[...new Set(rows.map(row=>row.visitor_key))];
+    const from=Math.min(...rows.map(row=>row.first_seen)),to=Math.max(...rows.map(row=>row.occurred_at));
+    for(let index=0;index<visitors.length;index+=91){
+      const batch=visitors.slice(index,index+91);
       queries.push(db.prepare(`SELECT ${partition},forecast_hour,valid_utc,occurred_at,detail_token,detail_label FROM events
-        WHERE ${scope.where} AND (${conditions.join(' OR ')}) ORDER BY occurred_at,event_id`)
-        .bind(...scope.args,...batch.flatMap(row=>keys.map(key=>row[key]))));
+        WHERE ${scope.where} AND visitor_key IN (${batch.map(()=>'?').join(',')}) AND occurred_at >= ? AND occurred_at <= ?
+        ORDER BY occurred_at,event_id`).bind(...scope.args,...batch,from,to));
     }
     const details=await db.batch(queries);
     const identity=row=>JSON.stringify(keys.map(key=>row[key]));
@@ -251,6 +255,7 @@ export async function groupedHistory(db,scope,cursor,limit=100){
     rows.forEach(row=>{row.forecasts=[];row.details=[];delete row.rn;});
     for(const detail of details)for(const item of detail.results){
       const row=groups.get(identity(item));
+      if(!row) continue;// 같은 브라우저의 다른 페이지 묶음
       row.forecasts.push({hour:item.forecast_hour,valid_utc:item.valid_utc,occurred_at:item.occurred_at,
         detail_token:item.detail_token||'',detail_label:item.detail_label||''});
       if(!item.detail_token) continue;

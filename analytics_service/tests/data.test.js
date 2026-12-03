@@ -231,3 +231,18 @@ test('statistics, history and CSV carry main menu and category names; every menu
  assert.deepEqual(rows.map(row=>row.category_label).sort(),['기본예상도','분석일기도','연직시계열']);
  assert.match(csv((await history(db,scope,null,10)).rows),/"예보장","city","연직시계열"/);
 });
+test('grouped history reads each page visitor once through the visitor/time index',async()=>{
+ const db=database(),scope=filters(new URL('https://test/?start=2026-11-17&end=2026-11-17'),now),key='a'.repeat(64);
+ for(let index=0;index<60;index++)
+  await insert(db,{...event({run_utc:new Date(Date.parse('2026-11-16T00:00:00Z')+(index%30)*3600000).toISOString(),forecast_hour:index,occurred_at:now+index}),visitor_key:key,session_key:'s',series_key:'k'+index%30}).run();
+ const sent=[],counted={...db,batch(items){sent.push(items.length);return db.batch(items);}};
+ const first=await groupedHistory(counted,scope,null,20),second=await groupedHistory(counted,scope,first.next,20);
+ assert.deepEqual(sent,[1,1],'one detail query per page for a single browser');
+ assert.equal(first.rows.length+second.rows.length,30);
+ for(const row of [...first.rows,...second.rows]){
+  const k=(Date.parse(row.run_utc)-Date.parse('2026-11-16T00:00:00Z'))/3600000;
+  assert.deepEqual(row.forecasts.map(item=>item.hour),[k,k+30],'only this group leads, in order');
+ }
+ const plan=(await db.prepare(`EXPLAIN QUERY PLAN SELECT occurred_at FROM events WHERE occurred_at >= ? AND occurred_at < ? AND visitor_key IN (?) AND occurred_at >= ? AND occurred_at <= ?`).bind(0,1,key,0,1).all()).results.map(row=>row.detail).join(' ');
+ assert.match(plan,/events_visitor_time/);
+});
