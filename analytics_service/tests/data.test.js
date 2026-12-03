@@ -129,15 +129,19 @@ test('collector ignores supplied IP/city and stores encrypted edge metadata; onl
 });
 test('expired connection details are hidden immediately and pruned without deleting retained chart history',async()=>{
  const db=database(),stamp=Date.now();
- const env={DB:db,CONNECTION_RETENTION_DAYS:'30',CONNECTION_DATA_KEY:btoa('12345678901234567890123456789012'),COLLECT_CONNECTION_INFO:'true'};
+ const env={DB:db,CONNECTION_RETENTION_DAYS:'7',CONNECTION_DATA_KEY:btoa('12345678901234567890123456789012'),COLLECT_CONNECTION_INFO:'true'};
  const cipher=await captureConnection(new Request('https://test',{headers:{'CF-Connecting-IP':'2001:db8::23'}}),env);
- const expired={...event(),occurred_at:stamp-31*86400000,received_at:stamp-31*86400000,
+ const expired={...event(),occurred_at:stamp-8*86400000,received_at:stamp-8*86400000,
    visitor_key:'a',session_key:'b',series_key:'c',connection_ciphertext:cipher};
  await insert(db,expired).run();
+ await insert(db,{...event(),occurred_at:stamp-31*86400000,received_at:stamp-31*86400000,visitor_key:'a',session_key:'b',series_key:'old'}).run();
  assert.equal((await revealConnections([expired],env,stamp))[0].ip_address,'');
  await worker.scheduled({},env);
  const rows=(await db.prepare('SELECT * FROM events').all()).results;
  assert.equal(rows.length,1);assert.equal(rows[0].connection_ciphertext,null);
+ // 요약 테이블도 같은 기간을 따른다: 30일이 지난 날은 지우고, 남은 행의 접속 메타데이터는 비운다.
+ const rollup=(await db.prepare('SELECT series_key,last_connection FROM series_daily').all()).results;
+ assert.deepEqual(rollup.map(row=>[row.series_key,row.last_connection]),[['c',null]]);
 });
 
 test('one model id is shown and summed under the menu name, whichever label older events carried',async()=>{
@@ -187,7 +191,7 @@ test('schema upgrade adds detail_label once on databases created before migratio
  await Promise.all([ensureSchema(db),ensureSchema(db)]);await ensureSchema(db);
  await insert(db,{...event({detail_label:'지점'}),visitor_key:'a',session_key:'b',series_key:'c'}).run();
  assert.equal((await db.prepare('SELECT detail_label FROM events').all()).results[0].detail_label,'지점');
- assert.deepEqual((await db.prepare('SELECT name FROM d1_migrations').all()).results.map(row=>row.name),['0004_detail_label.sql']);
+ assert.deepEqual((await db.prepare('SELECT name FROM d1_migrations').all()).results.map(row=>row.name),['0004_detail_label.sql','0005_series_daily.sql']);
 });
 test('grouped history merges rows that differ only by aux selection and lists the selections in order',async()=>{
  const db=database(),scope=filters(new URL('https://test/?start=2026-11-17&end=2026-11-17'),now),key='a'.repeat(64);
@@ -230,4 +234,23 @@ test('statistics, history and CSV carry main menu and category names; every menu
  const rows=(await groupedHistory(db,scope,null,10)).rows;
  assert.deepEqual(rows.map(row=>row.category_label).sort(),['기본예상도','분석일기도','연직시계열']);
  assert.match(csv((await history(db,scope,null,10)).rows),/"예보장","city","연직시계열"/);
+});
+test('dashboard reads the rollup; raw events only for page lead lists through the (browser, series) index',async()=>{
+ const db=database(),scope=filters(new URL('https://test/?start=2026-11-17&end=2026-11-17'),now,30),key='a'.repeat(64);
+ for(let index=0;index<60;index++)
+  await insert(db,{...event({run_utc:new Date(Date.parse('2026-11-16T00:00:00Z')+(index%30)*3600000).toISOString(),forecast_hour:index,occurred_at:now+index}),visitor_key:key,session_key:'s',series_key:'k'+index%30}).run();
+ const statements=[],traced={...db,prepare(sql){statements.push(sql);return db.prepare(sql);}};
+ await statistics(traced,scope);await users(traced,scope);
+ assert(statements.every(sql=>!/FROM events[^_]/.test(sql)),'statistics and users never scan raw events');
+ statements.length=0;
+ const first=await groupedHistory(traced,scope,null,20),second=await groupedHistory(traced,scope,first.next,20);
+ assert.equal(first.rows.length+second.rows.length,30);
+ for(const row of [...first.rows,...second.rows]){
+  const k=(Date.parse(row.run_utc)-Date.parse('2026-11-16T00:00:00Z'))/3600000;
+  assert.deepEqual(row.forecasts.map(item=>item.hour),[k,k+30],'only this group leads, in order');
+ }
+ const raw=statements.filter(sql=>/FROM events[^_]/.test(sql));
+ assert.equal(raw.length,2,'one lead lookup per page');
+ const plan=(await db.prepare('EXPLAIN QUERY PLAN '+raw[0]).bind(key,...first.rows.map((_,i)=>'k'+i),...scope.args).all()).results.map(row=>row.detail).join(' ');
+ assert.match(plan,/events_series/);
 });

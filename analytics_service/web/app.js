@@ -249,6 +249,7 @@ $('userSearch').oninput=renderUsers;
 function liveRange(){return form.elements.end.value>=today();}
 function syncAuto(){const live=liveRange();$('auto').disabled=!live;$('autoLabel').title=live?'':'오늘이 포함된 기간에서만 자동 갱신합니다.';$('autoLabel').classList.toggle('disabled',!live);}
 $('auto').checked=store.get('auto')==='1';$('auto').onchange=event=>{event.stopPropagation();store.set('auto',$('auto').checked?'1':'0');};
-setInterval(()=>{if($('auto').checked&&liveRange()&&document.visibilityState==='visible'&&!document.querySelector('.alias-editor')&&!leadPopup.el)void refresh();},30000);
+// D1 읽기 한도 때문에 5분마다(30초에서 늘림). 새 조회는 수집 즉시 요약에 반영되므로 수동 새로고침은 언제든 최신이다.
+setInterval(()=>{if($('auto').checked&&liveRange()&&document.visibilityState==='visible'&&!document.querySelector('.alias-editor')&&!leadPopup.el)void refresh();},300000);
 preset(1);setTab(store.get('tab')||'overview');form.elements.start.max=today();form.elements.end.max=today();
 api('whoami').then(owner=>{$('owner').textContent=owner.email;labels={menus:owner.menus||{},categories:owner.categories||{}};buildCategories();const min=new Date(Date.parse(today()+'T00:00:00Z')-(owner.retention_days-1)*86400000).toISOString().slice(0,10);form.elements.start.min=min;form.elements.end.min=min;return refresh();}).catch(error=>{$('error').textContent=error.message;$('error').hidden=false;$('status').textContent='인증 필요';});

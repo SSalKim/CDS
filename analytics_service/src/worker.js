@@ -1,5 +1,5 @@
 import {administrator,fingerprint} from './auth.js';
-import {cleanEvent,filters,insert,statistics,users,history,groupedHistory,saveNickname,csv,ensureSchema,RETENTION_DAYS,MENU_LABELS,CATEGORY_LABELS} from './data.js';
+import {cleanEvent,filters,insert,statistics,users,history,groupedHistory,saveNickname,csv,ensureSchema,cleanup,RETENTION_DAYS,MENU_LABELS,CATEGORY_LABELS} from './data.js';
 import {captureConnection,revealConnections,connectionRetention} from './connection.js';
 import {chartImage} from './chart-image.js';
 
@@ -10,7 +10,7 @@ const security={
 const json=(body,status=200,headers={})=>new Response(JSON.stringify(body),{
   status,headers:{...security,'Content-Type':'application/json; charset=utf-8',...headers}
 });
-const retention=env=>Math.min(90,Math.max(1,Number(env.RETENTION_DAYS)||RETENTION_DAYS));
+const retention=env=>Math.min(RETENTION_DAYS,Math.max(1,Number(env.RETENTION_DAYS)||RETENTION_DAYS));
 
 async function collect(request,env){
   const origin=request.headers.get('Origin');
@@ -119,9 +119,7 @@ export default {
     }catch{return json({error:'Service temporarily unavailable'},503);}
   },
   async scheduled(controller,env){
-    await env.DB.prepare('UPDATE events SET connection_ciphertext = NULL WHERE received_at < ? AND connection_ciphertext IS NOT NULL')
-      .bind(Date.now()-connectionRetention(env)*86400000).run();
-    await env.DB.prepare('DELETE FROM events WHERE occurred_at < ?')
-      .bind(Date.now()-retention(env)*86400000).run();
+    await ensureSchema(env.DB);
+    await cleanup(env.DB,Date.now(),retention(env),connectionRetention(env));
   }
 };
