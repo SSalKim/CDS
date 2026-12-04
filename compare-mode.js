@@ -5,6 +5,12 @@ const COMPARE_WINTER_VARIANT_CATEGORY='hkor';
 const COMPARE_WINTER_VARIANT_PRODUCTS=new Set(['acptot','acrain','tmerge']);
 const COMPARE_HKOR_ACPTOT_REGIONAL_MODELS=new Set(['kim_rdps','kim_ldps']);
 const COMPARE_WINTER_VARIANT_UNSUPPORTED_MODELS=new Set(['ukmo','um_ldps','aigfs']);
+// AIGFS는 2026-12-04 12UTC 사이클부터 상층 습도로 추정한 겨울철 합성도(세로 비교판 포함)를 만든다.
+const AIGFS_WINTER_START_UTC=Date.UTC(2026,11,4,12);
+
+function hasAigfsWinterCharts(runUTC){
+return runUTC instanceof Date && Number.isFinite(runUTC.getTime()) && runUTC.getTime()>=AIGFS_WINTER_START_UTC;
+}
 
 let compareImageAvailabilitySeq=0;
 let compareImageAvailabilityMap=new Map();
@@ -133,10 +139,11 @@ compareManualLayout=options[0] || {cols:1,rows:1,label:'1×1'};
 
 function getAutoCompareColumns(){
 
-if(usesWinterPortraitLayout())return Math.max(1,compareModels.length);
+// 휴대폰 세로 화면은 세로 비교판을 두 장씩 놓아 같은 패널을 좌우로 비교한다.
 if(usesMobileCompareLayout()){
-return 1;
+return usesWinterPortraitLayout()?Math.min(2,Math.max(1,compareModels.length)):1;
 }
+if(usesWinterPortraitLayout())return Math.max(1,compareModels.length);
 
 let n=Math.max(1,compareModels.length || 1);
 return Math.min(n,3);
@@ -150,7 +157,7 @@ isHkorWinterVariantProduct(getCurrentProduct()) && isWinterSeasonRunDate(getSele
 
 function getMobileCompareImageColumns(items){
 
-if(usesWinterPortraitLayout())return Math.max(1,compareModels.length);
+// PC에서는 자동이든 직접 고른 레이아웃이든 getActiveCompareLayout()의 열 수를 그대로 쓴다.
 if(!usesMobileCompareLayout()){
 return null;
 }
@@ -341,11 +348,8 @@ return !!runDate && runDate>=archiveStart;
 
 function shouldUseWinterCompareVariant(modelId,baseProduct,runUTC){
 
-if(usesMobileCompareLayout()){
-return false;
-}
-
 if(COMPARE_WINTER_VARIANT_UNSUPPORTED_MODELS.has(modelId) &&
+!(modelId==='aigfs' && hasAigfsWinterCharts(runUTC)) &&
 !(typeof CDSPublicCharts!=='undefined' && (CDSPublicCharts.supportsReplacement?.(modelId,baseProduct,runUTC) ||
 modelId==='ukmo' && CDSPublicCharts.usesSource(modelId,runUTC)))){
 return false;
@@ -385,6 +389,7 @@ if(typeof CDSPublicCharts!=='undefined' && CDSPublicCharts.supportsReplacement?.
 let hour=typeof currentForecastList!=='undefined'?Number(currentForecastList[Number(slider.value || 0)] || 0):0;
 return CDSPublicCharts.resolveUrls({modelId,product,runUTC,forecastHour:hour}).length?'':'겨울철 산출물 준비 중입니다.';
 }
+if(modelId==='aigfs' && hasAigfsWinterCharts(runUTC)) return '';
 if(!['ukmo','aigfs'].includes(modelId) || product?.category!=='hkor' ||
 !['acptot','acrain'].includes(product?.id) || !isWinterSeasonRunDate(runUTC)){
 return '';

@@ -12,6 +12,8 @@ const REMOTE_MANIFEST='https://raw.githubusercontent.com/SSalKim/CDS-Public-Char
 const R2_BASE='https://cds.uzo1o1.party/';
 const R2_SCHEMA=2;
 const R2_FETCH_CONCURRENCY=6;
+// AIGFS 겨울철 합성도(acptot1/acrain1 포함)는 이 사이클부터 생산된다.
+const AIGFS_WINTER_START_CYCLE='2026120412';
 const R2_RUN=/^(aifs|gfs|aigfs|cmc|ecmwf|icon|ukmo)\/(\d{10})$/;
 const R2_EXTRA_FIELDS=['kma_confirmed_at','kma_reference_hour'];
 // charts/{model}/{cycle}/ 아래 생산 쪽 객체 이름. 별칭 행은 재사용하는 이미지를 가리킨다.
@@ -245,7 +247,7 @@ if([0,12].includes(run.getUTCHours()) && (!Number.isFinite(Date.parse(row.kma_co
 row.hour>144 && row.kma_reference_hour!==144)) continue;
 }
 if(row.domain==='asia' && ['acptot','acptot1','acrain','acrain1'].includes(row.product)) continue;
-if(row.model==='aigfs' && ['acptot1','acrain1'].includes(row.product)) continue;
+if(row.model==='aigfs' && row.cycle<AIGFS_WINTER_START_CYCLE && ['acptot1','acrain1'].includes(row.product)) continue;
 if(row.hour===0 && ['acrain','acrain1'].includes(row.product) && !supportsZeroAccumulation(run)) continue;
 const key=[row.model,row.cycle,row.hour,row.domain,row.product].join('/');
 // 뷰어가 쓰는 필드만 남겨 Git과 R2 소스가 같은 스냅숏을 만들게 한다.
@@ -279,10 +281,12 @@ if(product.id==='acrain' && forecastHour===0 && !supportsZeroAccumulation(runUTC
 // 겨울 강수 합성도는 300 hPa보다 한 달 이른 10월에 시작한다.
 const winter=month>=10 || month<=4;
 if(product.category==='hkor' && ['surfce','acptot'].includes(product.id)){
-return variant==='compare' && winter && modelId!=='aigfs'
+let verticalVariant=modelId!=='aigfs' || cycleFromDate(runUTC)>=AIGFS_WINTER_START_CYCLE;
+return variant==='compare' && winter && verticalVariant
 ?['acptot1']:['acptot','surfce'];
 }
-if(product.id==='acrain' && variant==='compare' && winter && modelId!=='aigfs') return ['acrain1'];
+if(product.id==='acrain' && variant==='compare' && winter &&
+(modelId!=='aigfs' || cycleFromDate(runUTC)>=AIGFS_WINTER_START_CYCLE)) return ['acrain1'];
 return [product.id];
 }
 
