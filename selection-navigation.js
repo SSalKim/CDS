@@ -148,6 +148,11 @@ if(getEffectiveModelStatus(modelId,date,product).available) return date;
 return null;
 }
 
+// 분석장은 산출물마다 자료(OBS_UPPER, USST, SAT_GK2A 등)가 정해져 있어 묻지 않고 바로 옮긴다.
+function skipsModelProductConfirmation(){
+return typeof currentMainMenu!=='undefined' && currentMainMenu==='analysis';
+}
+
 async function requestModelSelection(modelId){
 if(typeof missingRunPromptKey!=='undefined') missingRunPromptKey='';
 if(modelCompareMode && compareModels.includes(modelId)){
@@ -162,7 +167,7 @@ if(!getModelButtonAllowed(modelId)){
 fallback=findProductFallbackForModel(modelId);
 if(!fallback){showViewerNotice('이 모델에서 지원하는 산출물을 찾지 못했습니다.');return;}
 product=getProductByIdInCategory(fallback.categoryId,fallback.productId);
-if(!await confirmSelectionChange(`이 산출물에서는 지원하지 않는 모델입니다.\n지원되는 산출물(${getCurrentProductLabel(product)})로 이동할까요?`) || !isCurrent()) return;
+if(!skipsModelProductConfirmation() && !await confirmSelectionChange(`이 산출물에서는 지원하지 않는 모델입니다.\n지원되는 산출물(${getCurrentProductLabel(product)})로 이동할까요?`) || !isCurrent()) return;
 }
 let runUTC=getSelectedUTCDate();
 let targetRun=null;
@@ -190,6 +195,6 @@ async function confirmProductModelSwitch(product){
 if(modelSupportsSelectionProduct(currentModel,product)) return {accepted:true,modelId:currentModel};
 let modelId=getSuggestedModelForProduct(product);
 if(!modelId){showViewerNotice('이 산출물을 지원하는 모델을 찾지 못했습니다.');return {accepted:false};}
-let accepted=await confirmSelectionChange(`이 모델에서는 지원하지 않는 산출물입니다.\n지원되는 모델(${getModelButtonLabel(modelId)})로 이동할까요?`);
+let accepted=skipsModelProductConfirmation() || await confirmSelectionChange(`이 모델에서는 지원하지 않는 산출물입니다.\n지원되는 모델(${getModelButtonLabel(modelId)})로 이동할까요?`);
 return {accepted,modelId};
 }

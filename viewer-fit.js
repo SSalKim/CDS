@@ -5,7 +5,9 @@ try{if(localStorage.getItem('cds.viewer.fit-axis')==='height')axis='height';}cat
 function sync(){
 const root=document.getElementById('chartImages'),viewer=root?.closest('.viewer-wrap');
 if(!viewer)return;
-const heightFit=root.classList.contains('fit-screen')&&axis==='height';
+// 휴대폰 비교 모드는 세로 합성도를 두 장씩 폭에 맞추므로 상하 맞춤을 쓰지 않는다.
+const phoneCompare=root.classList.contains('compare-images')&&typeof usesMobileCompareLayout==='function'&&usesMobileCompareLayout();
+const heightFit=root.classList.contains('fit-screen')&&axis==='height'&&!phoneCompare;
 root.classList.toggle('fit-height',heightFit);
 if(!heightFit)return;
 const cells=[...root.children].filter(cell=>cell.matches('.compare-image-item,.single-image-item'));

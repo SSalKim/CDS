@@ -317,7 +317,8 @@ async function main(){
   assert.deepEqual(snapshot("buildCompareImageUrlsForModel('aifs',24)"),[row('aifs','2026111500',24,'acptot1').url]);
   assert.deepEqual(snapshot("buildCompareImageUrlsForModel('aigfs',24)"),[row('aigfs','2026111500',24,'surfce').url]);
   mobile=true;
-  assert.deepEqual(snapshot("buildCompareImageUrlsForModel('aifs',24)"),[row('aifs','2026111500',24,'acptot').url]);
+  assert.deepEqual(snapshot("buildCompareImageUrlsForModel('aifs',24)"),[row('aifs','2026111500',24,'acptot1').url],
+    'Phones compare the vertical composites two abreast');
   mobile=false;
   assert.deepEqual(snapshot("getForecastHoursForProductAtRun(getCurrentProduct(),'aifs',new Date('2026-11-15T00:00:00Z'))"),[0,24,120]);
   assert.deepEqual(snapshot("buildImageUrlsForCurrentSelectionAtRun(new Date('2026-11-15T00:00:00Z'))"),[row('aifs','2026111500',0,'surfce').url]);
