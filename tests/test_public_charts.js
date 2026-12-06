@@ -102,7 +102,7 @@ async function main(){
     ['https://dmdw.kma.go.kr/map/data/CHT/KIMG/chart.png','https://data.kma.go.kr/CHT/KIMG/chart.png']);
   const notice={hidden:true};
   context.document={getElementById:id=>id==='publicChartNotice'?notice:null};
-  assert(fs.readFileSync(path.join(root,'index.html'),'utf8').includes('System 3.6'));
+  assert(fs.readFileSync(path.join(root,'index.html'),'utf8').includes('System 3.7'));
   assert(fs.readFileSync(path.join(root,'index.html'),'utf8').includes(
     '※ 시험운영 외부 예측모델(AIFS, GFS, AIGFS, CMC, ICON, ECMWF 06/18Z, UKMO 자체 생산분)은 과거 예측자료 조회를 지원하지 않으며, 최근 48시간 이내 생산자료만 제공됩니다.'));
   for(const model of ['aifs','gfs','aigfs','cmc','kim_gdps']){
