@@ -123,6 +123,11 @@ dispatch('pointermove',{target:new Element('div'),clientX:0,clientY:0,pointerTyp
 assert.equal(lenses().length,4,'Pinned loupes stay when the pointer leaves');
 dispatch('pointermove',{target:vertical,clientX:10,clientY:10,pointerType:'mouse'});
 assert.equal(parseFloat(lenses()[0].style.left)+95,100,'Pinned loupes ignore mouse movement');
+const pinnedZoom=magnifier.zoom;
+let wheelPrevented=false;
+dispatch('wheel',{target:vertical,deltaY:-1,preventDefault:()=>{wheelPrevented=true;}});
+assert.equal(magnifier.zoom,pinnedZoom,'Pinned loupes keep their zoom');
+assert.equal(wheelPrevented,false,'The wheel scrolls the page while pinned');
 const specs=magnifier.lensSpecs(vertical);
 assert.equal(specs.length,3);
 assert.deepEqual([...specs.map(spec=>+spec.fy.toFixed(4))],[0.1667,0.5,0.8333]);

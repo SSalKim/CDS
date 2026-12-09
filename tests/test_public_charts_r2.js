@@ -64,6 +64,24 @@ async function main(){
   assert.equal(api.createStore({r2Base:'https://charts.example.test/?x=1'}).getR2Base(),'');
   assert.equal(api.createStore({r2Base:'https://charts.example.test'}).getR2Base(),BASE);
 
+  // 이미지 목록을 처음부터 못 읽으면 상태가 'failed'가 되고(버튼 회색), 다음에 읽히면 'ready'가 된다.
+  const broken=server();
+  broken.put('manifest/index.json',503);
+  const brokenStore=api.createStore({fetchImpl:broken.fetch,r2Base:BASE});
+  let statusChanges=0;
+  brokenStore.startPolling(()=>{statusChanges++;});
+  assert.equal(brokenStore.getStatus(),'loading','Buttons show while the list loads');
+  await brokenStore.load();
+  assert.equal(brokenStore.getStatus(),'failed');
+  assert(statusChanges>0,'A failed first load tells the page to grey out the buttons');
+  assert.equal(brokenStore.hasPublishedCharts('gfs'),false);
+  broken.put(`manifest/runs/gfs/2026111900.${REV_A}.json`,fragment('gfs','2026111900',[[24,'hkor','gph500','FileA']]));
+  broken.index({'gfs/2026111900':{rev:REV_A,count:1}});
+  await brokenStore.load();
+  assert.equal(brokenStore.getStatus(),'ready');
+  assert.equal(brokenStore.hasPublishedCharts('gfs'),true);
+  brokenStore.stopPolling();
+
   const r2=server();
   r2.put(`manifest/runs/gfs/2026111900.${REV_A}.json`,fragment('gfs','2026111900',[[24,'hkor','gph500','FileA'],[252,'hkor','gph500','FileX']]));
   r2.put(`manifest/runs/gfs/2026111906.${REV_B}.json`,fragment('gfs','2026111906',[[24,'hkor','gph500','FileB']]));

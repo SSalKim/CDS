@@ -352,9 +352,9 @@ updatePublicChartNotice();
 function refreshPublicChartManifestView(){
 let selectedHour=getSelectedTimelineHourForPreserve();
 let affected=isPublicChartModel(currentModel,getSelectedUTCDate(),selectedHour) ||
-(modelCompareMode && compareModels.some(modelId=>isPublicChartModel(modelId,getSelectedUTCDate(),selectedHour))) ||
+panelsUsePublicCharts(panel=>isPublicChartModel(panel.modelId,panel.runUTC,getPanelLeadHour(panel,selectedHour))) ||
 (typeof CDSPublicCharts!=='undefined' && (CDSPublicCharts.isReplacementProduct?.(currentModel,getCurrentProduct()) ||
-modelCompareMode && compareModels.some(modelId=>CDSPublicCharts.isReplacementProduct?.(modelId,getCompareProductForModel(modelId)))));
+panelsUsePublicCharts(panel=>CDSPublicCharts.isReplacementProduct?.(panel.modelId,panel.product))));
 if(!affected){
 renderModels();
 return;
@@ -391,9 +391,9 @@ bindEvents();
 if(typeof CDSPublicCharts!=='undefined'){
 CDSPublicCharts.startPolling(refreshPublicChartManifestView,{
 isActive:()=>isPublicChartModel(currentModel,getSelectedUTCDate(),getSelectedTimelineHourForPreserve()) ||
-(modelCompareMode && compareModels.some(modelId=>isPublicChartModel(modelId,getSelectedUTCDate(),getSelectedTimelineHourForPreserve()))) ||
+panelsUsePublicCharts(panel=>isPublicChartModel(panel.modelId,panel.runUTC,getPanelLeadHour(panel,getSelectedTimelineHourForPreserve()))) ||
 CDSPublicCharts.supportsReplacement?.(currentModel,getCurrentProduct(),getSelectedUTCDate()) ||
-modelCompareMode && compareModels.some(modelId=>CDSPublicCharts.supportsReplacement?.(modelId,getCompareProductForModel(modelId),getSelectedUTCDate()))
+panelsUsePublicCharts(panel=>CDSPublicCharts.supportsReplacement?.(panel.modelId,panel.product,panel.runUTC))
 });
 }
 
@@ -526,8 +526,12 @@ let forecastHour=currentForecastList?.[sliderIndex] ?? '';
 let runUTC=typeof getRunUTCForForecastIndex==='function'
 ?getRunUTCForForecastIndex(sliderIndex):getSelectedUTCDate();
 let runTimeSlider=typeof isRunTimeSliderMode==='function' && isRunTimeSliderMode();
-let lead=forecastHour!=='' && !runTimeSlider && Number.isFinite(Number(forecastHour))
+let trendSlider=typeof isTrendSliderMode==='function' && isTrendSliderMode();
+let lead=trendSlider?getTrendLeadForOffset(forecastHour):
+forecastHour!=='' && !runTimeSlider && Number.isFinite(Number(forecastHour))
 ?Number(forecastHour):undefined;
+if(trendSlider) forecastHour=lead;
+if(trendSlider && viewContext==='single') viewContext='trend-slider';
 let validUTC=runUTC instanceof Date && !Number.isNaN(runUTC.getTime())
 ?new Date(runUTC.getTime()+(lead || 0)*3600000):null;
 let detailToken='';
@@ -590,6 +594,10 @@ window.CDSAnalytics.trackProductMissing(getCurrentForecastAnalyticsParams(option
 
 function getSelectedForecastHour(){
 
+if(isTrendSliderMode()){
+return trendBaseLead;
+}
+
 if(!productUsesForecastHour()){
 return null;
 }
@@ -601,6 +609,11 @@ return forecastTimelineState.getHour(index);
 }
 
 function getSelectedTimelineHourForPreserve(){
+
+// 예측경향 슬라이더의 타임라인 값은 cycle 간격(음수)이라 예측시간 대신 기준 리드를 넘긴다.
+if(typeof isTrendSliderMode==='function' && isTrendSliderMode()){
+return trendBaseLead;
+}
 
 if(!currentForecastList || !currentForecastList.length){
 return null;
@@ -694,7 +707,7 @@ reset=true,
 preserveForecastHour=null
 }={}){
 
-if(modelCompareMode){
+if(isPanelGridMode()){
 rebuildCompareForecastAxis({reset,preserveForecastHour});
 return;
 }
@@ -784,6 +797,20 @@ return;
 
 }
 
+if(isTrendSliderMode()){
+// 예측경향 슬라이더: 가장 오래된 cycle이 왼쪽, 선택한 자료시각(0)이 오른쪽 끝.
+setCurrentForecastList(buildTrendRunOffsets());
+slider.min=0;
+slider.max=currentForecastList.length-1;
+slider.step=1;
+slider.disabled=currentForecastList.length<=1;
+setAllForecastLoadStates(currentForecastList.length,'loading');
+slider.value=String(Math.max(0,forecastTimelineState.indexOfHour(0)));
+updateForecastLabel();
+renderForecastTimeline();
+return;
+}
+
 setCurrentForecastList(getForecastHoursForCurrentSelection());
 
 if(!currentForecastList.length){
@@ -825,9 +852,18 @@ renderForecastTimeline();
 
 function updateForecastLabel(){
 
-if(modelCompareMode){
+if(typeof renderTrendControls==='function') renderTrendControls();
+
+if(isPanelGridMode()){
 let h=currentForecastList[+slider.value] ?? 0;
 forecastLabel.textContent=getForecastLeadLabelForHour(h);
+return;
+}
+
+if(isTrendSliderMode()){
+let offset=currentForecastList[+slider.value] ?? 0;
+forecastLabel.textContent=formatTrendLeadLabel(getTrendLeadForOffset(offset));
+updateForecastTimelineMarker();
 return;
 }
 
@@ -906,25 +942,40 @@ return true;
 }
 
 
+// 로딩 표시(가운데 안내와 흐리게 하기)는 잠깐(0.25초) 기다렸다가 띄운다.
+// 이미지가 금방 준비되면 표시 없이 바로 바뀌어 화면이 깜빡이지 않는다.
+const VIEWER_LOADING_DELAY_MS=250;
+let viewerLoadingTimer=null;
 function setViewerLoading(isLoading,message='이미지 로딩 중'){
 
-if(loadingOverlay){
-loadingOverlay.classList.toggle('hidden',!isLoading);
-let text=loadingOverlay.querySelector('.loading-text');
+clearTimeout(viewerLoadingTimer);
+viewerLoadingTimer=null;
+let text=loadingOverlay?.querySelector('.loading-text');
 if(text){
 text.textContent=message;
 }
-}
 
+let show=()=>{
+viewerLoadingTimer=null;
+loadingOverlay?.classList.remove('hidden');
 if(viewerWrap){
-
-if(isLoading){
 viewerWrap.scrollTop=0;
 viewerWrap.scrollLeft=0;
+viewerWrap.classList.add('loading-active');
+}
+};
+
+if(!isLoading){
+loadingOverlay?.classList.add('hidden');
+viewerWrap?.classList.remove('loading-active');
+return;
 }
 
-viewerWrap.classList.toggle('loading-active',!!isLoading);
-}
+// 이미 보이는 중이면 문구만 바꾼다. 화면에 이미지가 없으면 기다릴 이유가 없어 바로 띄운다.
+if(loadingOverlay && !loadingOverlay.classList.contains('hidden')) return;
+let hasVisibleImage=!!chartImages && !chartImages.classList.contains('hidden') && !!chartImages.querySelector('img');
+if(hasVisibleImage) viewerLoadingTimer=setTimeout(show,VIEWER_LOADING_DELAY_MS);
+else show();
 
 }
 
@@ -1500,7 +1551,7 @@ if(!forecastTimeline){
 return;
 }
 
-if(modelCompareMode){
+if(isPanelGridMode()){
 renderCompareForecastTimeline();
 return;
 }
@@ -1680,7 +1731,7 @@ dragging=false;
 
 function setForecastIndex(index){
 
-if(modelCompareMode){
+if(isPanelGridMode()){
 setCompareForecastIndex(index);
 return;
 }
@@ -1700,7 +1751,7 @@ displayCurrentForecastImage();
 
 function moveForecastSelection(delta){
 
-if(modelCompareMode){
+if(isPanelGridMode()){
 moveCompareForecastSelection(delta);
 return;
 }
@@ -1722,7 +1773,7 @@ current+delta
 
 async function displayCurrentForecastImage(){
 
-if(modelCompareMode){
+if(isPanelGridMode()){
 renderCompareImages();
 return;
 }
@@ -1932,7 +1983,7 @@ preserveForecastHour=getSelectedTimelineHourForPreserve(),
 cancelSelection=null
 }={}){
 
-if(latestSearchInProgress || modelCompareMode){
+if(latestSearchInProgress || isPanelGridMode() || isTrendMode()){
 return false;
 }
 
@@ -2301,7 +2352,7 @@ invalidateImagePreload();
 invalidateForecastDisplay();
 resetAnalysisResolutionState();
 
-if(modelCompareMode){
+if(isPanelGridMode()){
 updateCompareChart();
 return;
 }
@@ -2338,7 +2389,7 @@ function canRefreshForecastAvailability({manual=false}={}){
 if(document.visibilityState==='hidden' || latestSearchInProgress || slider.disabled || currentForecastList.length<2){
 return false;
 }
-if(!modelCompareMode && !productUsesForecastHour()) return false;
+if(!isPanelGridMode() && !productUsesForecastHour()) return false;
 let run=getSelectedUTCDate();
 if(!Number.isFinite(run?.getTime?.())) return false;
 let age=Date.now()-run.getTime();
@@ -2346,18 +2397,18 @@ return manual || (age>=0 && age<=48*60*60*1000);
 }
 
 function getForecastRefreshContextKey(){
-return [modelCompareMode,currentModel,getCompareAvailabilityContextKey(),
+return [getViewModeKey(),currentModel,getCompareAvailabilityContextKey(),
 currentForecastList.join(','),imagePreloadSeq,compareImageAvailabilitySeq].join('|');
 }
 
 async function refreshMissingForecastFrames({manual=false}={}){
 let contextKey=getForecastRefreshContextKey();
 let isCurrent=()=>contextKey===getForecastRefreshContextKey() && document.visibilityState!=='hidden';
-let hasPublic=isPublicChartModel() || (modelCompareMode && compareModels.some(modelId=>isPublicChartModel(modelId)));
+let hasPublic=isPublicChartModel() || panelsUsePublicCharts(panel=>isPublicChartModel(panel.modelId,panel.runUTC));
 if(manual && hasPublic) await CDSPublicCharts.load();
 if(!isCurrent()) return false;
 let imageRefreshToken=String(Date.now());
-if(modelCompareMode){
+if(isPanelGridMode()){
 return probeCompareImageAvailability({retryMissing:true,imageRefreshToken});
 }
 
@@ -2843,6 +2894,7 @@ invalidateSelectionAsyncWork();
 productCategory.value=cat;
 currentProduct=requestedProduct;
 currentModel=decision.modelId;
+if(decision.runUTC) setRunControlsToUTCAllowUnsupported(decision.runUTC);
 if(modelCompareMode) normalizeCompareModels();
 
 populateProductCategories();
@@ -2850,7 +2902,7 @@ populateProductCategories();
 refreshViewAfterSelectionChange({
 updateCategories:false,
 updateProducts:true,
-updateHours:true,
+updateHours:!decision.runUTC,
 resetSlider:true,
 preserveForecastHour:previousForecastHour,
 updateChartAfter:true,
@@ -2882,6 +2934,8 @@ currentModel=decision.modelId;
 
 invalidateSelectionAsyncWork();
 
+if(decision.runUTC) setRunControlsToUTCAllowUnsupported(decision.runUTC);
+
 if(modelCompareMode){
 normalizeCompareModels();
 }
@@ -2891,7 +2945,7 @@ enforceModelAllowedForCurrentSelection({notify:true});
 refreshViewAfterSelectionChange({
 updateCategories:true,
 updateProducts:true,
-updateHours:true,
+updateHours:!decision.runUTC,
 resetSlider:true,
 preserveForecastHour:previousForecastHour,
 updateChartAfter:true,

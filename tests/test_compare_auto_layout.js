@@ -1,0 +1,53 @@
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const path=require('node:path');
+const vm=require('node:vm');
+
+const context={Math,Set,Infinity,console};
+context.globalThis=context;
+vm.createContext(context);
+vm.runInContext(fs.readFileSync(path.join(__dirname,'..','compare-auto-layout.js'),'utf8'),context);
+const {plan}=context.CDSCompareAutoLayout;
+const item=(aspect,maxHeight=2000)=>({aspect,maxHeight,extraW:6,extraH:6});
+const rowsOf=result=>Array.from(result.rows,row=>Array.from(row.indices));
+const screen={width:1600,height:860,gap:2,contain:true};
+
+// 가로로 긴 겨울철 합성도(3:1)가 맨 앞이면 혼자 윗줄을 차지하고 나머지는 아랫줄로 간다.
+let result=plan([item(3),item(1.25),item(1.25),item(1.25)],screen);
+assert.deepEqual(rowsOf(result),[[0],[1,2,3]],'Wide composite takes the top row, the rest go below');
+
+// 실제 크기(1752×666 겨울 합성도 + 902×661 세 장, 뷰어 1156×581)에서도 합성도가 윗줄을 혼자 쓴다.
+const real=[item(1752/666,666),item(902/661,661),item(906/661,661),item(902/660,660)];
+assert.deepEqual(rowsOf(plan(real,{width:1155,height:557,gap:2,contain:true})),[[0],[1,2,3]]);
+
+// 비슷한 비율 네 장은 화면 비율에 맞춰 2×2가 아니라 한 줄 또는 두 줄 중 더 크게 보이는 쪽을 고른다.
+result=plan([item(1.3),item(1.3),item(1.3),item(1.3)],screen);
+const total=rowsOf(result).flat();
+assert.deepEqual(total,[0,1,2,3],'Order never changes');
+assert(result.rows.every(row=>row.height>0));
+
+// 세로로 긴 이미지(겨울 비교용 세로판)는 한 줄에 여러 장 놓인다.
+result=plan(Array.from({length:6},()=>item(0.33)),screen);
+assert.equal(result.rows.length,1,'Portrait panels sit side by side');
+
+// 원본보다 크게 늘리지 않는다.
+result=plan([item(1.3,500)],screen);
+assert.equal(result.rows[0].height,500,'Images are not upscaled');
+
+// 화면 높이에 맞출 때는 모든 줄이 화면 안에 들어간다.
+result=plan(Array.from({length:9},()=>item(1.3)),screen);
+const used=result.rows.reduce((sum,row)=>sum+row.height+6,0)+2*(result.rows.length-1);
+assert(used<=screen.height+0.5,'Everything fits on screen');
+
+// 많은 칸(예측경향 달력 등)도 순서를 지키며 계산한다.
+result=plan(Array.from({length:28},(_,i)=>item(i%3?1.3:0.9)),screen);
+assert.deepEqual(rowsOf(result).flat(),Array.from({length:28},(_,i)=>i));
+// 같은 비율이 많으면 줄마다 개수가 고르게 나뉜다(한 줄에 몰리고 마지막 줄만 휑하지 않게).
+result=plan(Array.from({length:17},()=>item(0.34,1986)),{width:1155,height:557,gap:2,contain:true});
+let counts=Array.from(result.rows,row=>row.indices.length);
+assert(Math.max(...counts)-Math.min(...counts)<=1,`Rows are balanced: ${counts}`);
+// 32칸(예측경향 달력)도 마찬가지.
+result=plan(Array.from({length:32},()=>item(0.3,1986)),{width:1155,height:557,gap:2,contain:true});
+counts=Array.from(result.rows,row=>row.indices.length);
+assert(Math.max(...counts)-Math.min(...counts)<=1,`Rows are balanced: ${counts}`);
+console.log('Compare auto layout: wide-first rows, order kept, portrait rows, no upscaling, screen fit, many panels passed');

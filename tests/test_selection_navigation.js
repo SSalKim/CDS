@@ -6,7 +6,7 @@ compareModels:[],productCategory:{value:'asia'},MODELS:{ukmo:{cycles:[0,12]},cmc
 getCurrentCategory:()=>context.productCategory.value,getSelectedUTCDate:()=>vm.runInContext("new Date('2026-11-17T06:00:00Z')",context),
 getCurrentProduct:()=>({id:'gph500',category:'asia'}),getEffectiveModelStatus:()=>({available:true}),
 getAvailableCycles:id=>context.MODELS[id].cycles,getSelectionRestrictionForProduct:()=>null,
-isCategoryAllowedByModelRestriction:()=>true,productSupportsModel:()=>true,
+isCategoryAllowedByModelRestriction:()=>true,productSupportsModel:()=>true,getViewModeKey:()=>context.modelCompareMode?'compare':'single',
 modelGroups:[{models:[['kim_gdps','KIM_GDAPS'],['ukmo','UKUM'],['cmc','CMC']]}]};
 vm.createContext(context);
 for(const file of ['time-controls.js','selection-navigation.js']) vm.runInContext(fs.readFileSync(file,'utf8'),context);

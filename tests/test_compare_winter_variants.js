@@ -4,7 +4,7 @@ const path=require('node:path');
 const vm=require('node:vm');
 
 let mobile=false;
-const context={window:{matchMedia:()=>({matches:mobile})}};
+const context={COMPARE_MAX_MODELS:10,window:{matchMedia:()=>({matches:mobile})}};
 vm.createContext(context);
 for(const file of ['time-controls.js','compare-mode.js']){
   vm.runInContext(fs.readFileSync(path.join(__dirname,'..',file),'utf8'),context);
@@ -27,6 +27,10 @@ assert.equal(usesVariant('2026-04-30T23:59:59Z'),true);
 assert.equal(usesVariant('2026-05-01T00:00:00Z'),false);
 assert.equal(evaluate('isWinterSeasonRunDate(new Date(NaN))'),false);
 assert.equal(evaluate('isWinterSeasonRunDate(null)'),false);
+context.modelCompareMode=true;
+context.getCompareProductForModel=()=>context.getCurrentProduct();
+context.getModelDisplayLabel=id=>id;
+context.getModelTimelineLabel=id=>id;
 context.compareModels=['kim_gdps','ecmwf','gfs','cmc','icon'];
 context.getCurrentProduct=()=>({id:'acptot',category:'hkor'});
 context.getSelectedUTCDate=()=>evaluate("new Date('2026-11-18T00:00:00Z')");
@@ -87,7 +91,9 @@ context.getCompareProductForModel=()=>context.product;
 function topAligned(date,modelId='ukmo',productId='acptot',category='hkor',loadedImages=null){
   context.product={category,id:productId};
   context.loadedImages=loadedImages;
-  return evaluate(`shouldTopAlignCompareImage(${JSON.stringify(modelId)},new Date(${JSON.stringify(date)}),loadedImages)`);
+  // 다른 칸(모델)은 선택한 자료시각으로 만들어진다.
+  context.getSelectedUTCDate=()=>evaluate(`new Date(${JSON.stringify(date)})`);
+  return evaluate(`shouldTopAlignCompareImage({key:${JSON.stringify(modelId)},modelId:${JSON.stringify(modelId)},runUTC:new Date(${JSON.stringify(date)})},loadedImages)`);
 }
 for(const productId of ['acptot','acrain','tmerge']){
   assert.equal(topAligned('2026-10-09T00:00:00Z','ukmo',productId),true);

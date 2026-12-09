@@ -191,6 +191,8 @@ let r2Key='';
 let source='';
 let signature='';
 let revision=0;
+// 이미지 목록(색인) 상태: 'loading' 처음 불러오는 중, 'ready' 한 번이라도 읽음, 'failed' 한 번도 못 읽음.
+let status='loading';
 let pending=null;
 let timer=null;
 let lastPollAt=0;
@@ -468,7 +470,17 @@ return {ok:false,changed:false,source:'r2'};
 // R2 주소가 없으면(로컬 개발) 함께 들어 있는 Git 매니페스트를 소스로 쓴다.
 return loadGit();
 })();
-try{ return await pending; }
+try{
+const result=await pending;
+// 처음 불러오기에 실패하면(읽은 목록이 하나도 없으면) 버튼을 회색으로 바꾸도록 알린다.
+// 한 번이라도 읽었으면 'ready'를 유지한다(이후 실패는 마지막 목록을 그대로 쓴다).
+const next=result?.ok || entries.size || status==='ready' ? 'ready' : 'failed';
+if(next!==status){
+status=next;
+if(!result?.changed) notifyChange();
+}
+return result;
+}
 finally{ pending=null; }
 }
 
@@ -492,7 +504,7 @@ return load();
 }
 
 return {isModel,usesSource,ukmoFullCatalog,ukmoCurrent,publicWindowCurrent,publicWindowExpired,isReplacementProduct,supportsReplacement,supportsProduct,supportsZeroAccumulation,hasPublishedCharts,resolveUrls,replacementFallbacks,readyHours,readyCycles,
-load,startPolling,stopPolling,getRevision:()=>revision,getSource:()=>source,getR2Base:()=>r2Origin};
+load,startPolling,stopPolling,getRevision:()=>revision,getStatus:()=>status,getSource:()=>source,getR2Base:()=>r2Origin};
 }
 
 global.CDSPublicCharts=Object.assign(createStore(),{createStore,manifestUrl,browserImageCandidates,clockNow});

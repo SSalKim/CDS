@@ -462,6 +462,17 @@ return null;
 }
 
 let img=result.img;
+// 캐시된 <img>가 이미 화면(또는 다른 칸)에 붙어 있으면 그대로 옮기지 않고 사본을 쓴다.
+// 옮기면 새 배치를 붙이기 전까지 지금 보이는 이미지가 사라져 화면이 하얗게 깜빡인다.
+if(img.parentNode){
+let copy=img.cloneNode(false);
+copy.removeAttribute('style');
+copy.classList.remove('image-fade-in','is-visible');
+try{ if(typeof copy.decode==='function') await copy.decode(); }catch(e){}
+img=copy;
+}
+// 다른 배치(비율 기반 자동 배치·높이 맞춤)에서 붙인 크기는 지운다. 기본 보기에서는 원본 크기로 나와야 한다.
+else img.removeAttribute('style');
 img.alt='chart';
 img.decoding='async';
 img.loading='eager';

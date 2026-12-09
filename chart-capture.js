@@ -16,13 +16,22 @@ return rows;
 }
 function packRows(rows,gap=3){
 let y=0;const placements=[];
+// 격자(마지막 줄만 덜 찬 경우 포함)면 열을 맞춘다. 아니면(비율 기반 자동 배치) 줄마다 따로 채우고 가운데 정렬한다.
+const full=rows[0]?.length||0;
+const sameLength=rows.every((row,index)=>index<rows.length-1?row.length===full:row.length<=full);
 const widths=Array.from({length:Math.max(0,...rows.map(row=>row.length))},(_,index)=>Math.max(...rows.map(row=>row[index]?.width||0)));
+const rowWidth=row=>sameLength?widths.reduce((total,width)=>total+width+gap,0)-(widths.length?gap:0):
+row.reduce((total,item)=>total+item.width+gap,0)-(row.length?gap:0);
+const totalWidth=Math.max(0,...rows.map(rowWidth));
 for(const row of rows){
-let x=0;const height=Math.max(...row.map(item=>item.height));
-for(const [index,item] of row.entries()){placements.push({...item,x:x+Math.round((widths[index]-item.width)/2),y:y+(item.align==='top'?0:Math.round((height-item.height)/2))});x+=widths[index]+gap;}
+let x=sameLength?0:Math.round((totalWidth-rowWidth(row))/2);const height=Math.max(...row.map(item=>item.height));
+for(const [index,item] of row.entries()){
+const cell=sameLength?widths[index]:item.width;
+placements.push({...item,x:x+Math.round((cell-item.width)/2),y:y+(item.align==='top'?0:Math.round((height-item.height)/2))});x+=cell+gap;
+}
 y+=height+gap;
 }
-return {width:widths.reduce((total,width)=>total+width+gap,0)-(widths.length?gap:0),height:Math.max(0,y-gap),placements};
+return {width:totalWidth,height:Math.max(0,y-gap),placements};
 }
 function snapshot(root){
 let cells=[...root.children].filter(el=>el.matches('.compare-image-item,.single-image-item'));

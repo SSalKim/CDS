@@ -8,13 +8,17 @@ const limit=Number(app.match(/const COMPARE_MAX_MODELS=(\d+)/)[1]);
 assert.equal(limit,10);
 const models=Array.from({length:11},(_,i)=>'model'+i);
 let mobile=false,notice='',refreshes=0;
-const context={console,COMPARE_MAX_MODELS:limit,compareModels:[],currentModel:models[0],
+const context={console,COMPARE_MAX_MODELS:limit,modelCompareMode:true,compareModels:[],currentModel:models[0],
+  getSelectedUTCDate:()=>new Date('2026-07-01T00:00:00Z'),
   window:{matchMedia:()=>({matches:mobile})},compareLayoutMode:'auto',compareManualLayout:null,
   compareFitToScreen:true,getSelectedForecastHour:()=>24,invalidateSelectionAsyncWork:()=>{},
   refreshView:()=>refreshes++,showViewerNotice:value=>notice=value};
 vm.createContext(context);
 vm.runInContext(fs.readFileSync(path.join(root,'compare-mode.js'),'utf8'),context);
 context.isModelComparableForCurrentProduct=()=>true;
+context.getCompareProductForModel=()=>({id:'gph500',category:'asia'});
+context.getModelDisplayLabel=id=>id;
+context.getModelTimelineLabel=id=>id;
 context.getComparableModelsForCurrentProduct=()=>models;
 for(const model of models.slice(0,10)) context.toggleCompareModel(model);
 assert.equal(context.compareModels.length,10);

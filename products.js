@@ -2655,6 +2655,12 @@ const PRODUCTS=[
 
 ];
 
+/* KIM 전구 상세바람-기온(확장영역)은 00/12UTC에만 생산한다(06/18UTC 없음). */
+PRODUCTS.forEach(product=>{
+if(product.category!=='wtem2' || !product.patternByModel?.kim_gdps) return;
+product.cyclesByModel={...(product.cyclesByModel || {}),kim_gdps:[0,12]};
+});
+
 /* CDS 3.4.2: 초단기 산출물을 일반 메뉴와 전용 구역에 분배 */
 (function mergeNowcastProductsIntoForecastCatalog(){
 

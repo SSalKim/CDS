@@ -10,7 +10,10 @@ const context={console,Date,Promise,Map,Set,document:{visibilityState:'visible'}
   slider:{value:'1',disabled:false},selectionKey:'one',
   productUsesForecastHour:()=>true,getSelectedUTCDate:()=>new Date(Date.now()-3600000),
   isPublicChartModel:()=>false,isRunTimeFrameFuture:()=>false,
-  getCompareAvailabilityContextKey:()=>context.selectionKey};
+  getCompareAvailabilityContextKey:()=>context.selectionKey,
+  // compare-mode.js / view-modes.js를 읽기 전에는 단일 화면으로 본다.
+  isPanelGridMode:()=>context.modelCompareMode,getViewModeKey:()=>context.modelCompareMode?'compare':'single',
+  panelsUsePublicCharts:()=>false};
 context.window=context;
 vm.createContext(context);
 for(const file of ['forecast-refresh.js','timeline-state.js','image-pipeline.js']){
@@ -126,9 +129,12 @@ async function main(){
   context.isPublicChartModel=()=>false;
   run('compareForecastHourMap=new Map([["ecmwf",new Set([0,6,12])]]);compareImageAvailabilityContextKey="comparison";compareImageAvailabilityMap=new Map([["ecmwf|0","available"],["ecmwf|6","missing"],["ecmwf|12","missing"]])');
   let compareProbes=[],compareRenders=0;
-  context.getEffectiveCompareProductForModel=()=>({});
+  context.getEffectivePanelProduct=()=>({});
+context.getCompareProductForModel=()=>({});
+context.getModelDisplayLabel=id=>id;
+context.getModelTimelineLabel=id=>id;
   context.getProductExistenceMode=()=>'all';
-  context.buildCompareImageUrlsForModel=(model,hour)=>['https://example.invalid/'+hour];
+  context.buildPanelImageUrls=(panel,hour)=>['https://example.invalid/'+hour];
   context.urlsExist=async(urls,options)=>{compareProbes.push({urls,options});return urls[0].endsWith('/6');};
   context.updateCompareSegmentAvailability=()=>{};
   context.renderCompareImages=()=>{compareRenders++;};

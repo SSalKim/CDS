@@ -118,7 +118,8 @@ if(!count)lenses.delete(img);
 }
 }
 function wheel(event){
-if(!active||!last||!(event.target instanceof Element)||!root()?.contains(event.target))return;
+// 고정된 돋보기는 배율도 고정한다(휠은 평소처럼 화면을 스크롤한다).
+if(!active||!last||pinned||!(event.target instanceof Element)||!root()?.contains(event.target))return;
 event.preventDefault();
 zoom=Math.min(MAX_ZOOM,Math.max(MIN_ZOOM,zoom*(event.deltaY<0?1.15:1/1.15)));
 try{localStorage.setItem(STORE,String(zoom));}catch{}
@@ -145,7 +146,7 @@ if(!active){clear();last=null;pinned=false;}
 function iconButton(){
 const button=document.createElement('button');
 button.type='button';button.className='viewer-icon-button chart-magnifier-button';
-button.title='돋보기 (휠로 배율 조절, 클릭으로 위치 고정, Esc로 끄기)';button.setAttribute('aria-label','돋보기');
+button.title='돋보기 (휠로 배율 조절, 클릭으로 위치·배율 고정, Esc로 끄기)';button.setAttribute('aria-label','돋보기');
 button.setAttribute('aria-pressed',String(active));button.classList.toggle('active',active);
 button.append(CDSViewerIcons('ZoomIn'));
 button.onclick=()=>setActive(!active);

@@ -55,6 +55,7 @@ currentMainMenu=menuId;
 
 if(!supportsModelCompareInCurrentMenu()){
 disableModelCompareMode();
+disableViewModes();
 }
 
 ensureCurrentModelVisibleForMenu();
