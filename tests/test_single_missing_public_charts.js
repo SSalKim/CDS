@@ -7,7 +7,7 @@ const app=fs.readFileSync(path.join(__dirname,'..','app.js'),'utf8');
 let message='';
 const expected='ICON\n모델·산출물·자료시각 조합은 유효하지만 이미지 파일을 찾지 못했습니다.';
 const context={
-  console,currentModel:'icon',forecastDisplayRequest:0,modelCompareMode:false,
+  console,currentModel:'icon',forecastDisplayRequest:0,modelCompareMode:false,isPanelGridMode:()=>false,
   slider:{value:'0'},chartImages:{querySelector:()=>null},
   modelStatus:{textContent:'',classList:{add(){}}},
   isPublicChartModel:()=>['aifs','gfs','aigfs','cmc','icon'].includes(context.currentModel),

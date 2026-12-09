@@ -46,7 +46,7 @@ context.window=context;
 vm.createContext(context);
 for(const file of ['models.js','public-charts.js','products.js','catalog-config.js','catalog-core.js',
   'model-menu.js','product-menu.js','catalog-selection.js','time-controls.js',
-  'forecast-domain.js','compare-mode.js','chart-utils.js']){
+  'forecast-domain.js','compare-mode.js','view-modes.js','chart-utils.js']){
   vm.runInContext(fs.readFileSync(path.join(root,file),'utf8'),context,{filename:file});
 }
 const app=fs.readFileSync(path.join(root,'app.js'),'utf8');
@@ -89,7 +89,9 @@ const selection=(id='gph500',modelId='aifs',cycle='2026111500',hour=24,category=
   modelId,product:product(id,category),runUTC:date(cycle),forecastHour:hour,variant
 });
 const urls=(...args)=>Array.from(api.resolveUrls(selection(...args)));
-const visible=()=>snapshot('getVisibleModelGroups().flatMap(group=>group.models.map(model=>model[0]))');
+// 자체 생산 모델 버튼은 늘 보이고, 쓸 수 없으면 회색이 된다. 여기서 '보임'은 눌러서 쓸 수 있는 버튼을 뜻한다.
+const shown=()=>snapshot('getVisibleModelGroups().flatMap(group=>group.models.map(model=>model[0]))');
+const visible=()=>snapshot('getVisibleModelGroups().flatMap(group=>group.models.map(model=>model[0])).filter(id=>!getPublicModelUnavailableReason(id))');
 
 async function main(){
   const original=row().url;
@@ -102,7 +104,7 @@ async function main(){
     ['https://dmdw.kma.go.kr/map/data/CHT/KIMG/chart.png','https://data.kma.go.kr/CHT/KIMG/chart.png']);
   const notice={hidden:true};
   context.document={getElementById:id=>id==='publicChartNotice'?notice:null};
-  assert(fs.readFileSync(path.join(root,'index.html'),'utf8').includes('System 3.7'));
+  assert(fs.readFileSync(path.join(root,'index.html'),'utf8').includes('System 3.8'));
   assert(fs.readFileSync(path.join(root,'index.html'),'utf8').includes(
     '※ 시험운영 외부 예측모델(AIFS, GFS, AIGFS, CMC, ICON, ECMWF 06/18Z, UKMO 자체 생산분)은 과거 예측자료 조회를 지원하지 않으며, 최근 48시간 이내 생산자료만 제공됩니다.'));
   for(const model of ['aifs','gfs','aigfs','cmc','kim_gdps']){
@@ -133,7 +135,10 @@ async function main(){
   assert.equal(api.manifestUrl({hostname:'[::1]'}),'data/public_charts_manifest.json');
   assert.equal(api.manifestUrl({hostname:'ssalkim.github.io'}),
     'https://raw.githubusercontent.com/SSalKim/CDS-Public-Charts/main/data/public_charts_manifest.json');
-  assert(!visible().some(api.isModel));
+  if(api.getStatus()==='loading'){
+    assert(visible().some(api.isModel),'Public model buttons are drawn and usable while the list is still loading');
+  }
+  else assert(!visible().some(api.isModel));
   const remoteRequests=[];
   const remoteStore=api.createStore({location:{hostname:'ssalkim.github.io'},fetchImpl:async url=>{
     remoteRequests.push(url);
@@ -272,9 +277,9 @@ async function main(){
   assert.equal(evaluate("productUsesForecastHourForModel(getCurrentProduct(),'aifs')"),true);
   const sixHourly=evaluate("getForecastHours('aifs',new Date('2026-11-15T00:00:00Z'),0)");
   assert.deepEqual(snapshot('getForecastHoursForCurrentSelection()'),Array.from(sixHourly));
-  assert.deepEqual(snapshot("getForecastHoursForCompareModel('aifs')"),Array.from(sixHourly));
+  assert.deepEqual(snapshot("getForecastHoursForPanel(makeModelComparePanel('aifs'))"),Array.from(sixHourly));
   assert.equal(sixHourly.at(-1),240,'Unpublished leads remain on the slider through +240h');
-  assert.deepEqual(snapshot("buildCompareImageUrlsForModel('aifs',120)"),[],
+  assert.deepEqual(snapshot("buildPanelImageUrls(makeModelComparePanel('aifs'),120)"),[],
     'Unpublished comparison frames remain missing, not replaced by another layout');
   for(const model of ['aifs','gfs','aigfs','cmc']){
     const hours=Array.from(evaluate(`getPublicChartTimelineHours('${model}',getCurrentProduct(),new Date('2026-11-15T00:00:00Z'))`));
@@ -314,10 +319,10 @@ async function main(){
   assert.deepEqual(snapshot("getPublicChartTimelineHours('aifs',{id:'wnd700',category:'hkor'},new Date('2026-11-15T00:00:00Z'))"),[]);
   assert.deepEqual(urls('acptot','aifs','2026111500',6),[],
     'A scheduled but unpublished tile must not invent an image URL');
-  assert.deepEqual(snapshot("buildCompareImageUrlsForModel('aifs',24)"),[row('aifs','2026111500',24,'acptot1').url]);
-  assert.deepEqual(snapshot("buildCompareImageUrlsForModel('aigfs',24)"),[row('aigfs','2026111500',24,'surfce').url]);
+  assert.deepEqual(snapshot("buildPanelImageUrls(makeModelComparePanel('aifs'),24)"),[row('aifs','2026111500',24,'acptot1').url]);
+  assert.deepEqual(snapshot("buildPanelImageUrls(makeModelComparePanel('aigfs'),24)"),[row('aigfs','2026111500',24,'surfce').url]);
   mobile=true;
-  assert.deepEqual(snapshot("buildCompareImageUrlsForModel('aifs',24)"),[row('aifs','2026111500',24,'acptot1').url],
+  assert.deepEqual(snapshot("buildPanelImageUrls(makeModelComparePanel('aifs'),24)"),[row('aifs','2026111500',24,'acptot1').url],
     'Phones compare the vertical composites two abreast');
   mobile=false;
   assert.deepEqual(snapshot("getForecastHoursForProductAtRun(getCurrentProduct(),'aifs',new Date('2026-11-15T00:00:00Z'))"),[0,24,120]);
@@ -500,8 +505,8 @@ async function main(){
   assert.equal(evaluate('isPublicChartModel()'),true);
   const hybridHours=snapshot('getForecastHoursForCurrentSelection()');
   assert.equal(hybridHours.length,35);assert.equal(hybridHours.at(-1),144);
-  assert.deepEqual(snapshot("getForecastHoursForCompareModel('ecmwf')"),hybridHours);
-  assert.deepEqual(snapshot("buildCompareImageUrlsForModel('ecmwf',24)"),[row('ecmwf','2026111606',24,'gph500','asia').url]);
+  assert.deepEqual(snapshot("getForecastHoursForPanel(makeModelComparePanel('ecmwf'))"),hybridHours);
+  assert.deepEqual(snapshot("buildPanelImageUrls(makeModelComparePanel('ecmwf'),24)"),[row('ecmwf','2026111606',24,'gph500','asia').url]);
   assert.deepEqual(urls('gph500','ecmwf','2026111600',24,'asia'),[],'Public manifest cannot replace 00/12Z KMA charts');
   assert.deepEqual(urls('gph500','ecmwf','2026111606',156,'asia'),[],'Off-cycle forecasts stop at +144h');
   assert.deepEqual(urls('acptot','ecmwf','2026111606',24,'hkor','compare'),[row('ecmwf','2026111606',24,'acptot1').url]);

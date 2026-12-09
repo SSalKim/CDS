@@ -107,7 +107,7 @@ modal.position();
 
 function getSelectionNavigationKey(){
 return JSON.stringify([currentMainMenu,currentModel,currentProduct,getCurrentCategory(),
-getSelectedUTCDate().getTime(),modelCompareMode,compareModels]);
+getSelectedUTCDate().getTime(),getViewModeKey(),compareModels]);
 }
 
 function modelSupportsSelectionProduct(modelId,product){
@@ -191,9 +191,82 @@ refreshViewAfterSelectionChange({updateCategories:true,updateProducts:true,updat
 resetSlider:true,preserveForecastHour:previousForecastHour,updateChartAfter:true,cancelSelection});
 }
 
+// 버튼 여러 개 중 하나를 고르는 안내창. 고른 값(취소는 null)을 돌려준다.
+function chooseSelectionChange(message,choices){
+let dialog=document.createElement('dialog');
+dialog.className='selection-confirmation';
+dialog.setAttribute('aria-label','자료 전환 확인');
+dialog.setAttribute('aria-describedby','selectionConfirmationMessage');
+let body=document.createElement('p');
+body.id='selectionConfirmationMessage';body.textContent=message;
+let actions=document.createElement('div');
+actions.className='selection-confirmation-actions selection-confirmation-choices';
+dialog.append(body,actions);
+return new Promise(resolve=>{
+let modal=openViewerDialog(dialog,{onClose:value=>resolve(value || null)});
+let cancel=document.createElement('button');
+cancel.type='button';cancel.textContent='취소';cancel.onclick=()=>modal.close(null);
+actions.append(cancel);
+let buttons=choices.map((choice,index)=>{
+let button=document.createElement('button');
+button.type='button';
+button.textContent=choice.label;
+if(index===0) button.className='selection-confirmation-accept';
+button.onclick=()=>modal.close(choice.value);
+return button;
+});
+actions.append(...buttons.reverse());
+cancel.focus();
+modal.position();
+});
+}
+
+/*
+자체 생산 이미지(ECMWF·UKMO 06/18Z 등)는 일부 산출물만 있다. 같은 모델의 다른 시간대에 기상청 이미지가 있으면
+그 시간대(가장 최근)를 돌려준다. 없으면 null.
+*/
+function getMostRecentKmaRunForProduct(modelId,product,runUTC=getSelectedUTCDate()){
+if(typeof CDSPublicCharts==='undefined' || !CDSPublicCharts.usesSource(modelId,runUTC)) return null;
+if(!product?.patternByModel?.[modelId]) return null;
+let restriction=getSelectionRestrictionForProduct(product);
+if(!isCategoryAllowedByModelRestriction(product.category,modelId) ||
+(restriction && !restriction.allowedModels.includes(modelId))) return null;
+for(let back=1;back<=8*24;back++){
+let date=new Date(runUTC.getTime()-back*3600000);
+if(CDSPublicCharts.usesSource(modelId,date)) continue;
+let day=parseDateOnly(formatDateInputFromUTCParts(date));
+if(!cyclesIncludeValue(getCyclesForSelection(modelId,product,day),getCycleValueFromDate(date))) continue;
+if(getEffectiveModelStatus(modelId,date,product).available) return date;
+}
+return null;
+}
+
+function formatSelectionRunLabel(runUTC){
+let kst=typeof timeMode!=='undefined' && timeMode==='KST';
+let shown=kst?new Date(runUTC.getTime()+9*3600000):runUTC;
+let pad=value=>String(value).padStart(2,'0');
+return `${pad(shown.getUTCMonth()+1)}.${pad(shown.getUTCDate())} ${pad(shown.getUTCHours())}${kst?'KST':'UTC'}`;
+}
+
+/*
+지금 모델이 지원하지 않는 산출물을 골랐을 때의 처리.
+같은 모델의 다른 시간대(기상청 이미지)에 있으면 "지원 모델로 이동"과 "가장 최근 시간대로 이동" 중 고르게 한다.
+돌려주는 값: {accepted, modelId, runUTC?}  runUTC가 있으면 그 자료시각으로 옮긴다.
+*/
 async function confirmProductModelSwitch(product){
 if(modelSupportsSelectionProduct(currentModel,product)) return {accepted:true,modelId:currentModel};
 let modelId=getSuggestedModelForProduct(product);
+let sameModelRun=getMostRecentKmaRunForProduct(currentModel,product);
+if(sameModelRun){
+let choices=[{value:'run',label:`최근 시간대(${formatSelectionRunLabel(sameModelRun)})로 이동`}];
+if(modelId) choices.push({value:'model',label:`${getModelButtonLabel(modelId)}로 이동`});
+let choice=await chooseSelectionChange(
+`이 시간대에는 ${getModelButtonLabel(currentModel)} 이미지가 없는 산출물입니다.\n`+
+`같은 모델의 가장 최근 시간대로 이동하거나, 지원되는 다른 모델로 이동할 수 있습니다.`,choices);
+if(choice==='run') return {accepted:true,modelId:currentModel,runUTC:sameModelRun};
+if(choice==='model') return {accepted:true,modelId};
+return {accepted:false};
+}
 if(!modelId){showViewerNotice('이 산출물을 지원하는 모델을 찾지 못했습니다.');return {accepted:false};}
 let accepted=skipsModelProductConfirmation() || await confirmSelectionChange(`이 모델에서는 지원하지 않는 산출물입니다.\n지원되는 모델(${getModelButtonLabel(modelId)})로 이동할까요?`);
 return {accepted,modelId};

@@ -433,4 +433,8 @@ currentProduct=firstProduct?.id || '';
 
 productSelect.value=currentProduct;
 
+if(typeof applyOverviewSelectSummary==='function'){
+applyOverviewSelectSummary();
+}
+
 }

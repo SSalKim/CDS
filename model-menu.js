@@ -213,8 +213,8 @@ return modelGroups.filter(group=>!ids || ids.includes(group.id)).map(group=>({
 ...group,
 models:group.models.filter(([modelId])=>{
 if(MODELS[modelId]?.source!=='public_charts') return true;
-return currentMainMenu==='forecast' && typeof CDSPublicCharts!=='undefined' &&
-CDSPublicCharts.hasPublishedCharts(modelId);
+// 자체 생산 모델은 이미지 목록을 기다리지 않고 바로 보여 준다(못 불러오면 버튼만 회색으로 바뀐다).
+return currentMainMenu==='forecast' && typeof CDSPublicCharts!=='undefined';
 })
 })).filter(group=>group.models.length>0);
 
@@ -244,6 +244,16 @@ if(fallback){
 currentModel=fallback;
 }
 
+}
+
+// 자체 생산 모델을 지금 쓸 수 없는 이유(쓸 수 있거나 아직 확인 중이면 '').
+function getPublicModelUnavailableReason(modelId){
+if(MODELS[modelId]?.source!=='public_charts' || typeof CDSPublicCharts==='undefined') return '';
+let status=CDSPublicCharts.getStatus?.() || 'ready';
+if(status==='loading' || CDSPublicCharts.hasPublishedCharts(modelId)) return '';
+return status==='failed'
+?'자체 생산 이미지 목록을 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.'
+:'지금 공개된 자체 생산 이미지가 없습니다.';
 }
 
 function applyModelButtonVisualState(button,{selected=false,available=false,compareSelected=false,cycleUnsupported=false}={}){
@@ -362,7 +372,7 @@ if(typeof renderTyphoonGuidanceLauncher==='function'){
 utilityLaunchers.push(renderTyphoonGuidanceLauncher());
 }
 
-let compareToggle=renderModelCompareToggle();
+let compareToggle=renderViewModeToggles();
 if(compareToggle){
 modelGrid.appendChild(compareToggle);
 }
@@ -435,6 +445,20 @@ cycleUnsupported
 });
 
 btn.onclick=()=>requestModelSelection(modelId);
+
+let unavailableReason=getPublicModelUnavailableReason(modelId);
+if(unavailableReason){
+btn.classList.add('model-unavailable');
+btn.setAttribute('aria-disabled','true');
+btn.title=unavailableReason;
+btn.style.color='#94a3b8';
+btn.style.background='#f1f5f9';
+btn.style.borderColor='#e2e8f0';
+btn.style.boxShadow='none';
+btn.style.fontWeight='500';
+btn.style.cursor='not-allowed';
+btn.onclick=()=>showViewerNotice(unavailableReason);
+}
 
 buttons.appendChild(btn);
 

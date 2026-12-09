@@ -17,7 +17,7 @@ const context={console,URL,URLSearchParams,Date:class extends Date{static now(){
   MODELS:{},formatUTCStampFromDate:()=>'',parseDateOnly:()=>null,formatDateInputFromUTCParts:()=>'',
   getEffectiveModelStatus:()=>({}),getProductArchiveStatus:()=>({})};
 let viewRefreshes=0;
-Object.assign(context,{currentModel:'ukmo',modelCompareMode:false,compareModels:[],
+Object.assign(context,{currentModel:'ukmo',modelCompareMode:false,compareModels:[],panelsUsePublicCharts:()=>false,
   getCurrentProduct:()=>product,getSelectedUTCDate:()=>run,getSelectedTimelineHourForPreserve:()=>54,
   invalidateSelectionAsyncWork:()=>{},resetForecastImageCache:()=>{},ensureCurrentModelVisibleForMenu:()=>{},
   invalidateLatestSearch:()=>{},renderModels:()=>{},refreshView:()=>viewRefreshes++});

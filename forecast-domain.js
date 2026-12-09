@@ -170,8 +170,13 @@ pattern=>pattern.includes('{fh}')
 
 function isRunTimeSliderMode(){
 
+// 예측경향 슬라이더도 cycle을 옮겨 가는 슬라이더다(예측시간은 cycle마다 달라진다).
+if(typeof isTrendSliderMode==='function' && isTrendSliderMode()){
+return true;
+}
+
 return !!(
-!modelCompareMode &&
+!isPanelGridMode() &&
 ['edit','analysis'].includes(currentMainMenu) &&
 !productUsesForecastHour()
 );
@@ -245,6 +250,10 @@ return base;
 function getRunTimeOffsetLabel(offset){
 
 let value=Number(offset || 0);
+
+if(typeof isTrendSliderMode==='function' && isTrendSliderMode()){
+return formatTrendLeadLabel(getTrendLeadForOffset(value));
+}
 
 if(value===0){
 return '기준';
@@ -335,9 +344,7 @@ return [];
 }
 
 let runUTC=getRunUTCForForecastIndex(index);
-let fhValue=isRunTimeSliderMode()
-?0
-:(currentForecastList[index] ?? currentForecastList[0] ?? 0);
+let fhValue=getForecastHourForImageIndex(index);
 let detailToken=getCurrentAuxToken();
 
 return makeChartImageUrls({
@@ -359,9 +366,7 @@ return [];
 }
 
 let runUTC=getRunUTCForForecastIndex(index);
-let fhValue=isRunTimeSliderMode()
-?0
-:(currentForecastList[index] ?? currentForecastList[0] ?? 0);
+let fhValue=getForecastHourForImageIndex(index);
 
 return makeChartImageUrls({
 product:p,
@@ -371,6 +376,17 @@ forecastHour:fhValue,
 detailToken:detailValue
 });
 
+}
+
+// 이미지 URL에 넣을 예측시간. 분석장 자료시각 슬라이더는 0, 예측경향 슬라이더는 cycle마다 다르다.
+function getForecastHourForImageIndex(index){
+if(typeof isTrendSliderMode==='function' && isTrendSliderMode()){
+return getTrendLeadForOffset(currentForecastList[index] ?? 0);
+}
+if(isRunTimeSliderMode()){
+return 0;
+}
+return currentForecastList[index] ?? currentForecastList[0] ?? 0;
 }
 
 function getForecastHourAtIndex(index){

@@ -8,11 +8,11 @@ const labels={aifs:'AIFS',gfs:'GFS',aigfs:'AIGFS',cmc:'CMC',icon:'ICON',kim_gdps
 const urls=new Map();
 const blocked=new Map();
 function element(){
-  return {children:[],style:{setProperty(){}},classList:{add(){},remove(){},toggle(){}},
+  return {children:[],dataset:{},style:{setProperty(){}},classList:{add(){},remove(){},toggle(){}},
     appendChild(child){this.children.push(child);},replaceChildren(...children){this.children=children;}};
 }
 const viewer=element();
-const context={console,Date,compareModels:publicModels,currentForecastList:[132],slider:{value:'0'},
+const context={console,Date,modelCompareMode:true,compareModels:publicModels,currentForecastList:[132],slider:{value:'0'},
   forecastDisplayRequest:0,timeMode:'KST',compareFitToScreen:false,compareLayoutMode:'auto',
   chartImages:viewer,modelStatus:element(),document:{createElement:element},
   CDSPublicCharts:{isModel:id=>publicModels.includes(id),usesSource:id=>publicModels.includes(id)},
@@ -30,10 +30,11 @@ vm.runInContext(fs.readFileSync(path.join(__dirname,'..','compare-mode.js'),'utf
 // 실제 렌더/메시지 함수는 그대로 두고, 관련 없는 UI/카탈로그 의존성만 바꾼다.
 context.shouldTopAlignCompareImage=()=>false;
 context.getModelDisplayLabel=id=>labels[id];
+context.getModelTimelineLabel=id=>labels[id];
 context.getForecastLeadLabelForHour=hour=>`+${hour}h`;
-context.getCompareBlockedMessage=id=>blocked.get(id) || '';
+context.getCompareBlockedMessage=panel=>blocked.get(panel.modelId) || '';
 context.getCompareProductForModel=()=>({id:'gph500',category:'asia'});
-context.buildCompareImageUrlsForModel=id=>urls.get(id) || [];
+context.buildPanelImageUrls=panel=>urls.get(panel.modelId) || [];
 context.trackCompareProductViewAnalytics=()=>{};
 context.getMobileCompareImageColumns=()=>null;
 context.clearCompareImageItemHeights=()=>{};

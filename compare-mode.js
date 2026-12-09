@@ -18,6 +18,82 @@ let compareImageRefreshTokens=new Map();
 let compareImageAvailabilityContextKey='';
 let compareImageRenderFrame=null;
 
+/*
+여러 칸(panel)을 격자로 보여 주는 화면의 공통 단위.
+- 모델비교: 모델마다 1칸
+- 종합분석: 고른 산출물마다 1칸 (view-modes.js)
+- 예측경향(달력): 같은 유효시각을 예측한 cycle마다 1칸 (view-modes.js)
+panel = {key, modelId, product, runUTC, leadOffset, label, timelineLabel, kind}
+leadOffset: 타임라인 예측시간(선택한 자료시각 기준)에 더하면 이 칸의 예측시간이 된다.
+*/
+function isPanelGridMode(){
+return !!modelCompareMode ||
+(typeof isOverviewMode==='function' && isOverviewMode()) ||
+(typeof isTrendCalendarMode==='function' && isTrendCalendarMode());
+}
+
+function makeModelComparePanel(modelId,runUTC=getSelectedUTCDate()){
+return {
+key:modelId,
+kind:'model',
+modelId,
+product:getCompareProductForModel(modelId),
+runUTC,
+leadOffset:0,
+label:getModelDisplayLabel(modelId),
+timelineLabel:getModelTimelineLabel(modelId)
+};
+}
+
+function getComparePanels(){
+if(typeof isOverviewMode==='function' && isOverviewMode()){
+return getOverviewPanels();
+}
+if(typeof isTrendCalendarMode==='function' && isTrendCalendarMode()){
+return getTrendPanels();
+}
+let runUTC=getSelectedUTCDate();
+return compareModels.map(modelId=>makeModelComparePanel(modelId,runUTC));
+}
+
+// 타임라인 줄과 이미지 존재 확인에 쓰는 칸. 예측경향 달력 보기는 cycle이 수십 개일 수 있어
+// 선택한 자료시각 한 줄만 쓰고(유효시각 선택용), 나머지 칸은 이미지를 그릴 때 확인한다.
+function getTimelinePanels(){
+if(typeof isTrendCalendarMode==='function' && isTrendCalendarMode()){
+return [getTrendTimelinePanel()];
+}
+return getComparePanels();
+}
+
+function getComparePanelCount(){
+return getComparePanels().length;
+}
+
+function findComparePanel(key){
+return getComparePanels().find(panel=>panel.key===key) || null;
+}
+
+function getPanelLeadHour(panel,axisHour){
+return Number(axisHour || 0)+Number(panel?.leadOffset || 0);
+}
+
+// 이 칸의 자료시각을 자료시각 입력란(runDate)과 같은 기준(KST/UTC 표시 날짜)으로 바꾼다.
+function getPanelRunDateOnly(panel){
+let runUTC=panel?.runUTC;
+if(!(runUTC instanceof Date) || runUTC.getTime()===getSelectedUTCDate().getTime()){
+return parseDateOnly(runDate.value);
+}
+let display=timeMode==='KST'?new Date(runUTC.getTime()+9*60*60*1000):runUTC;
+return parseDateOnly(formatDateInputFromUTCParts(display));
+}
+
+function panelsUsePublicCharts(check){
+if(typeof CDSPublicCharts==='undefined' || !isPanelGridMode()){
+return false;
+}
+return getComparePanels().some(panel=>check(panel));
+}
+
 const MOBILE_COMPARE_LAYOUT_QUERY='(max-width: 700px) and (orientation: portrait)';
 
 function usesMobileCompareLayout(){
@@ -44,7 +120,7 @@ stopCompareAnimation();
 
 }
 
-function getCompareLayoutOptions(count=compareModels.length){
+function getCompareLayoutOptions(count=getComparePanelCount()){
 
 let n=Math.max(1,Number(count)||1);
 
@@ -117,7 +193,7 @@ compareManualLayout=null;
 return;
 }
 
-let options=getCompareLayoutOptions(compareModels.length);
+let options=getCompareLayoutOptions(getComparePanelCount());
 
 if(compareLayoutMode!=='manual'){
 compareLayoutMode='auto';
@@ -140,19 +216,25 @@ compareManualLayout=options[0] || {cols:1,rows:1,label:'1×1'};
 function getAutoCompareColumns(){
 
 // 휴대폰 세로 화면은 세로 비교판을 두 장씩 놓아 같은 패널을 좌우로 비교한다.
+let count=getComparePanelCount();
 if(usesMobileCompareLayout()){
-return usesWinterPortraitLayout()?Math.min(2,Math.max(1,compareModels.length)):1;
+return usesWinterPortraitLayout()?Math.min(2,Math.max(1,count)):1;
 }
-if(usesWinterPortraitLayout())return Math.max(1,compareModels.length);
+if(usesWinterPortraitLayout())return Math.min(COMPARE_MAX_MODELS,Math.max(1,count));
 
-let n=Math.max(1,compareModels.length || 1);
+let n=Math.max(1,count || 1);
 return Math.min(n,3);
 
 }
 
 function usesWinterPortraitLayout(){
-return typeof getCurrentProduct==='function' && typeof getSelectedUTCDate==='function' &&
-isHkorWinterVariantProduct(getCurrentProduct()) && isWinterSeasonRunDate(getSelectedUTCDate());
+if(typeof getCurrentProduct!=='function' || typeof getSelectedUTCDate!=='function') return false;
+if(!isWinterSeasonRunDate(getSelectedUTCDate())) return false;
+if(typeof isOverviewMode==='function' && isOverviewMode()) return false;
+let panels=isPanelGridMode()?getComparePanels():[];
+return panels.length
+?panels.every(panel=>isHkorWinterVariantProduct(panel.product))
+:isHkorWinterVariantProduct(getCurrentProduct());
 }
 
 function getMobileCompareImageColumns(items){
@@ -189,7 +271,7 @@ return compareManualLayout;
 let cols=getAutoCompareColumns();
 return {
 cols,
-rows:Math.ceil(Math.max(1,compareModels.length || 1)/cols),
+rows:Math.ceil(Math.max(1,getComparePanelCount() || 1)/cols),
 label:'자동'
 };
 
@@ -295,6 +377,11 @@ COMPARE_HKOR_ACPTOT_REGIONAL_MODELS.has(modelId) &&
 
 function isOnlyKimRegionalAcptotCompareSelection(){
 
+// 종합분석·예측경향은 모델이 하나뿐이므로 대체하지 않는다.
+if(typeof isOverviewMode==='function' && (isOverviewMode() || isTrendCalendarMode())){
+return true;
+}
+
 return (
 compareModels.length>0 &&
 compareModels.every(modelId=>
@@ -304,9 +391,10 @@ COMPARE_HKOR_ACPTOT_REGIONAL_MODELS.has(modelId)
 
 }
 
-function getEffectiveCompareProductForModel(modelId){
+function getEffectivePanelProduct(panel){
 
-let product=getCompareProductForModel(modelId);
+let modelId=panel?.modelId;
+let product=panel?.product;
 
 if(!product){
 return null;
@@ -361,7 +449,10 @@ hasWinterVariantCompareArchiveStarted(runUTC);
 
 }
 
-function shouldTopAlignCompareImage(modelId,runUTC,loadedImages=null){
+function shouldTopAlignCompareImage(panel,loadedImages=null){
+
+let modelId=panel.modelId;
+let runUTC=panel.runUTC;
 
 if(!['ukmo','aigfs'].includes(modelId)){
 return false;
@@ -376,9 +467,9 @@ return width>0 && height>width*2;
 return false;
 }
 
-return compareModels.some(otherModelId=>
-otherModelId!==modelId &&
-shouldUseWinterCompareVariant(otherModelId,getCompareProductForModel(otherModelId),runUTC)
+return getComparePanels().some(other=>
+other.key!==panel.key &&
+shouldUseWinterCompareVariant(other.modelId,other.product,other.runUTC)
 );
 
 }
@@ -478,6 +569,12 @@ return out;
 
 function normalizeCompareModels(){
 
+// 종합분석·예측경향에서는 모델 목록을 건드리지 않는다.
+if(!modelCompareMode){
+normalizeCompareLayout();
+return compareModels;
+}
+
 let comparable=getComparableModelsForCurrentProduct();
 let comparableSet=new Set(comparable);
 
@@ -514,7 +611,11 @@ return;
 let previousForecastHour=getSelectedForecastHour();
 
 invalidateSelectionAsyncWork({latest:false,aux:false});
-modelCompareMode=!modelCompareMode;
+let nextCompareMode=!modelCompareMode;
+if(nextCompareMode && typeof turnOffOtherViewModes==='function'){
+turnOffOtherViewModes('compare');
+}
+modelCompareMode=nextCompareMode;
 stopCompareAnimation();
 
 if(modelCompareMode){
@@ -604,9 +705,9 @@ return section;
 
 }
 
-function productUsesForecastHourForModel(product,modelId){
+function productUsesForecastHourForModel(product,modelId,runUTC=getSelectedUTCDate()){
 
-if(typeof CDSPublicCharts!=='undefined' && CDSPublicCharts.usesSource(modelId,getSelectedUTCDate())){
+if(typeof CDSPublicCharts!=='undefined' && CDSPublicCharts.usesSource(modelId,runUTC)){
 return CDSPublicCharts.supportsProduct(modelId,product);
 }
 
@@ -621,17 +722,21 @@ p=>typeof p==='string' && p.includes('{fh}')
 
 }
 
-function getForecastHoursForCompareModel(modelId){
+function getForecastHoursForPanel(panel){
 
-let product=getEffectiveCompareProductForModel(modelId);
+let modelId=panel?.modelId;
+let product=getEffectivePanelProduct(panel);
 
 if(!product){
 return [];
 }
 
+let runUTC=panel.runUTC;
+let runDateOnly=getPanelRunDateOnly(panel);
+
 let modelStatus=getEffectiveModelStatus(
 modelId,
-getSelectedUTCDate(),
+runUTC,
 product
 );
 
@@ -642,7 +747,7 @@ return [];
 let productStatus=getProductArchiveStatus(
 product,
 modelId,
-parseDateOnly(runDate.value)
+runDateOnly
 );
 
 if(!productStatus.available){
@@ -652,28 +757,27 @@ return [];
 let cycleStatus=getCycleSupportStatus(
 modelId,
 product,
-getSelectedUTCDate()
+runUTC
 );
 
 if(!cycleStatus.supported){
 return [];
 }
 
-if(typeof CDSPublicCharts!=='undefined' && CDSPublicCharts.usesSource(modelId,getSelectedUTCDate())){
-return getPublicChartTimelineHours(modelId,product,getSelectedUTCDate());
+if(typeof CDSPublicCharts!=='undefined' && CDSPublicCharts.usesSource(modelId,runUTC)){
+return getPublicChartTimelineHours(modelId,product,runUTC);
 }
 
-if(!productUsesForecastHourForModel(product,modelId)){
+if(!productUsesForecastHourForModel(product,modelId,runUTC)){
 return [0];
 }
 
-let utcHour=parseInt(getUTCStamp().slice(8,10),10);
 let modelHours=getForecastHours(
 modelId,
-parseDateOnly(runDate.value),
-utcHour
+runDateOnly,
+runUTC.getUTCHours()
 ) || [0];
-let kmaLimit=getKmaOnlyLeadLimit(modelId,product,getSelectedUTCDate());
+let kmaLimit=getKmaOnlyLeadLimit(modelId,product,runUTC);
 modelHours=modelHours.filter(hour=>hour<=kmaLimit);
 
 let productScheme=product?.forecastStepByModel?.[modelId];
@@ -694,13 +798,17 @@ compareForecastHourMap=new Map();
 
 let union=new Set();
 
-compareModels.forEach(modelId=>{
-let hours=getForecastHoursForCompareModel(modelId);
+getTimelinePanels().forEach(panel=>{
+let hours=getForecastHoursForPanel(panel).map(Number);
 compareForecastHourMap.set(
-modelId,
-new Set(hours.map(h=>Number(h)))
+panel.key,
+new Set(hours)
 );
-hours.forEach(h=>union.add(Number(h)));
+// 타임라인은 선택한 자료시각 기준 예측시간이다. 이전 cycle 칸은 leadOffset만큼 뒤로 민다.
+hours.forEach(h=>{
+let axisHour=h-Number(panel.leadOffset || 0);
+if(axisHour>=0) union.add(axisHour);
+});
 });
 
 let list=[...union].sort((a,b)=>a-b);
@@ -713,21 +821,22 @@ return list;
 
 }
 
-function compareModelHasForecastHour(modelId,forecastHour){
+function panelHasForecastHour(panel,forecastHour){
 
-let set=compareForecastHourMap.get(modelId);
+let set=compareForecastHourMap.get(panel?.key);
 
-if(!set){
-return false;
+if(!set && panel){
+set=new Set(getForecastHoursForPanel(panel).map(Number));
+compareForecastHourMap.set(panel.key,set);
 }
 
-return set.has(Number(forecastHour));
+return set.has(getPanelLeadHour(panel,forecastHour));
 
 }
 
-function getCompareAvailabilityKey(modelId,forecastHour){
+function getCompareAvailabilityKey(panelKey,forecastHour){
 
-return `${modelId}|${Number(forecastHour)}`;
+return `${panelKey}|${Number(forecastHour)}`;
 
 }
 
@@ -742,25 +851,26 @@ let runStamp=typeof getUTCStamp==='function'
 :'';
 
 return [
+typeof getViewModeKey==='function'?getViewModeKey():'compare',
 currentMainMenu,
 categoryId,
 currentProduct,
 runStamp,
 detailToken || '',
-...(typeof CDSPublicCharts!=='undefined' && compareModels.some(modelId=>CDSPublicCharts.usesSource(modelId,getSelectedUTCDate()))
+...(typeof CDSPublicCharts!=='undefined' && getComparePanels().some(panel=>CDSPublicCharts.usesSource(panel.modelId,panel.runUTC))
 ?[CDSPublicCharts.getRevision()]:[])
 ].join('|');
 
 }
 
-function getCompareImageAvailability(modelId,forecastHour){
+function getCompareImageAvailability(panel,forecastHour){
 
-if(!compareModelHasForecastHour(modelId,forecastHour)){
+if(!panelHasForecastHour(panel,forecastHour)){
 return 'unsupported';
 }
 
 return compareImageAvailabilityMap.get(
-getCompareAvailabilityKey(modelId,forecastHour)
+getCompareAvailabilityKey(panel.key,forecastHour)
 ) || 'loading';
 
 }
@@ -774,14 +884,14 @@ segment.title=label;
 segment.setAttribute('aria-label',`${segment.dataset.time} / ${segment.dataset.lead} / ${label}`);
 }
 
-function updateCompareSegmentAvailability(modelId,forecastHour){
+function updateCompareSegmentAvailability(panel,forecastHour){
 
 if(!forecastTimeline){
 return;
 }
 
 let row=[...forecastTimeline.querySelectorAll('.compare-timeline-row')]
-.find(item=>item.dataset.modelId===modelId);
+.find(item=>item.dataset.panelKey===panel.key);
 
 if(!row){
 return;
@@ -794,7 +904,7 @@ if(!segment){
 return;
 }
 
-setTimelineSegmentAvailability(segment,getCompareImageAvailability(modelId,forecastHour));
+setTimelineSegmentAvailability(segment,getCompareImageAvailability(panel,forecastHour));
 
 }
 
@@ -811,18 +921,19 @@ compareImageRefreshTokens=new Map();
 }
 
 let jobs=[];
+let panels=getTimelinePanels();
 
 currentForecastList.forEach(forecastHour=>{
-compareModels.forEach(modelId=>{
-let key=getCompareAvailabilityKey(modelId,forecastHour);
+panels.forEach(panel=>{
+let key=getCompareAvailabilityKey(panel.key,forecastHour);
 
 if(
-compareModelHasForecastHour(modelId,forecastHour) &&
+panelHasForecastHour(panel,forecastHour) &&
 (retryMissing ? compareImageAvailabilityMap.get(key)==='missing'
 : !compareImageAvailabilityMap.has(key))
 ){
 jobs.push({
-modelId,
+panel,
 forecastHour:Number(forecastHour)
 });
 }
@@ -842,13 +953,13 @@ concurrency:typeof getImagePreloadConcurrency==='function'?getImagePreloadConcur
 isCancelled:()=>seq!==compareImageAvailabilitySeq || (retryMissing && document.visibilityState==='hidden'),
 task:async index=>{
 let job=jobs[index];
-let product=getEffectiveCompareProductForModel(job.modelId);
-let urls=buildCompareImageUrlsForModel(job.modelId,job.forecastHour);
+let product=getEffectivePanelProduct(job.panel);
+let urls=buildPanelImageUrls(job.panel,job.forecastHour);
 let exists=false;
 
 if(urls.length){
 exists=await urlsExist(urls,{
-existenceMode:getProductExistenceMode(product,job.modelId),
+existenceMode:getProductExistenceMode(product,job.panel.modelId),
 imageRefreshToken
 });
 }
@@ -857,7 +968,7 @@ if(seq!==compareImageAvailabilitySeq || (retryMissing && document.visibilityStat
 return false;
 }
 
-let key=getCompareAvailabilityKey(job.modelId,job.forecastHour);
+let key=getCompareAvailabilityKey(job.panel.key,job.forecastHour);
 if(retryMissing && compareImageAvailabilityMap.get(key)==='available') return true;
 compareImageAvailabilityMap.set(
 key,
@@ -867,7 +978,7 @@ if(retryMissing && exists){
 compareImageRefreshTokens.set(key,imageRefreshToken);
 if(Number(currentForecastList[Number(slider.value || 0)])===job.forecastHour) changedCurrent=true;
 }
-updateCompareSegmentAvailability(job.modelId,job.forecastHour);
+updateCompareSegmentAvailability(job.panel,job.forecastHour);
 return true;
 }
 });
@@ -944,6 +1055,10 @@ renderImages=true
 let next=forecastTimelineState.clampIndex(index);
 
 slider.value=String(next);
+// 예측경향 달력 보기: 타임라인 예측시간이 곧 기준 리드(유효시각)다.
+if(typeof isTrendCalendarMode==='function' && isTrendCalendarMode()){
+syncTrendBaseLeadFromTimeline();
+}
 updateForecastLabel();
 updateCompareTimelineActiveLabels();
 
@@ -1036,7 +1151,7 @@ setForecastIndex(next);
 
 function moveTimelineSelection(delta){
 
-if(modelCompareMode){
+if(isPanelGridMode()){
 moveCompareForecastSelection(delta);
 return;
 }
@@ -1195,18 +1310,22 @@ flushScheduledCompareImageRender();
 
 }
 
-function buildCompareImageUrlsForModel(modelId,forecastHour){
+function buildPanelImageUrls(panel,axisHour){
 
-let baseProduct=getCompareProductForModel(modelId);
-let product=getEffectiveCompareProductForModel(modelId);
+let modelId=panel.modelId;
+let baseProduct=panel.product;
+let product=getEffectivePanelProduct(panel);
+let forecastHour=getPanelLeadHour(panel,axisHour);
 
 if(!product){
 return [];
 }
 
-let runUTC=getSelectedUTCDate();
-let detailToken=getCurrentAuxToken();
-let useWinterVariant=shouldUseWinterCompareVariant(modelId,baseProduct,runUTC);
+let runUTC=panel.runUTC;
+// 종합분석 칸은 고를 때의 보조 패널 값(지점 등)을 따로 가진다.
+let detailToken=panel.detailToken!==undefined?panel.detailToken:getCurrentAuxToken();
+// 종합분석은 다른 산출물과 함께 놓이므로 겨울철 합성도도 세로판 대신 가로 3패널 이미지를 쓴다.
+let useWinterVariant=panel.kind!=='overview' && shouldUseWinterCompareVariant(modelId,baseProduct,runUTC);
 let patterns=useWinterVariant && !(typeof CDSPublicCharts!=='undefined' && (CDSPublicCharts.usesSource(modelId,runUTC) ||
 CDSPublicCharts.supportsReplacement?.(modelId,baseProduct,runUTC)))
 ?getWinterCompareVariantPatterns(product,modelId)
@@ -1224,9 +1343,9 @@ checkAvailability:true
 });
 
 }
-function getCompareAvailableLeadSummary(modelId){
+function getCompareAvailableLeadSummary(panel){
 
-let hours=getForecastHoursForCompareModel(modelId).map(Number);
+let hours=getForecastHoursForPanel(panel).map(Number);
 
 if(!hours.length){
 return '지원 예측시간: 없음';
@@ -1240,10 +1359,9 @@ return `지원 예측시간: +${String(min).padStart(3,'0')}h ~ +${String(max).p
 
 }
 
-function getCompareDisplayDateTimeForForecastHour(forecastHour){
+function getCompareDisplayDateTimeForForecastHour(forecastHour,runUTC=getSelectedUTCDate()){
 
 let h=Number(forecastHour || 0);
-let runUTC=getSelectedUTCDate();
 let validUTC=new Date(runUTC.getTime()+h*60*60*1000);
 let display=timeMode==='KST'
 ?new Date(validUTC.getTime()+9*60*60*1000)
@@ -1253,12 +1371,13 @@ return `${formatDateInputFromUTCParts(display)} ${pad2(display.getUTCHours())}:0
 
 }
 
-function makeCompareExpectedButMissingMessage(modelId,product,forecastHour){
+function makeCompareExpectedButMissingMessage(panel,axisHour){
 
-let modelLabel=getModelDisplayLabel(modelId);
-let productLabel=getCurrentProductLabel(product);
-let leadLabel=getForecastLeadLabelForHour(forecastHour);
-let validTime=getCompareDisplayDateTimeForForecastHour(forecastHour);
+let modelLabel=getPanelMessageTitle(panel);
+let productLabel=getCurrentProductLabel(panel.product);
+let lead=getPanelLeadHour(panel,axisHour);
+let leadLabel=getForecastLeadLabelForHour(lead);
+let validTime=getCompareDisplayDateTimeForForecastHour(lead,panel.runUTC);
 
 return (
 `${modelLabel}
@@ -1272,17 +1391,24 @@ return (
 
 }
 
-function getCompareBlockedMessage(modelId,forecastHour){
+// 메시지 첫 줄: 모델비교는 모델 이름, 종합분석은 모델·산출물, 예측경향은 모델·자료시각.
+function getPanelMessageTitle(panel){
+if(panel.kind==='model') return getModelDisplayLabel(panel.modelId);
+return `${getModelDisplayLabel(panel.modelId)} · ${panel.label}`;
+}
 
-let product=getCompareProductForModel(modelId);
-let modelLabel=getModelDisplayLabel(modelId);
+function getCompareBlockedMessage(panel,axisHour){
+
+let modelId=panel.modelId;
+let product=panel.product;
+let modelLabel=getPanelMessageTitle(panel);
 
 if(!product){
 return `${modelLabel}
 현재 선택한 산출자료를 지원하지 않습니다.`;
 }
 
-let runUTC=getSelectedUTCDate();
+let runUTC=panel.runUTC;
 
 let modelStatus=getEffectiveModelStatus(
 modelId,
@@ -1298,7 +1424,7 @@ ${modelStatus.message}`;
 let productStatus=getProductArchiveStatus(
 product,
 modelId,
-parseDateOnly(runDate.value)
+getPanelRunDateOnly(panel)
 );
 
 if(!productStatus.available){
@@ -1317,15 +1443,15 @@ return cycleStatus.message;
 }
 
 if(
-productUsesForecastHourForModel(product,modelId) &&
-!compareModelHasForecastHour(modelId,forecastHour)
+productUsesForecastHourForModel(product,modelId,runUTC) &&
+!panelHasForecastHour(panel,axisHour)
 ){
 return (
 `${modelLabel}
 `+
-`${getForecastLeadLabelForHour(forecastHour)} 예측시간을 지원하지 않습니다.
+`${getForecastLeadLabelForHour(getPanelLeadHour(panel,axisHour))} 예측시간을 지원하지 않습니다.
 `+
-getCompareAvailableLeadSummary(modelId)
+getCompareAvailableLeadSummary(panel)
 );
 }
 
@@ -1352,14 +1478,15 @@ let wrap=document.createElement('div');
 wrap.className='compare-layout-control';
 
 let activeLayout=getActiveCompareLayout();
+let panelCount=getComparePanelCount();
 let btn=document.createElement('button');
 btn.type='button';
 btn.className='compare-layout-button';
 btn.title='이미지 레이아웃 설정';
 btn.innerHTML=(
 (compareLayoutMode==='manual'
-?renderLayoutMiniGrid(activeLayout.cols,activeLayout.rows,activeLayout.filledCount ?? compareModels.length)
-:renderLayoutMiniGrid(getAutoCompareColumns(),Math.ceil(Math.max(1,compareModels.length||1)/getAutoCompareColumns()),compareModels.length))+
+?renderLayoutMiniGrid(activeLayout.cols,activeLayout.rows,activeLayout.filledCount ?? panelCount)
+:renderLayoutMiniGrid(getAutoCompareColumns(),Math.ceil(Math.max(1,panelCount||1)/getAutoCompareColumns()),panelCount))+
 `<span>${compareLayoutMode==='manual'?activeLayout.label:'자동'}</span>`
 );
 
@@ -1369,14 +1496,14 @@ menu.className='compare-layout-menu hidden';
 let auto=document.createElement('button');
 auto.type='button';
 auto.className='compare-layout-option'+(compareLayoutMode==='auto'?' active':'');
-auto.innerHTML=renderLayoutMiniGrid(getAutoCompareColumns(),Math.ceil(Math.max(1,compareModels.length||1)/getAutoCompareColumns()),compareModels.length)+'<span>자동</span>';
+auto.innerHTML=renderLayoutMiniGrid(getAutoCompareColumns(),Math.ceil(Math.max(1,panelCount||1)/getAutoCompareColumns()),panelCount)+'<span>자동</span>';
 auto.onclick=(event)=>{
 event.stopPropagation();
 setCompareLayout('auto',null);
 };
 menu.appendChild(auto);
 
-getCompareLayoutOptions(compareModels.length).forEach(option=>{
+getCompareLayoutOptions(panelCount).forEach(option=>{
 let optionButton=document.createElement('button');
 optionButton.type='button';
 optionButton.className='compare-layout-option'+(
@@ -1385,7 +1512,7 @@ compareManualLayout &&
 compareManualLayout.cols===option.cols &&
 compareManualLayout.rows===option.rows
 ?' active':'');
-optionButton.innerHTML=renderLayoutMiniGrid(option.cols,option.rows,option.filledCount ?? compareModels.length)+`<span>${option.label}</span>`;
+optionButton.innerHTML=renderLayoutMiniGrid(option.cols,option.rows,option.filledCount ?? panelCount)+`<span>${option.label}</span>`;
 optionButton.onclick=(event)=>{
 event.stopPropagation();
 setCompareLayout('manual',option);
@@ -1489,7 +1616,7 @@ timelineTopControls.innerHTML='';
 timelineTopControls.classList.remove('hidden');
 
 timelineTopControls.appendChild(
-modelCompareMode
+isPanelGridMode()
 ?renderCompareControls()
 :renderSingleTimelineControls()
 );
@@ -1668,19 +1795,25 @@ renderTimelineTopControls();
 
 compareHoverIndex=null;
 
-compareModels.forEach((modelId,rowIndex)=>{
+let panels=getTimelinePanels();
+
+panels.forEach((panel,rowIndex)=>{
 
 let isFirstRow=rowIndex===0;
-let isLastRow=rowIndex===compareModels.length-1;
+let isLastRow=rowIndex===panels.length-1;
 
 let row=document.createElement('div');
 row.className='compare-timeline-row';
-row.dataset.modelId=modelId;
+row.dataset.panelKey=panel.key;
+row.dataset.modelId=panel.modelId;
 
 let info=document.createElement('div');
 info.className='compare-row-info';
-info.innerHTML=`<div class="compare-row-model">${getModelTimelineLabel(modelId)}</div>`;
-info.title=getModelDisplayLabel(modelId);
+let rowLabel=document.createElement('div');
+rowLabel.className='compare-row-model';
+rowLabel.textContent=panel.timelineLabel;
+info.appendChild(rowLabel);
+info.title=panel.label;
 
 let track=document.createElement('div');
 track.className='compare-track';
@@ -1688,7 +1821,7 @@ track.style.gridTemplateColumns=`repeat(${count}, minmax(4px, 1fr))`;
 
 for(let i=0;i<count;i++){
 let fh=currentForecastList[i] ?? 0;
-let availability=getCompareImageAvailability(modelId,fh);
+let availability=getCompareImageAvailability(panel,fh);
 let seg=document.createElement('button');
 seg.type='button';
 
@@ -1743,9 +1876,30 @@ list.appendChild(row);
 
 });
 
+syncCompareRowLabelWidth(list,panels);
 forecastTimeline.appendChild(list);
 updateCompareHoverVisuals();
 
+}
+
+// 줄 이름(종합분석의 산출물 이름 등)이 기본 폭보다 길면 가장 긴 이름에 맞춰 슬라이더 폭을 줄인다.
+const COMPARE_ROW_LABEL_MIN_WIDTH=70;
+let compareRowLabelCanvas=null;
+function measureCompareRowLabel(text,reference){
+compareRowLabelCanvas=compareRowLabelCanvas || document.createElement('canvas');
+let ctx=compareRowLabelCanvas.getContext('2d');
+let style=reference?getComputedStyle(reference):null;
+ctx.font=style?`${style.fontWeight} ${style.fontSize} ${style.fontFamily}`:'800 11px sans-serif';
+return ctx.measureText(text || '').width;
+}
+function syncCompareRowLabelWidth(list,panels){
+if(!list) return;
+let reference=list.querySelector('.compare-row-model');
+let widest=Math.max(0,...panels.map(panel=>measureCompareRowLabel(panel.timelineLabel,reference)));
+let width=Math.ceil(widest+8);
+list.classList.toggle('wide-row-labels',width>COMPARE_ROW_LABEL_MIN_WIDTH);
+if(width>COMPARE_ROW_LABEL_MIN_WIDTH) list.style.setProperty('--compare-row-label-width',width+'px');
+else list.style.removeProperty('--compare-row-label-width');
 }
 
 function renderComparePlaceholder(text){
@@ -1779,7 +1933,10 @@ items.forEach(item=>{
 item.style.minHeight='';
 });
 
-if(compareLayoutMode!=='auto' || items.length<=1){
+// 종합분석은 산출물마다 이미지 크기가 달라 전체를 같은 높이로 맞추면 빈 칸이 커진다(행마다 자연스럽게 맞춘다).
+// 비율 기반 자동 배치는 칸 크기를 직접 정하므로 건드리지 않는다.
+if(compareLayoutMode!=='auto' || items.length<=1 || (typeof isOverviewMode==='function' && isOverviewMode()) ||
+chartImages.classList.contains('justified-layout')){
 return;
 }
 
@@ -1842,8 +1999,9 @@ detailToken
 
 let track=payload.missing ? window.CDSAnalytics.trackProductMissing : window.CDSAnalytics.trackProductView;
 if(!track) return;
+let viewContext=payload.viewContext || 'compare';
 track({
-analytics_key:[productKey,forecastHour,'compare'].filter(value=>value!=='' && value!==undefined).join('|'),
+analytics_key:[productKey,forecastHour,viewContext].filter(value=>value!=='' && value!==undefined).join('|'),
 product_key:productKey,
 menu:currentMainMenu || '',
 category,
@@ -1859,7 +2017,7 @@ analytics_version:4,
 load_ms:payload.loadMs,
 detail_token:detailToken,
 detail_label:detailLabel,
-view_context:'compare',
+view_context:viewContext,
 image_source:window.CDSAnalytics.sourceFromUrl(payload.urls?.[0] || ''),
 url_count:Array.isArray(payload.urls) ? payload.urls.length : 0,
 loaded_count:Number(payload.loadedCount || 0)
@@ -1885,42 +2043,48 @@ chartImages.classList.toggle('fit-screen',compareFitToScreen);
 chartImages.classList.toggle('fixed-size',!compareFitToScreen);
 chartImages.classList.toggle('layout-auto',compareLayoutMode==='auto');
 chartImages.classList.toggle('layout-manual',compareLayoutMode==='manual');
-chartImages.classList.toggle('compare-single',compareModels.length<=1);
+let panels=getComparePanels();
+chartImages.classList.toggle('compare-single',panels.length<=1);
 
 let activeLayout=getActiveCompareLayout();
 chartImages.style.setProperty('--compare-columns',String(activeLayout.cols));
 
-if(!compareModels.length){
-showViewerMessage('비교할 모델을 선택해 주세요.');
+if(!panels.length){
+showViewerMessage(typeof getEmptyPanelMessage==='function'?getEmptyPanelMessage():'비교할 모델을 선택해 주세요.');
 return;
 }
 
-let itemPromises=compareModels.map(async modelId=>{
+let viewContext=typeof getViewModeKey==='function'?getViewModeKey():'compare';
+
+let itemPromises=panels.map(async panel=>{
 let startedAt=Date.now();
+let modelId=panel.modelId;
+let lead=getPanelLeadHour(panel,fh);
 
 let item=document.createElement('div');
 item.className='compare-image-item';
+item.dataset.panelKey=panel.key;
 
-let blockedMessage=getCompareBlockedMessage(modelId,fh);
+let blockedMessage=getCompareBlockedMessage(panel,fh);
 
 if(blockedMessage){
 item.appendChild(renderComparePlaceholder(blockedMessage));
 return item;
 }
 
-let product=getCompareProductForModel(modelId);
-let runUTC=getSelectedUTCDate();
-let urls=buildCompareImageUrlsForModel(modelId,fh);
-let refreshToken=compareImageRefreshTokens.get(getCompareAvailabilityKey(modelId,fh));
+let product=panel.product;
+let runUTC=panel.runUTC;
+let urls=buildPanelImageUrls(panel,fh);
+let refreshToken=compareImageRefreshTokens.get(getCompareAvailabilityKey(panel.key,fh));
 if(refreshToken) urls=addImageRefreshTokenToUrls(urls,refreshToken);
 
 if(!urls.length){
-let message=typeof CDSPublicCharts!=='undefined' && CDSPublicCharts.usesSource(modelId,getSelectedUTCDate(),fh)
-?makeCompareExpectedButMissingMessage(modelId,product,fh)
-:`${getModelDisplayLabel(modelId)}\n이미지 URL을 생성하지 못했습니다.`;
+let message=typeof CDSPublicCharts!=='undefined' && CDSPublicCharts.usesSource(modelId,runUTC,lead)
+?makeCompareExpectedButMissingMessage(panel,fh)
+:`${getPanelMessageTitle(panel)}\n이미지 URL을 생성하지 못했습니다.`;
 item.appendChild(renderComparePlaceholder(message));
-if(typeof CDSPublicCharts!=='undefined' && CDSPublicCharts.usesSource(modelId,runUTC,fh)){
-item._cdsAnalyticsPayload={modelId,product,runUTC,forecastHour:fh,urls,loadedCount:0,missing:true};
+if(typeof CDSPublicCharts!=='undefined' && CDSPublicCharts.usesSource(modelId,runUTC,lead)){
+item._cdsAnalyticsPayload={modelId,product,runUTC,forecastHour:lead,urls,loadedCount:0,missing:true,viewContext};
 }
 return item;
 }
@@ -1939,12 +2103,12 @@ stack.appendChild(img);
 });
 
 if(!loadedImages.length){
-item.appendChild(renderComparePlaceholder(makeCompareExpectedButMissingMessage(modelId,product,fh)));
-item._cdsAnalyticsPayload={modelId,product,runUTC,forecastHour:fh,urls,loadedCount:0,missing:true,loadMs:Date.now()-startedAt};
+item.appendChild(renderComparePlaceholder(makeCompareExpectedButMissingMessage(panel,fh)));
+item._cdsAnalyticsPayload={modelId,product,runUTC,forecastHour:lead,urls,loadedCount:0,missing:true,loadMs:Date.now()-startedAt,viewContext};
 return item;
 }
 
-item.classList.toggle('compare-top-aligned',shouldTopAlignCompareImage(modelId,runUTC,loadedImages));
+item.classList.toggle('compare-top-aligned',shouldTopAlignCompareImage(panel,loadedImages));
 
 if(loadedImages.length<urls.length){
 let warn=document.createElement('div');
@@ -1958,10 +2122,11 @@ item._cdsAnalyticsPayload={
 modelId,
 product,
 runUTC,
-forecastHour:fh,
+forecastHour:lead,
 urls,
 loadedCount:loadedImages.length,
-loadMs:Date.now()-startedAt
+loadMs:Date.now()-startedAt,
+viewContext
 };
 return item;
 
@@ -1974,7 +2139,7 @@ return;
 }
 
 items.forEach((item,index)=>appendWinterPrecipitationNotice(
-item,compareModels[index],getCompareProductForModel(compareModels[index]),getSelectedUTCDate()
+item,panels[index].modelId,panels[index].product,panels[index].runUTC
 ));
 
 let mobileColumns=getMobileCompareImageColumns(items);
@@ -1988,6 +2153,8 @@ chartImages.classList.remove('mobile-portrait-grid');
 
 clearCompareImageItemHeights();
 chartImages.replaceChildren(...items);
+// PC '화면에 맞춤'+'자동'이면 이미지 비율과 화면 크기로 줄을 나눈다(순서는 그대로).
+if(typeof CDSCompareAutoLayout!=='undefined') CDSCompareAutoLayout.apply();
 revealPreparedImages(chartImages);
 scheduleCompareImageItemHeightSync();
 items.forEach(item=>trackCompareProductViewAnalytics(item._cdsAnalyticsPayload));
@@ -1998,10 +2165,10 @@ function updateCompareChart(){
 
 normalizeCompareModels();
 
-if(!compareModels.length){
+if(!getComparePanelCount()){
 resetForecastImageCache();
 setForecastLoadStates(['missing']);
-showViewerMessage('현재 산출물을 비교할 수 있는 모델이 없습니다.');
+showViewerMessage(typeof getEmptyPanelMessage==='function'?getEmptyPanelMessage():'현재 산출물을 비교할 수 있는 모델이 없습니다.');
 return;
 }
 

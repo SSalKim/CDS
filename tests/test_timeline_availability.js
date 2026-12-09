@@ -15,11 +15,11 @@ run(`compareForecastHourMap=new Map([
 compareImageAvailabilityMap=new Map([
   ['aifs|3','available'],['aifs|6','missing'],['gfs|3','available']
 ]);`);
-assert.equal(run("getCompareImageAvailability('aifs',3)"),'unsupported');
-assert.equal(run("getCompareImageAvailability('aifs',6)"),'missing');
-assert.equal(run("getCompareImageAvailability('aifs',12)"),'loading');
-assert.equal(run("getCompareImageAvailability('gfs',3)"),'available');
-assert.equal(run("getCompareImageAvailability('gfs',9)"),'loading');
+assert.equal(run("getCompareImageAvailability({key:'aifs',modelId:'aifs',leadOffset:0},3)"),'unsupported');
+assert.equal(run("getCompareImageAvailability({key:'aifs',modelId:'aifs',leadOffset:0},6)"),'missing');
+assert.equal(run("getCompareImageAvailability({key:'aifs',modelId:'aifs',leadOffset:0},12)"),'loading');
+assert.equal(run("getCompareImageAvailability({key:'gfs',modelId:'gfs',leadOffset:0},3)"),'available');
+assert.equal(run("getCompareImageAvailability({key:'gfs',modelId:'gfs',leadOffset:0},9)"),'loading');
 
 const classes=new Set(['compare-segment','active','state-missing']);
 const segment={dataset:{index:'1',time:'11-16 12UTC',lead:'+003h'},

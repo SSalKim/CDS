@@ -5635,6 +5635,8 @@ select option.unsupported-option{
 .chart-magnifier-button.active{background:#dbeafe;border-color:#3b82f6;color:#1d4ed8;}
 .chart-magnifier-lens{position:fixed;z-index:60;border-radius:50%;border:2px solid #315882;box-shadow:0 4px 16px rgba(0,0,0,.35),inset 0 0 0 1px rgba(255,255,255,.7);background-color:#fff;background-repeat:no-repeat;pointer-events:none;}
 .chart-magnifier-lens[hidden]{display:none;}
+.chart-magnifier-lens.pinned{border-color:#d97706;}
+.capture-lens-toggle{display:inline-flex;align-items:center;gap:4px;margin-right:auto;font-size:13px;color:#334155;cursor:pointer;user-select:none;}
 .magnifier-active #chartImages img{cursor:crosshair;touch-action:none;}
 
 /* ===== v3.7: 반응형 도구 모음 줄, 스크롤 안내, 모델 시간표 ===== */
@@ -6827,3 +6829,142 @@ select option.unsupported-option{
 @media (prefers-reduced-motion: reduce){
   .schedule-spinner{animation-duration:2.4s;}
 }
+
+
+/* ===== v3.8: 종합분석·예측경향, 드롭다운 목록 ===== */
+.view-mode-section{display:flex;flex-direction:column;gap:5px;}
+
+/* 예측경향: [슬라이더|달력|◀ 비교시점 … ▶|?] 한 덩어리 버튼 */
+.trend-controls{order:13;display:inline-flex;align-items:center;height:32px;flex:0 0 auto;min-width:0;}
+.trend-controls[hidden]{display:none !important;}
+.trend-control-group{display:inline-flex;align-items:stretch;height:32px;border:1px solid #cfd8e3;border-radius:9px;background:#fff;}
+.trend-segment{display:inline-flex;align-items:center;justify-content:center;border:0;border-left:1px solid #cfd8e3;background:transparent;padding:0 10px;font-size:12px;font-weight:800;color:#475569;cursor:pointer;white-space:nowrap;}
+.trend-segment:first-child{border-left:0;border-radius:8px 0 0 8px;}
+.trend-segment:last-child{border-radius:0 8px 8px 0;}
+.trend-segment:hover{background:#eef6ff;}
+.trend-view-button.active{background:var(--blue);color:#fff;}
+.trend-step{width:24px;padding:0;font-size:10px;color:#334155;}
+.trend-step+.trend-valid{border-left:0;}
+.trend-valid+.trend-step{border-left:0;}
+.trend-valid{gap:6px;padding:0 4px;cursor:pointer;}
+.trend-valid-caption{color:#64748b;font-size:11px;font-weight:800;}
+.trend-valid-select{height:26px;border:0;background:transparent;font:inherit;font-size:12px;font-weight:800;color:#111827;cursor:pointer;padding:0 2px;-webkit-appearance:none;appearance:none;}
+.trend-valid-select:focus-visible{outline:2px solid #93c5fd;border-radius:4px;}
+.trend-help{position:relative;width:30px;padding:0;color:#1d4ed8;font-weight:900;}
+.trend-help-mark{display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;border:1.5px solid currentColor;border-radius:50%;font-size:10px;line-height:1;}
+.trend-help-tip{position:absolute;top:calc(100% + 6px);left:0;z-index:80;width:max-content;max-width:min(360px,80vw);padding:7px 9px;border-radius:8px;background:#0f172a;color:#fff;font-size:11px;font-weight:600;line-height:1.45;white-space:normal;text-align:left;box-shadow:0 6px 18px rgba(15,23,42,.25);opacity:0;visibility:hidden;pointer-events:none;transition:opacity .12s;}
+.trend-help:hover .trend-help-tip,.trend-help:focus-visible .trend-help-tip{opacity:1;visibility:visible;}
+
+/* 분류·산출물 드롭다운 목록(select-picker.js) */
+.select-picker-layer{position:fixed;inset:0;z-index:70;}
+.select-picker-backdrop{position:absolute;inset:0;background:transparent;}
+.select-picker-layer.sheet .select-picker-backdrop{background:rgba(15,23,42,.35);}
+.select-picker{position:fixed;display:flex;flex-direction:column;min-height:0;background:#fff;border:1px solid var(--line-soft);border-radius:10px;box-shadow:0 10px 24px rgba(15,23,42,.16);font-size:12px;overflow:hidden;}
+.select-picker-head{display:flex;align-items:center;gap:8px;padding:7px 10px;border-bottom:1px solid #eaf0f6;}
+.select-picker-head[hidden],.select-picker-pinned-list[hidden]{display:none;}
+.select-picker-head strong{font-size:12px;font-weight:900;color:#111827;}
+.select-picker-count{margin-left:auto;color:#64748b;font-weight:800;}
+.select-picker-pinned-list{display:grid;padding:3px 0;border-bottom:1px solid #eaf0f6;background:#f6f9fc;}
+.select-picker-pinned{display:flex;align-items:center;gap:8px;min-height:26px;padding:0 6px 0 10px;}
+.select-picker-pinned-label{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#1d4ed8;font-weight:800;}
+.select-picker-remove{flex:0 0 auto;width:22px;height:22px;border:0;border-radius:6px;background:transparent;color:#64748b;font-size:12px;cursor:pointer;}
+.select-picker-remove:hover{background:#fee2e2;color:#b91c1c;}
+.select-picker-remove:disabled{opacity:.35;cursor:default;background:transparent;color:#64748b;}
+.select-picker-list{overflow:auto;overscroll-behavior:contain;padding:4px 0;min-height:0;flex:1 1 auto;}
+.select-picker-header{padding:6px 10px 2px;color:#64748b;font-size:11px;font-weight:900;}
+.select-picker-separator{height:1px;margin:4px 10px;background:#e2e8f0;}
+.select-picker-option{display:flex;align-items:center;gap:8px;min-height:28px;padding:2px 10px;color:#0f172a;cursor:pointer;outline:none;}
+.select-picker-option:hover,.select-picker-option:focus{background:#eef6ff;}
+.select-picker-option.selected{background:#dbeafe;font-weight:800;}
+.select-picker-label{flex:1 1 auto;min-width:0;white-space:nowrap;}
+.select-picker.sheet .select-picker-label{white-space:normal;}
+.select-picker-dot{flex:0 0 8px;width:8px;height:8px;border-radius:50%;}
+.select-picker-dot.supported{background:var(--blue);}
+.select-picker-check{flex:0 0 auto;width:15px;height:15px;border:1.5px solid #94a3b8;border-radius:4px;background:#fff;}
+.select-picker-check.checked{border-color:var(--blue);background:var(--blue) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.5 8.5l3 3 6-7' fill='none' stroke='white' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/12px no-repeat;}
+.select-picker.sheet{left:0 !important;right:0;bottom:0;top:auto !important;width:auto !important;max-height:70vh;border-radius:14px 14px 0 0;}
+.select-picker.sheet .select-picker-option{min-height:40px;font-size:13px;}
+.select-picker.sheet .select-picker-check{width:18px;height:18px;}
+.select-picker.sheet .select-picker-pinned{min-height:34px;font-size:12px;}
+
+/* 줄 이름이 긴 경우(종합분석 산출물 이름) 이름 폭만큼 슬라이더를 줄인다. */
+.compare-timeline-list.wide-row-labels .compare-timeline-row{grid-template-columns:var(--compare-row-label-width,70px) minmax(120px,1fr) !important;}
+
+@media (max-width: 700px) and (orientation: portrait){
+  .app-shell .trend-controls{grid-column:1 / -1;grid-row:3;height:28px;}
+  .app-shell .trend-control-group{height:28px;width:100%;border-radius:6px;}
+  .app-shell .trend-segment{padding:0 6px;font-size:10px;}
+  .app-shell .trend-step{width:20px;padding:0;}
+  .app-shell .trend-help{width:26px;padding:0;}
+  .app-shell .trend-help-mark{width:14px;height:14px;font-size:9px;}
+  /* 휴대폰에서는 ? 가 오른쪽 끝이라 툴팁을 왼쪽으로 펼친다. */
+  .app-shell .trend-help-tip{left:auto;right:0;}
+  .app-shell .trend-valid{flex:1 1 auto;min-width:0;justify-content:center;}
+  .app-shell .trend-valid-caption{font-size:9px;}
+  .app-shell .trend-valid-select{font-size:10px;min-width:0;}
+  .app-shell .compare-timeline-list.wide-row-labels .compare-timeline-row{grid-template-columns:min(var(--compare-row-label-width,70px),45vw) minmax(80px,1fr) !important;}
+}
+
+/* 여러 선택지가 있는 전환 안내창: 버튼이 길면 줄을 바꿔 쌓는다. */
+.selection-confirmation-choices{flex-wrap:wrap;}
+.selection-confirmation-choices button{white-space:nowrap;}
+@media (max-width: 700px){
+  .selection-confirmation-choices{flex-direction:column-reverse;align-items:stretch;}
+}
+.trend-help-tip{white-space:nowrap;}
+.trend-help-line{display:block;}
+.trend-help-time{color:#1d4ed8;font-weight:800;}
+@media (max-width: 700px) and (orientation: portrait){
+  .app-shell .trend-help-tip{white-space:normal;}
+}
+
+/* 분석 모드: 기본·모델비교·종합분석·예측경향 중 하나를 고르는 묶음(흰 목록 + 고른 칸 파란 강조선) */
+.view-mode-radio{display:flex;flex-direction:column;border:1px solid #cbd5e1;border-radius:6px;background:#fff;overflow:hidden;box-shadow:0 1px 3px rgba(15,23,42,.06);}
+.view-mode-option{display:flex;align-items:center;justify-content:flex-start;min-height:28px;padding:0 8px 0 9px;border:0;border-top:1px solid #eef2f7;border-left:3px solid transparent;background:#fff;color:#475569;font:inherit;font-size:11px;font-weight:650;cursor:pointer;white-space:nowrap;transition:background .12s,color .12s;}
+.view-mode-option:first-child{border-top:0;}
+.view-mode-option:hover{background:#f8fafc;color:#1e293b;}
+.view-mode-option.active{background:#eff6ff;color:#1d4ed8;font-weight:800;border-left-color:#2563eb;}
+.view-mode-option.active:hover{background:#e0edff;color:#1d4ed8;}
+.view-mode-option:focus-visible{outline:2px solid #2563eb;outline-offset:-2px;}
+@media (max-width: 700px) and (orientation: portrait){
+  /* 휴대폰: 분석 모드는 맨 윗줄 가로 한 줄(4칸), 모델 버튼은 그 아래에서 폭 전체를 쓴다. */
+  .app-shell .model-grid:has(> .view-mode-section){grid-template-columns:repeat(5,minmax(0,1fr));}
+  .app-shell .model-grid > .view-mode-section{grid-column:1 / -1;grid-row:1;display:flex;flex-direction:row;align-items:center;gap:6px;margin:0 !important;padding:0 !important;border:none !important;}
+  .app-shell .model-grid > .view-mode-section > .model-section-title{flex:none !important;width:auto !important;min-width:0 !important;white-space:nowrap;}
+  .app-shell .view-mode-radio{flex:1 1 auto;flex-direction:row;min-width:0;}
+  .app-shell .view-mode-option{flex:1 1 0;min-width:0;height:28px;min-height:28px;padding:0 2px;justify-content:center;font-size:10px;
+    border-top:0;border-left:1px solid #eef2f7;border-bottom:3px solid transparent;}
+  .app-shell .view-mode-option:first-child{border-left:0;}
+  .app-shell .view-mode-option.active{border-left-color:#eef2f7;border-bottom-color:#2563eb;}
+  .app-shell .view-mode-option:first-child.active{border-left-color:transparent;}
+  .app-shell .model-grid:has(> .view-mode-section) > .model-section[data-model-group="global"]{grid-column:1 / span 3;grid-row:2;}
+  .app-shell .model-grid:has(> .view-mode-section) > .model-section[data-model-group="regional"]{grid-column:4;grid-row:2;}
+  .app-shell .model-grid:has(> .view-mode-section) > .model-section[data-model-group="local"]{grid-column:5;grid-row:2;}
+  .app-shell .model-grid:has(> .view-mode-section) > .model-section[data-model-group="nowcast"]{grid-column:1;grid-row:3;}
+  .app-shell .model-grid:has(> .view-mode-section) > .model-section[data-model-group="ended"]{grid-column:2 / 6;grid-row:3;}
+  .app-shell .model-grid:has(> .view-mode-section) > .model-section[data-model-group="gens"]{grid-column:1 / span 2;}
+  .app-shell .model-grid:has(> .view-mode-section) > .model-section[data-model-group="lens"]{grid-column:3;}
+  .app-shell .model-grid:has(> .view-mode-section) > .model-section[data-model-group="ended_ens"]{grid-column:4 / 6;}
+  .app-shell .model-grid:has(> .view-mode-section) > .model-section[data-model-group="model_analysis"]{grid-column:1 / span 3;}
+  .app-shell .model-grid:has(> .view-mode-section) > .model-section[data-model-group="ended_analysis"]{grid-column:4 / 6;}
+}
+
+/* 툴팁 공통 디자인: 흰 반투명 바탕, 검은 글자, 강조는 진한 파랑 */
+.instant-tip,.trend-help-tip{background:rgba(255,255,255,.94) !important;color:#111827 !important;border:1px solid rgba(148,163,184,.45);
+  box-shadow:0 8px 22px rgba(15,23,42,.16) !important;-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);}
+.instant-tip{position:fixed;z-index:90;max-width:min(320px,80vw);padding:6px 9px;border-radius:8px;font-size:11px;font-weight:600;line-height:1.45;pointer-events:none;white-space:normal;}
+.instant-tip[hidden]{display:none;}
+
+
+/* 비율 기반 자동 배치: 줄마다 높이를 맞춰 폭을 채운다(칸·이미지 크기는 compare-auto-layout.js가 정한다). */
+.app-shell #chartImages.compare-images.fit-screen.justified-layout{
+  display:flex !important;flex-wrap:wrap !important;justify-content:center !important;align-items:flex-start !important;align-content:flex-start !important;
+  column-gap:2px !important;row-gap:0 !important;width:100% !important;max-width:100% !important;
+}
+.app-shell #chartImages.justified-layout > .compare-image-item{
+  flex:0 0 auto !important;min-width:0 !important;min-height:0 !important;max-width:none !important;margin-bottom:2px;
+  align-self:flex-start !important;box-sizing:border-box;overflow:hidden;
+}
+.app-shell #chartImages.justified-layout .compare-image-stack{flex-wrap:nowrap !important;width:auto !important;max-width:none !important;}
+.app-shell #chartImages.justified-layout img{max-width:none !important;max-height:none !important;flex:0 0 auto !important;}
+.app-shell #chartImages.justified-layout > .compare-row-break{flex-basis:100%;height:0;margin:0;padding:0;}

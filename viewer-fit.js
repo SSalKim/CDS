@@ -7,7 +7,9 @@ const root=document.getElementById('chartImages'),viewer=root?.closest('.viewer-
 if(!viewer)return;
 // 휴대폰 비교 모드는 세로 합성도를 두 장씩 폭에 맞추므로 상하 맞춤을 쓰지 않는다.
 const phoneCompare=root.classList.contains('compare-images')&&typeof usesMobileCompareLayout==='function'&&usesMobileCompareLayout();
-const heightFit=root.classList.contains('fit-screen')&&axis==='height'&&!phoneCompare;
+// 비율 기반 자동 배치(compare-auto-layout.js)는 칸 크기를 직접 정한다.
+const justified=root.classList.contains('justified-layout');
+const heightFit=root.classList.contains('fit-screen')&&axis==='height'&&!phoneCompare&&!justified;
 root.classList.toggle('fit-height',heightFit);
 if(!heightFit)return;
 const cells=[...root.children].filter(cell=>cell.matches('.compare-image-item,.single-image-item'));

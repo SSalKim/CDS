@@ -38,7 +38,8 @@ function syncProductSelectVisibility(){
 
 let config=getProductCategoryUIConfig();
 
-if(config.hideProductSelect){
+// 종합분석에서는 산출물이 하나뿐인 분류(예상단열선도 등)도 체크해서 넣을 수 있게 드롭다운을 보여 준다.
+if(config.hideProductSelect && !(typeof isOverviewMode==='function' && isOverviewMode())){
 productSelect.classList.add('hidden');
 }
 else{
