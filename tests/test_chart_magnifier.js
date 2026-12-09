@@ -14,12 +14,13 @@ class Element{
   remove(){this.isConnected=false;}
   closest(selector){return selector==='img'&&this.tag==='img'?this:null;}
 }
-function image(left,top,width,height,src){
-  const img=new Element('img');img.complete=true;img.naturalWidth=width*2;img.currentSrc=src;
+function image(left,top,width,height,src,naturalWidth=width*2,naturalHeight=height*2){
+  const img=new Element('img');img.complete=true;img.naturalWidth=naturalWidth;img.naturalHeight=naturalHeight;img.currentSrc=src;
   img.getBoundingClientRect=()=>({left,top,width,height});return img;
 }
-const imgs=[image(0,0,400,300,'https://a.example/1.webp'),image(420,0,400,300,'https://a.example/2.webp')];
+let imgs=[image(0,0,400,300,'https://a.example/1.webp'),image(420,0,400,300,'https://a.example/2.webp')];
 const root=new Element('div');root.querySelectorAll=()=>imgs;root.contains=node=>imgs.includes(node);
+const dispatch=(type,event)=>listeners[type](Object.assign({preventDefault(){}},event));
 const body=new Element('body');
 const store=new Map();
 const context={
@@ -81,4 +82,60 @@ listeners.keydown({key:'Escape'});
 assert.equal(magnifier.active,false);
 assert.equal(button.attributes['aria-pressed'],'false');
 assert.equal(lenses().length,0,'Escape removes every loupe');
-console.log('Chart magnifier: loupe placement, comparison sync, zoom limits, touch offset and Escape passed');
+
+// 겨울철 3패널 합성도: 한 장 안의 패널 3개에 같은 위치로 돋보기를 띄운다.
+const vertical=image(0,0,200,684,'https://cds.example/202612/gfs_hkor_acptot1_s024_2026120900_abc.webp',584,1998);
+const horizontal=image(300,0,876,333,'https://data.example/kim_gdps_erly_hkor_acptot_s024_2026120900.png',1752,666);
+const ecmwf=image(600,0,200,661,'https://data.example/ecmw_lc20_hkor_acrain1_s024_2026120900.gif',601,1986);
+const onePanel=image(900,0,300,342,'https://data.example/ukum_erly_hkor_acptot_s024_2026120600.png',600,685);
+const summer=image(0,0,400,300,'https://data.example/kim_gdps_erly_asia_acptot_ft06_pa4_s024_2026070100.png',800,600);
+assert.deepEqual({...magnifier._layoutFor(vertical)},{count:3,vertical:true},'acptot1 stacks three panels');
+assert.deepEqual({...magnifier._layoutFor(horizontal)},{count:3,vertical:false},'Single-view winter composite is a horizontal triptych');
+assert.deepEqual({...magnifier._layoutFor(ecmwf)},{count:3,vertical:true},'ECMWF 601x1986 is also three panels');
+assert.deepEqual({...magnifier._layoutFor(onePanel)},{count:1,vertical:false},'KMA one-panel fallback after 48 h is not split');
+assert.deepEqual({...magnifier._layoutFor(summer)},{count:1,vertical:false},'Ordinary charts are not split');
+
+imgs=[vertical];root.classList.remove('compare-images');
+magnifier.setActive(true);
+// 두 번째 패널(228~456px) 안, 패널 기준 (0.25, 0.5) 위치
+dispatch('pointermove',{target:vertical,clientX:50,clientY:228+114,pointerType:'mouse'});
+let shownLenses=lenses();
+assert.equal(shownLenses.length,3,'Every winter panel gets a loupe');
+assert.deepEqual(shownLenses.map(l=>parseFloat(l.style.top)+95).sort((a,b)=>a-b),[114,342,570],'Same position in each panel');
+assert(shownLenses.every(l=>parseFloat(l.style.left)+95===50));
+
+imgs=[horizontal];
+dispatch('pointermove',{target:horizontal,clientX:300+292*2+73,clientY:100,pointerType:'mouse'});
+shownLenses=lenses();
+assert.equal(shownLenses.length,3);
+assert.deepEqual(shownLenses.map(l=>parseFloat(l.style.left)+95-300).sort((a,b)=>a-b),[73,365,657],'Horizontal panels share the spot');
+
+// 비교 모드: 3패널 + 1패널 섞여도 패널 기준 같은 위치
+imgs=[vertical,onePanel];root.classList.add('compare-images');
+dispatch('pointermove',{target:vertical,clientX:100,clientY:114,pointerType:'mouse'});
+assert.equal(lenses().length,4,'Three panels plus the one-panel fallback');
+
+// 클릭 고정: 마우스가 차트를 벗어나도 남고, 캡처용 정보를 내준다.
+dispatch('click',{target:vertical,clientX:100,clientY:114,pointerType:'mouse'});
+assert.equal(magnifier.pinned,true);
+assert(lenses().every(l=>l.classList.contains('pinned')));
+dispatch('pointermove',{target:new Element('div'),clientX:0,clientY:0,pointerType:'mouse'});
+assert.equal(lenses().length,4,'Pinned loupes stay when the pointer leaves');
+dispatch('pointermove',{target:vertical,clientX:10,clientY:10,pointerType:'mouse'});
+assert.equal(parseFloat(lenses()[0].style.left)+95,100,'Pinned loupes ignore mouse movement');
+const specs=magnifier.lensSpecs(vertical);
+assert.equal(specs.length,3);
+assert.deepEqual([...specs.map(spec=>+spec.fy.toFixed(4))],[0.1667,0.5,0.8333]);
+assert(specs.every(spec=>spec.fx===0.5&&spec.diameter===190/200&&spec.zoom===magnifier.zoom));
+assert.equal(magnifier.lensSpecs(onePanel).length,1);
+dispatch('click',{target:vertical,clientX:150,clientY:114,pointerType:'mouse'});
+assert.equal(magnifier.pinned,false,'Clicking again releases the pin');
+dispatch('click',{target:vertical,clientX:150,clientY:114,pointerType:'mouse'});
+assert.equal(magnifier.pinned,true);
+listeners.keydown({key:'Escape'});
+assert.equal(magnifier.active,true,'First Escape only releases the pin');
+assert.equal(magnifier.pinned,false);
+assert.equal(magnifier.lensSpecs(vertical).length,0,'Unpinned loupes are not captured');
+listeners.keydown({key:'Escape'});
+assert.equal(magnifier.active,false);
+console.log('Chart magnifier: loupe placement, comparison sync, zoom limits, touch offset, Escape, winter panels and pinning passed');
