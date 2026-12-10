@@ -50,4 +50,14 @@ assert(Math.max(...counts)-Math.min(...counts)<=1,`Rows are balanced: ${counts}`
 result=plan(Array.from({length:32},()=>item(0.3,1986)),{width:1155,height:557,gap:2,contain:true});
 counts=Array.from(result.rows,row=>row.indices.length);
 assert(Math.max(...counts)-Math.min(...counts)<=1,`Rows are balanced: ${counts}`);
+// 안내 칸은 옆 이미지와 같은 모양이 되어, 세로 그림이 안내 칸 높이 제한 때문에 작아지지 않는다.
+{
+  const portrait={aspect:0.33,maxHeight:2000,extraW:6,extraH:6,images:[]};
+  const note={aspect:4/3,maxHeight:420,extraW:6,extraH:6,images:[],placeholder:true};
+  const fitted=context.CDSCompareAutoLayout.fitPlaceholders([portrait,note]);
+  assert.equal(fitted[1].aspect,0.33);
+  const result=plan(fitted,{width:900,height:520,gap:2,contain:true});
+  assert.equal(result.rows.length,1);
+  assert(result.rows[0].height>480,'Portrait panel fills the viewer height next to a notice');
+}
 console.log('Compare auto layout: wide-first rows, order kept, portrait rows, no upscaling, screen fit, many panels passed');

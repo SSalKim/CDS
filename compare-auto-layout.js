@@ -159,7 +159,7 @@ let notice=[...item.children].filter(el=>!el.matches('.compare-image-stack,.comp
 .reduce((sum,el)=>sum+el.getBoundingClientRect().height,0);
 let warn=item.querySelector('.compare-inline-warning')?.getBoundingClientRect().height || 0;
 if(!images.length){
-return {aspect:PLACEHOLDER_ASPECT,maxHeight:420,extraW:ITEM_CHROME,extraH:ITEM_CHROME+notice,images};
+return {aspect:PLACEHOLDER_ASPECT,maxHeight:420,extraW:ITEM_CHROME,extraH:ITEM_CHROME+notice,images,placeholder:true};
 }
 return {
 aspect:images.reduce((sum,img)=>sum+img.naturalWidth/img.naturalHeight,0),
@@ -168,6 +168,16 @@ extraW:ITEM_CHROME+STACK_GAP*(images.length-1),
 extraH:ITEM_CHROME+notice+warn,
 images
 };
+}
+
+// 이미지가 없는 안내 칸(예측시간 미지원 등)은 옆 이미지들과 같은 모양·크기로 둔다.
+// 4:3·최대 높이 고정이면 같은 줄의 진짜 이미지까지 그 높이로 줄어든다.
+function fitPlaceholders(measured){
+let aspects=measured.filter(info=>!info.placeholder).map(info=>info.aspect).sort((a,b)=>a-b);
+if(!aspects.length) return measured;
+let aspect=aspects[Math.floor((aspects.length-1)/2)];
+let maxHeight=Math.max(...measured.filter(info=>!info.placeholder).map(info=>info.maxHeight));
+return measured.map(info=>info.placeholder?{...info,aspect,maxHeight}:info);
 }
 
 function apply(){
@@ -184,7 +194,7 @@ let height=Math.max(160,(viewer?.clientHeight || global.innerHeight)-24);
 // 줄 나눔은 언제나 '화면 안에 다 들어올 때 가장 크게 보이는' 기준으로 고른다.
 // 맞춤 방향이 좌우면 고른 줄을 화면 폭에 꽉 채우고(세로 스크롤 허용), 상하면 화면 높이에 맞춰 줄인다.
 let fillWidth=!!(global.CDSViewerFit && global.CDSViewerFit.axis==='width');
-let measured=items.map(measure);
+let measured=fitPlaceholders(items.map(measure));
 let result=plan(measured,{width,height,gap:GAP,contain:true});
 if(!result) return null;
 if(fillWidth && result.scale<1){
@@ -227,5 +237,5 @@ if(document.readyState==='loading') document.addEventListener('DOMContentLoaded'
 else start();
 }
 
-global.CDSCompareAutoLayout={plan,evaluate,apply,schedule,clear,isEnabled};
+global.CDSCompareAutoLayout={plan,evaluate,fitPlaceholders,apply,schedule,clear,isEnabled};
 })(typeof window!=='undefined'?window:globalThis);
