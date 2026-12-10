@@ -40,4 +40,14 @@ function setup(){
   track({});
   assert.equal(events.length,0,'opt-out stops both collectors');
 }
+{
+  const {events,track}=setup();
+  const panels=[{view_context:'overview'},{view_context:'overview',product_id:'wnd850'},{view_context:'overview',detail_token:'47108'},
+    {view_context:'trend-calendar'},{view_context:'trend-calendar',run_utc:'2026-11-16T18:00:00.000Z'}];
+  for(const group of [panels.slice(0,3),panels.slice(3)]){
+    const before=events.length;
+    group.forEach(track);group.forEach(track);
+    assert.equal(events.length,before+group.length,'redrawing a multi-panel screen records each panel once');
+  }
+}
 console.log('CDS analytics: forecast leads, cycles, comparison models, refresh suppression and opt-out passed');

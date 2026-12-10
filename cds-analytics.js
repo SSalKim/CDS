@@ -261,14 +261,18 @@ return out;
 function trackProduct(eventName,params,options){
 if(typeof document!=='undefined' && document.visibilityState==='hidden') return;
 let enriched=withProductHierarchy(params,'product');
-let context=enriched.view_context==='compare' ? 'compare' : 'single';
+let context=['compare','overview','trend-slider','trend-calendar'].includes(enriched.view_context) ? enriched.view_context : 'single';
 if(lastProductContext!==context){
 lastDistinctViewKey.forEach((value,group)=>{
 if(group.startsWith('cds_product_')) lastDistinctViewKey.delete(group);
 });
 lastProductContext=context;
 }
-let group=[eventName,context,context==='compare' ? enriched.model_id || '' : ''].join('|');
+// 칸이 여럿인 화면은 다시 그려도 같은 칸을 또 세지 않도록 칸(모델·산출물·cycle)마다 따로 기억한다.
+let panel=context==='compare' ? enriched.model_id || ''
+:context==='overview' ? [enriched.category,enriched.product_id,enriched.detail_token].join(':')
+:context==='trend-calendar' ? enriched.run_utc || '' : '';
+let group=[eventName,context,panel].join('|');
 let key=[
 enriched.menu || '',
 enriched.category || '',

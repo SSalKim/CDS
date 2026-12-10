@@ -39,6 +39,17 @@ raw events; raw events are read only for the lead lists shown on a history page.
 The Worker creates the rollup and backfills it on first use. Auto refresh runs
 every 5 minutes.
 
+View modes: `events.view_mode` holds `single`, `compare`, `overview` (종합분석) or
+`trend` (예측경향); the rollup stores that value in its `view_context` column.
+Grouped history shows one row per look: leads and aux selections are merged in
+every mode, compare merges models, overview merges products and trend merges
+initialization times. In the analysis and edit menus the time slider moves the
+initialization time, so it is ignored there too (history rows and distinct counts;
+distinct counts ignore it for 예측경향 as well).
+Chart filters pick whole rows, so a filtered row still
+lists everything seen together. Events collected before migration 0006 only know
+`single` or `compare`.
+
 TOP counts distinct browser + model + initialization + product + region + detail
 within the selected KST date range, independent of forecast lead or comparison
 layout. Raw history retains each distinct displayed lead. This is browser usage,

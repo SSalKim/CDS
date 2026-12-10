@@ -1986,6 +1986,11 @@ catch(error){
 detailToken='';
 }
 let detailLabel=typeof getAnalyticsDetailLabel==='function' ? getAnalyticsDetailLabel(detailToken) : '';
+// 종합분석은 칸마다 고른 지점이 다르므로 현재 보조 패널 값이 아니라 그 칸의 값을 쓴다.
+if(payload.panelDetail && payload.panelDetail.token!==detailToken){
+detailToken=payload.panelDetail.token;
+detailLabel=payload.panelDetail.label;
+}
 
 let category=product?.category || '';
 let productId=product?.id || currentProduct || '';
@@ -2007,6 +2012,7 @@ menu:currentMainMenu || '',
 category,
 product_id:productId,
 product_name:product?.label || productId,
+screen_category:typeof getCurrentCategory==='function' ? getCurrentCategory() || '' : '',
 model_id:modelId,
 model_name:typeof getAnalyticsModelLabel==='function' ? getAnalyticsModelLabel(modelId) : modelId,
 forecast_hour:Number(forecastHour),
@@ -2055,6 +2061,7 @@ return;
 }
 
 let viewContext=typeof getViewModeKey==='function'?getViewModeKey():'compare';
+let panelDetail=panel=>panel.kind==='overview'?{token:panel.detailToken || '',label:panel.detailLabel || ''}:undefined;
 
 let itemPromises=panels.map(async panel=>{
 let startedAt=Date.now();
@@ -2084,7 +2091,7 @@ let message=typeof CDSPublicCharts!=='undefined' && CDSPublicCharts.usesSource(m
 :`${getPanelMessageTitle(panel)}\n이미지 URL을 생성하지 못했습니다.`;
 item.appendChild(renderComparePlaceholder(message));
 if(typeof CDSPublicCharts!=='undefined' && CDSPublicCharts.usesSource(modelId,runUTC,lead)){
-item._cdsAnalyticsPayload={modelId,product,runUTC,forecastHour:lead,urls,loadedCount:0,missing:true,viewContext};
+item._cdsAnalyticsPayload={modelId,product,runUTC,forecastHour:lead,urls,loadedCount:0,missing:true,viewContext,panelDetail:panelDetail(panel)};
 }
 return item;
 }
@@ -2104,7 +2111,7 @@ stack.appendChild(img);
 
 if(!loadedImages.length){
 item.appendChild(renderComparePlaceholder(makeCompareExpectedButMissingMessage(panel,fh)));
-item._cdsAnalyticsPayload={modelId,product,runUTC,forecastHour:lead,urls,loadedCount:0,missing:true,loadMs:Date.now()-startedAt,viewContext};
+item._cdsAnalyticsPayload={modelId,product,runUTC,forecastHour:lead,urls,loadedCount:0,missing:true,loadMs:Date.now()-startedAt,viewContext,panelDetail:panelDetail(panel)};
 return item;
 }
 
@@ -2126,7 +2133,8 @@ forecastHour:lead,
 urls,
 loadedCount:loadedImages.length,
 loadMs:Date.now()-startedAt,
-viewContext
+viewContext,
+panelDetail:panelDetail(panel)
 };
 return item;
 

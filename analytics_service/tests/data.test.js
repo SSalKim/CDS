@@ -172,8 +172,8 @@ test('aux selections are ranked per product with readable labels, also for older
  await add('b','seoul-b',{detail_token:'47108',detail_label:'지점 108 서울',forecast_hour:27});
  await add('a','busan',{detail_token:'47159'});await add('a','plain',{product_id:'gph500',product_label:'500 고도'});
  const {details}=await statistics(db,scope);
- assert.deepEqual(details.map(row=>[row.product_id,row.detail_token,row.detail_label||'',row.series_views,row.users]),
-  [['skewt','47108','지점 108 서울',2,2],['skewt','47159','',1,1]]);
+ assert.deepEqual(details.map(row=>[row.product_id,row.series_views,row.users]),[['skewt',3,2]],'one row per product');
+ assert.deepEqual(details[0].options,[{token:'47108',label:'지점 108 서울',views:2},{token:'47159',label:'',views:1}]);
  assert.equal((await history(db,scope,null,10)).rows.find(row=>row.detail_label).detail_label,'지점 108 서울');
  assert.equal(event({detail_label:'x'.repeat(200)}).detail_label.length,80);
 });
@@ -191,7 +191,7 @@ test('schema upgrade adds detail_label once on databases created before migratio
  await Promise.all([ensureSchema(db),ensureSchema(db)]);await ensureSchema(db);
  await insert(db,{...event({detail_label:'지점'}),visitor_key:'a',session_key:'b',series_key:'c'}).run();
  assert.equal((await db.prepare('SELECT detail_label FROM events').all()).results[0].detail_label,'지점');
- assert.deepEqual((await db.prepare('SELECT name FROM d1_migrations').all()).results.map(row=>row.name),['0004_detail_label.sql','0005_series_daily.sql']);
+ assert.deepEqual((await db.prepare('SELECT name FROM d1_migrations').all()).results.map(row=>row.name),['0004_detail_label.sql','0005_series_daily.sql','0006_view_modes.sql']);
 });
 test('grouped history merges rows that differ only by aux selection and lists the selections in order',async()=>{
  const db=database(),scope=filters(new URL('https://test/?start=2026-11-17&end=2026-11-17'),now),key='a'.repeat(64);
@@ -229,7 +229,7 @@ test('statistics, history and CSV carry main menu and category names; every menu
  await add('b','an',{menu:'analysis',region:'asia',model_id:'kim_anal',product_id:'surf',product_label:'지상'});
  const data=await statistics(db,scope);
  assert.deepEqual(data.top.map(row=>[row.menu_label,row.category_label,row.product_id]),[['분석장','분석일기도','surf'],['예보장','기본예상도','gph500'],['예보장','연직시계열','city']]);
- assert.deepEqual(data.details.map(row=>[row.menu_label,row.category_label,row.detail_token]),[['예보장','연직시계열','47108']]);
+ assert.deepEqual(data.details.map(row=>[row.menu_label,row.category_label,row.options[0].token]),[['예보장','연직시계열','47108']]);
  assert.deepEqual(data.menus.map(row=>[row.menu_label,row.series_views,row.users]),[['편집일기도',0,0],['분석장',1,1],['예보장',2,1],['위험기상',0,0],['앙상블',0,0]]);
  const rows=(await groupedHistory(db,scope,null,10)).rows;
  assert.deepEqual(rows.map(row=>row.category_label).sort(),['기본예상도','분석일기도','연직시계열']);
@@ -251,6 +251,101 @@ test('dashboard reads the rollup; raw events only for page lead lists through th
  }
  const raw=statements.filter(sql=>/FROM events[^_]/.test(sql));
  assert.equal(raw.length,2,'one lead lookup per page');
- const plan=(await db.prepare('EXPLAIN QUERY PLAN '+raw[0]).bind(key,...first.rows.map((_,i)=>'k'+i),...scope.args).all()).results.map(row=>row.detail).join(' ');
+ const plan=(await db.prepare('EXPLAIN QUERY PLAN '+raw[0]).bind(JSON.stringify([key]),JSON.stringify(['k0','k1']),...scope.group.base.args).all()).results.map(row=>row.detail).join(' ');
  assert.match(plan,/events_series/);
+});
+test('each view mode groups what was looked at together into one history row',async()=>{
+ const db=database(),key='a'.repeat(64),url=query=>filters(new URL('https://test/?start=2026-11-17&end=2026-11-17'+query),now);
+ let index=0;
+ const add=(extra)=>{const item=event({occurred_at:now+index,screen_category:'asia',...extra});index++;
+  return insert(db,{...item,visitor_key:key,session_key:'s',series_key:[item.menu,item.region,item.product_id,item.model_id,item.run_utc,item.detail_token].join('|')}).run();};
+ // 모델비교: 모델 3개 x 리드 2개. kim_ldps는 아시아 분류에서 한반도로 전환된다.
+ for(const forecast_hour of [24,27]) for(const [model_id,region] of [['gfs','asia'],['ecmwf','asia'],['kim_ldps','hkor']])
+  await add({view_mode:'compare',model_id,region,forecast_hour});
+ // 종합분석: 산출물 3개, 단열선도는 지점 두 곳.
+ await add({view_mode:'overview'});await add({view_mode:'overview',product_id:'wnd850',product_label:'850 바람'});
+ for(const [detail_token,detail_label] of [['47108','서울'],['47159','부산']])
+  await add({view_mode:'overview',region:'skew',product_id:'skewt',product_label:'예상단열선도',detail_token,detail_label});
+ // 예측경향: 같은 시점을 cycle 3개로.
+ for(const [offset,run] of ['2026-11-17T00:00:00Z','2026-11-16T18:00:00Z','2026-11-16T12:00:00Z'].entries())
+  await add({view_mode:'trend',run_utc:run,forecast_hour:24+offset*6});
+ // 기본: 리드만 다름. 예전 뷰어는 view_mode 없이 보낸다.
+ await add({forecast_hour:3});await add({forecast_hour:6});
+
+ const {rows}=await groupedHistory(db,url(''),null,20);
+ assert.deepEqual(rows.map(row=>row.view_mode).sort(),['compare','overview','single','trend']);
+ const row=mode=>rows.find(item=>item.view_mode===mode);
+ assert.deepEqual(row('compare').models.map(item=>item.label),['GFS','ECMWF','KIM_LDAPS']);
+ assert.equal(row('compare').region,'asia');assert.equal(row('compare').view_count,6);
+ assert.deepEqual(row('overview').products.map(item=>[item.product_id,item.details]),[['gph500',[]],['wnd850',[]],['skewt',['서울','부산']]]);
+ assert.equal(row('trend').runs.length,3);assert.equal(row('trend').view_count,3);
+ assert.equal(row('single').view_count,2);
+
+ // 모델·산출물 필터를 걸어도 걸린 묶음은 함께 본 것을 모두 보여 준다.
+ const filtered=(await groupedHistory(db,url('&model_id=ecmwf'),null,20)).rows;
+ assert.deepEqual(filtered.map(item=>item.view_mode),['compare']);assert.equal(filtered[0].models.length,3);
+ assert.equal((await groupedHistory(db,url('&product_id=wnd850'),null,20)).rows[0].products.length,3);
+ assert.deepEqual((await groupedHistory(db,url('&mode=trend'),null,20)).rows.map(item=>item.runs.length),[3]);
+ assert.equal((await history(db,url('&mode=overview'),null,20)).rows.length,4);
+ assert.throws(()=>url('&mode=other'),/Invalid filter/);
+
+ const stats=await statistics(db,url(''));
+ assert.deepEqual(stats.modes.map(item=>[item.mode_label,item.series_views]),[['기본',1],['모델비교',3],['종합분석',4],['예측경향',1]],'cycles of one trend view count once');
+ assert.equal((await statistics(db,url('&mode=trend'))).top[0].cycles,3);
+ assert.equal((await statistics(db,url('&mode=compare'))).overview.views,6);
+ const exported=csv((await history(db,url(''),null,30)).rows);
+ assert.match(exported,/"compare","compare"/);assert.match(exported,/"single","trend"/);
+});
+test('view mode migration keeps already collected rows and the rollup trigger',async()=>{
+ const db=database('0005_series_daily.sql'),scope=filters(new URL('https://test/?start=2026-11-17&end=2026-11-17'),now);
+ await db.prepare('CREATE TABLE d1_migrations (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE)').run();
+ const old=await db.prepare('SELECT COUNT(*) AS n FROM series_daily').all();assert.equal(old.results[0].n,0);
+ await db.prepare(`INSERT INTO events (event_id,occurred_at,received_at,visitor_key,session_key,series_key,outcome,menu,region,product_id,product_label,
+  model_id,model_label,run_utc,forecast_hour,valid_utc,detail_token,view_context,image_source,loaded_count,expected_count,load_ms,device_class)
+  VALUES ('old',?,?,'a','s','one','view','forecast','asia','gph500','500','gfs','GFS','2026-11-17T00:00:00.000Z',24,'2026-11-18T00:00:00.000Z','','compare','',1,1,5,'desktop')`).bind(now,now).run();
+ await ensureSchema(db);
+ await insert(db,{...event({view_mode:'overview'}),visitor_key:'a',session_key:'s',series_key:'one'}).run();
+ const {modes,overview}=await statistics(db,scope);
+ assert.equal(overview.views,2);assert.deepEqual(modes.map(item=>item.series_views),[0,1,1,0]);
+});
+// D1은 compound SELECT 항을 5개까지만 받는다(일반 SQLite는 500개라 시험에서 드러나지 않는다).
+function compoundTerms(sql){
+ const stack=[1];let most=1;
+ for(const [token] of sql.matchAll(/\(|\)|\b(?:UNION|INTERSECT|EXCEPT)\b/gi)){
+  if(token==='(') stack.push(1);else if(token===')') stack.pop();else most=Math.max(most,++stack[stack.length-1]);
+ }
+ return most;
+}
+test('every dashboard query stays within the D1 compound SELECT limit',async()=>{
+ const db=database(),statements=[],traced={...db,prepare(sql){statements.push(sql);return db.prepare(sql);}};
+ await insert(db,{...event(),visitor_key:'a'.repeat(64),session_key:'s',series_key:'k'}).run();
+ const scope=filters(new URL('https://test/?start=2026-11-17&end=2026-11-17&model_id=gfs'),now);
+ await statistics(traced,scope);await users(traced,scope);await history(traced,scope,null,10);await groupedHistory(traced,scope,null,10);
+ assert(statements.length>4);
+ for(const sql of statements) assert(compoundTerms(sql)<=5,sql.slice(0,80));
+});
+test('analysis and edit time sliders count once and make one history row listing the times',async()=>{
+ const db=database(),scope=filters(new URL('https://test/?start=2026-11-17&end=2026-11-17'),now),key='a'.repeat(64);
+ let index=0;
+ const add=extra=>{const item=event({occurred_at:now+index,forecast_hour:null,...extra});index++;
+  return insert(db,{...item,visitor_key:key,session_key:'s',series_key:[item.menu,item.region,item.product_id,item.model_id,item.run_utc,item.detail_token].join('|')}).run();};
+ // 슬라이더로 자료시각 100개를 넘긴다(한 행에 시리즈가 100개를 넘어도 한 번에 읽는다).
+ for(let hour=0;hour<100;hour++){const run=new Date(Date.parse('2026-11-12T00:00:00Z')+hour*3600000).toISOString();
+  await add({menu:'analysis',model_id:'kim_anal',product_id:'surf',run_utc:run,valid_utc:run});}
+ await add({menu:'edit',region:'surf',model_id:'edit_chart',product_id:'sfc'});
+ await add({menu:'edit',region:'surf',model_id:'edit_chart',product_id:'sfc',run_utc:'2026-11-16T12:00:00Z'});
+ // 예보장은 초기시각이 다르면 따로 센다.
+ await add({forecast_hour:24});await add({forecast_hour:24,run_utc:'2026-11-16T12:00:00Z'});
+ const stats=await statistics(db,scope);
+ assert.equal(stats.overview.views,104,'every displayed chart is still counted');
+ assert.equal(stats.overview.series_views,4);
+ assert.deepEqual(stats.menus.map(row=>row.series_views),[1,1,2,0,0]);
+ assert.deepEqual(stats.modes.map(row=>row.series_views),[4,0,0,0]);
+ assert.deepEqual(stats.top.filter(row=>row.menu==='analysis').map(row=>[row.series_views,row.cycles]),[[1,100]]);
+ assert.equal((await users(db,scope))[0].series_views,4);
+ const rows=(await groupedHistory(db,scope,null,10)).rows;
+ assert.equal(rows.length,4);
+ const analysis=rows.find(row=>row.menu==='analysis');
+ assert.equal(analysis.runs.length,100);assert.equal(analysis.view_count,100);assert.equal(analysis.forecasts.length,100);
+ assert.equal(rows.find(row=>row.menu==='edit').runs.length,2);
 });
