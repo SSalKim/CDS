@@ -248,6 +248,7 @@ export function insert(db,event){
 const RUN_SLIDER="menu IN ('edit','analysis')";
 const LOOK=`CASE WHEN ${RUN_SLIDER} OR view_context='trend' THEN json_array(menu,region,model_id,product_id,detail_token) ELSE series_key END`;
 
+// D1은 한 단계의 UNION을 5개 SELECT로 제한하므로 순위 묶음은 괄호로 나눠 잇는다.
 // 요약 테이블을 두 번 읽는다: 일별 합계, 그리고 브라우저+시리즈 묶음 하나로 전체 고유 수, 산출물 TOP,
 // 보조 선택 TOP을 함께 계산한다. 결과는 원시 이벤트로 계산하던 때와 같다.
 export async function statistics(db,scope){
@@ -265,19 +266,19 @@ export async function statistics(db,scope){
     query(`, pairs AS MATERIALIZED (SELECT visitor_key,menu,model_id,MAX(model_label) AS model_label,product_id,
       MAX(product_label) AS product_label,region,run_utc,detail_token,MAX(detail_label) AS detail_label,
       visitor_key||${LOOK} AS look FROM filtered WHERE outcome='view' GROUP BY visitor_key,series_key,view_context='trend')
-      SELECT 'top' AS kind,menu,model_id,MAX(model_label) AS model_label,product_id,MAX(product_label) AS product_label,region,
+      SELECT * FROM (SELECT 'top' AS kind,menu,model_id,MAX(model_label) AS model_label,product_id,MAX(product_label) AS product_label,region,
         NULL AS detail_token,NULL AS detail_label,COUNT(DISTINCT look) AS series_views,COUNT(DISTINCT visitor_key) AS users,
         COUNT(DISTINCT run_utc) AS cycles FROM pairs GROUP BY menu,model_id,product_id,region
       UNION ALL SELECT 'detail',menu,NULL,NULL,product_id,MAX(product_label),region,detail_token,MAX(detail_label),
         COUNT(DISTINCT look),COUNT(DISTINCT visitor_key),COUNT(DISTINCT model_id) FROM pairs WHERE detail_token<>''
         GROUP BY menu,region,product_id,detail_token
       UNION ALL SELECT 'menu',menu,NULL,NULL,NULL,NULL,NULL,NULL,NULL,COUNT(DISTINCT look),COUNT(DISTINCT visitor_key),NULL FROM pairs GROUP BY menu
-      UNION ALL SELECT 'aux',menu,NULL,NULL,product_id,MAX(product_label),region,NULL,NULL,
+      ) UNION ALL SELECT * FROM (SELECT 'aux' AS kind,menu,NULL,NULL,product_id,MAX(product_label),region,NULL,NULL,
         COUNT(DISTINCT look),COUNT(DISTINCT visitor_key),COUNT(DISTINCT model_id) FROM pairs WHERE detail_token<>''
         GROUP BY menu,region,product_id
       UNION ALL SELECT 'mode',view_context,NULL,NULL,NULL,NULL,NULL,NULL,NULL,
         COUNT(DISTINCT visitor_key||${LOOK}),COUNT(DISTINCT visitor_key),NULL FROM filtered WHERE outcome='view' GROUP BY view_context
-      UNION ALL SELECT 'total',NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,COUNT(DISTINCT look),COUNT(DISTINCT visitor_key),NULL FROM pairs`)
+      UNION ALL SELECT 'total',NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,COUNT(DISTINCT look),COUNT(DISTINCT visitor_key),NULL FROM pairs)`)
   ]);
   const daily=dailyResult.results,rows=groupResult.results;
   const sum=key=>daily.reduce((total,item)=>total+Number(item[key]||0),0);

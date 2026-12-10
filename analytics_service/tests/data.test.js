@@ -308,6 +308,22 @@ test('view mode migration keeps already collected rows and the rollup trigger',a
  const {modes,overview}=await statistics(db,scope);
  assert.equal(overview.views,2);assert.deepEqual(modes.map(item=>item.series_views),[0,1,1,0]);
 });
+// D1은 compound SELECT 항을 5개까지만 받는다(일반 SQLite는 500개라 시험에서 드러나지 않는다).
+function compoundTerms(sql){
+ const stack=[1];let most=1;
+ for(const [token] of sql.matchAll(/\(|\)|\b(?:UNION|INTERSECT|EXCEPT)\b/gi)){
+  if(token==='(') stack.push(1);else if(token===')') stack.pop();else most=Math.max(most,++stack[stack.length-1]);
+ }
+ return most;
+}
+test('every dashboard query stays within the D1 compound SELECT limit',async()=>{
+ const db=database(),statements=[],traced={...db,prepare(sql){statements.push(sql);return db.prepare(sql);}};
+ await insert(db,{...event(),visitor_key:'a'.repeat(64),session_key:'s',series_key:'k'}).run();
+ const scope=filters(new URL('https://test/?start=2026-11-17&end=2026-11-17&model_id=gfs'),now);
+ await statistics(traced,scope);await users(traced,scope);await history(traced,scope,null,10);await groupedHistory(traced,scope,null,10);
+ assert(statements.length>4);
+ for(const sql of statements) assert(compoundTerms(sql)<=5,sql.slice(0,80));
+});
 test('analysis and edit time sliders count once and make one history row listing the times',async()=>{
  const db=database(),scope=filters(new URL('https://test/?start=2026-11-17&end=2026-11-17'),now),key='a'.repeat(64);
  let index=0;
