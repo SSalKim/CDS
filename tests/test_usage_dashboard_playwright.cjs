@@ -31,6 +31,16 @@ await add('a','skewt-old',{region:'skew',product_id:'skewt',product_label:'예�
 // 같은 브라우저, 모델, 런, 산출물에서 지점만 다르면 -> 보조 목록이 있는 기록 한 행.
 await add('b','skewt-busan',{region:'skew',product_id:'skewt',product_label:'예상단열선도',detail_token:'47159',detail_label:'지점 159 부산'});
 await add('b','skewt',{region:'skew',product_id:'skewt',product_label:'예상단열선도',detail_token:'47108',detail_label:'지점 108 서울'});
+// 보기 방식별로 한 번에 본 것은 한 줄: 모델 3개 비교, 산출물 2개 종합분석, cycle 3개 예측경향.
+for(const [model_id,region] of [['gfs','asia'],['ecmwf','asia'],['kim_ldps','hkor']])
+  await add('d','mc-'+model_id,{view_mode:'compare',screen_category:'asia',model_id,region,product_id:'wnd850',product_label:'850 바람'});
+await add('d','ov-gph',{view_mode:'overview',model_id:'gfs'});
+await add('d','ov-skew',{view_mode:'overview',model_id:'gfs',region:'skew',product_id:'skewt',product_label:'예상단열선도',detail_token:'47108',detail_label:'지점 108 서울'});
+for(const [index,run_utc] of ['2026-11-18T00:00:00Z','2026-11-17T18:00:00Z','2026-11-17T12:00:00Z'].entries())
+  await add('d','tr-'+index,{view_mode:'trend',model_id:'ukmo',run_utc,forecast_hour:24+index*6});
+// 분석장 슬라이더로 자료시각 3개를 넘김: 1회, 한 줄.
+for(const [index,run_utc] of ['2026-11-18T00:00:00Z','2026-11-17T21:00:00Z','2026-11-17T18:00:00Z'].entries())
+  await add('e','an-'+index,{menu:'analysis',model_id:'kim_anal',product_id:'surf',product_label:'지상',run_utc,valid_utc:run_utc,forecast_hour:null});
 const env={DB:db,LOCAL_PREVIEW:'true',ASSETS:{async fetch(request){const name=new URL(request.url).pathname;const file=path.join(root,'analytics_service/web',name==='/'?'index.html':name.slice(1));
   return new Response(fs.readFileSync(file),{headers:{'Content-Type':types[path.extname(file)]}});}}};
 const browser=await chromium.launch({headless:true,channel:process.env.PLAYWRIGHT_CHANNEL||'msedge'});
@@ -52,37 +62,50 @@ try{
   await page.locator('#topRows tr').first().waitFor();
   const text=await page.locator('main').textContent();
   assert(!text.includes('GDAPS_KIM'),'Old catalog name must not appear');
-  assert.deepEqual(await page.locator('#topRows tr').evaluateAll(rows=>rows.map(row=>[...row.cells].slice(1,5).map(c=>c.textContent))),
-    [['예보장','KIM_GDAPS','예상단열선도','예상단열선도'],['예보장','KIM_GDAPS','기본예상도','500 고도'],['분석장','KIM_ANAL','분석일기도','지상']]);
-  assert.deepEqual(await page.locator('select[name=model_id] option').allTextContents(),['전체 모델','KIM_GDAPS','KIM_ANAL']);
+  const topModels=await page.locator('#topRows tr td:nth-child(3)').allTextContents();
+  const topCount=topModels.length;
+  assert(['KIM_GDAPS','GFS','ECMWF','KIM_LDAPS','UKUM','KIM_ANAL'].every(name=>topModels.includes(name)));
   // 조회가 없어도 대분류 메뉴 다섯 개 모두를 뷰어 순서로.
-  assert.deepEqual(await page.locator('.menu-tile span').allTextContents(),['편집일기도','분석장','예보장','위험기상','앙상블']);
-  assert.deepEqual(await page.locator('.menu-tile strong').allTextContents(),['0','1','5','0','0']);
+  assert.deepEqual(await page.locator('#menuTiles span').allTextContents(),['편집일기도','분석장','예보장','위험기상','앙상블']);
+  assert.deepEqual(await page.locator('#modeTiles span').allTextContents(),['기본','모델비교','종합분석','예측경향']);
+  assert.deepEqual(await page.locator('#modeTiles strong').allTextContents(),['6','4','2','1']);
   assert.deepEqual(await page.locator('select[name=category] optgroup').evaluateAll(groups=>groups.map(group=>group.label)),['편집일기도','분석장','예보장','위험기상','앙상블']);
   assert.equal(await page.locator('select[name=category] option[value="forecast:city"]').textContent(),'연직시계열');
   // 분류 필터는 그 메뉴의 드롭다운 항목으로 좁히고, 메뉴 타일은 메뉴 필터를 켜고 끈다.
-  await page.locator('select[name=category]').selectOption('forecast:skew');await page.waitForFunction(()=>document.querySelectorAll('#topRows tr').length===1);
+  await page.locator('select[name=category]').selectOption('forecast:skew');await page.waitForFunction(()=>document.querySelectorAll('#topRows tr').length===2);
   assert.equal(await page.locator('select[name=menu]').inputValue(),'forecast');
   assert.deepEqual(await page.locator('select[name=category] optgroup').evaluateAll(groups=>groups.map(group=>group.label)),['예보장']);
   assert.match(await page.locator('#export').getAttribute('href'),/menu=forecast&region=skew/);
   await page.locator('select[name=category]').selectOption('');await page.locator('select[name=menu]').selectOption('');
-  await page.waitForFunction(()=>document.querySelectorAll('#topRows tr').length===3);
+  await page.waitForFunction(()=>document.querySelectorAll('#topRows tr').length>3);
   await page.locator('.menu-tile',{hasText:'분석장'}).click();await page.waitForFunction(()=>document.querySelectorAll('#topRows tr').length===1);
   assert.equal(await page.locator('.menu-tile.selected span').textContent(),'분석장');
-  await page.locator('.menu-tile',{hasText:'분석장'}).click();await page.waitForFunction(()=>document.querySelectorAll('#topRows tr').length===3);
-  assert.match(await page.locator('#viewsNote').textContent(),/비교 화면 1회/);
+  await page.locator('.menu-tile',{hasText:'분석장'}).click();await page.waitForFunction(()=>document.querySelectorAll('#topRows tr').length>3);
+  assert.match(await page.locator('#viewsNote').textContent(),/비교 화면 4회/);
+  await page.locator('#modeTiles .menu-tile',{hasText:'예측경향'}).click();await page.waitForFunction(()=>document.querySelectorAll('#topRows tr').length===1);
+  assert.equal(await page.locator('select[name=mode]').inputValue(),'trend');
+  await page.locator('#modeTiles .menu-tile',{hasText:'예측경향'}).click();await page.waitForFunction(count=>document.querySelectorAll('#topRows tr').length===count,topCount);
   assert.deepEqual(await page.locator('#detailRows tr').evaluateAll(rows=>rows.map(row=>[...row.cells].slice(1,5).map(c=>c.textContent))),
-    [['예보장','예상단열선도','예상단열선도','지점 159 부산'],['예보장','예상단열선도','예상단열선도','지점 108 서울']]);
+    [['예보장','예상단열선도','예상단열선도','지점 108 서울[2]']],'one row per product');
   await page.screenshot({path:path.join(output,'overview-desktop.png'),fullPage:true});
 
   await page.getByRole('button',{name:'전체 조회 이력',exact:true}).click();
-  const button=page.locator('.lead-count');await button.waitFor();
-  assert.equal(await button.textContent(),'[40]');
+  const button=page.locator('.lead-count').filter({hasText:'[40]'});await button.waitFor();
   assert.match(await page.locator('#historyRows').textContent(),/지점 108 서울/);
-  assert.equal(await page.locator('#historyRows tr').count(),5,'Station-only differences share one row');
-  assert.match(await page.locator('#historyRows').textContent(),/예보장 › 예상단열선도 · 단일 · 지점 108 서울/);
-  assert.match(await page.locator('#historyRows').textContent(),/분석장 › 분석일기도 · 단일/);
-  const aux=page.locator('.detail-count');assert.equal(await aux.count(),1);assert.equal(await aux.textContent(),'[2]');
+  assert.equal(await page.locator('#historyRows tr').count(),9,'Station-only differences share one row; one row per mode view');
+  assert.match(await page.locator('#historyRows').textContent(),/예보장 › 예상단열선도 · 지점 108 서울/);
+  assert.match(await page.locator('#historyRows').textContent(),/분석장 › 분석일기도/);
+  const rowOf=mode=>page.locator('#historyRows tr').filter({has:page.locator('td:nth-child(5)',{hasText:mode})});
+  const cells=async mode=>(await rowOf(mode).locator('td').allTextContents()).slice(5,9);
+  assert.equal(await rowOf('모델비교').count(),2);assert.equal((await rowOf('모델비교').filter({hasText:'GFS'}).locator('td').allTextContents())[5],'GFS, ECMWF, KIM_LDAPS');
+  assert.equal(await rowOf('종합분석').count(),1);assert.match((await cells('종합분석'))[1],/^500 고도, 예상단열선도 \(지점 108 서울\)예보장 › 기본예상도, 예상단열선도$/);
+  assert.equal(await rowOf('예측경향').count(),1);assert.match((await cells('예측경향'))[2],/\[3\]$/);
+  await rowOf('예측경향').locator('.run-count').click();
+  assert.deepEqual(await page.locator('.lead-tooltip .lead-list b').allTextContents(),['2026-11-18 00:00 UTC','2026-11-17 18:00 UTC','2026-11-17 12:00 UTC']);
+  await page.keyboard.press('Escape');
+  const slid=page.locator('#historyRows tr').filter({hasText:'KIM_ANAL'}).filter({has:page.locator('.run-count')});
+  assert.match((await slid.locator('td').allTextContents())[7],/^2026-11-18 00:00\[3\]$/);
+  const aux=rowOf('기본').locator('.detail-count');assert.equal(await aux.count(),1);assert.equal(await aux.textContent(),'[2]');
   assert.equal(await page.locator('#historyRows tr').filter({has:aux}).locator('.lead-count').count(),0,'Same lead: no lead list');
   await aux.hover();await popup(page).waitFor();
   assert.deepEqual(await page.locator('.lead-tooltip .lead-list b').allTextContents(),['지점 108 서울','지점 159 부산']);
@@ -115,7 +138,7 @@ try{
   const phone=await open({viewport:{width:390,height:780},hasTouch:true,isMobile:true});
   assert.equal(await phone.locator('[data-tab=history]').getAttribute('aria-selected'),'false');
   await phone.getByRole('button',{name:'전체 조회 이력',exact:true}).tap();
-  const tapTarget=phone.locator('.lead-count');await tapTarget.waitFor();await tapTarget.scrollIntoViewIfNeeded();
+  const tapTarget=phone.locator('.lead-count').filter({hasText:'[40]'});await tapTarget.waitFor();await tapTarget.scrollIntoViewIfNeeded();
   await tapTarget.tap();await popup(phone).waitFor();
   const box=await popup(phone).boundingBox();
   assert(box.x>=0&&box.x+box.width<=390&&box.y>=0&&box.y+box.height<=780,'Popup fits the phone viewport');

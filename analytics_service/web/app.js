@@ -67,6 +67,20 @@ function editNickname(td,key,nickname){
     }catch(error){$('error').textContent=error.message;$('error').hidden=false;save.disabled=false;}
   };
 }
+function showTiles(id,items,field,labelKey,title,onSelect){
+  const box=$(id);box.replaceChildren();
+  for(const item of items||[]){
+    const tile=document.createElement('button');tile.type='button';tile.className='menu-tile';
+    const active=form.elements[field].value===item[field];tile.classList.toggle('selected',active);tile.setAttribute('aria-pressed',String(active));
+    tile.title=active?title+' 필터 해제':item[labelKey]+'만 보기';
+    const name=document.createElement('span');name.textContent=item[labelKey];
+    const value=document.createElement('strong');value.textContent=number(item.series_views);
+    const users=document.createElement('small');users.textContent=number(item.users)+' 브라우저';
+    tile.append(name,value,users);
+    tile.onclick=()=>{form.elements[field].value=active?'':item[field];onSelect?.();void refresh();};
+    box.append(tile);
+  }
+}
 function showStats(data){
   const o=data.overview;
   $('views').textContent=number(o.views);$('usersCount').textContent=number(o.users);$('series').textContent=number(o.series_views);$('missing').textContent=number(o.missing);$('load').textContent=o.average_load_ms===null?'-':(o.average_load_ms/1000).toFixed(1)+'초';
@@ -82,22 +96,15 @@ function showStats(data){
   const details=$('detailRows');details.replaceChildren();
   (data.details||[]).forEach((item,index)=>{const tr=document.createElement('tr');cell(tr,index+1,'rank');
     [item.menu_label||menuName(item.menu),categoryOf(item),item.product_label||item.product_id].forEach(value=>cell(tr,value));
-    const detail=cell(tr,item.detail_label||item.detail_token);if(!item.detail_label)detail.title='선택값 이름 수집 전 기록 (코드: '+item.detail_token+')';
+    const options=item.options||[],first=options[0]||{};
+    const detail=cell(tr,detailText(first));if(!first.label)detail.title='선택값 이름 수집 전 기록 (코드: '+first.token+')';
+    if(options.length>1)detail.append(listButton('detail-count',options.length,`보조 선택 ${options.length}개 목록`,
+      {title:`보조 선택 ${options.length}개 · 조회순`,name:'보조 선택',rows:options.map(entry=>({main:detailText(entry),sub:`${number(entry.views)}회`}))}));
     [number(item.series_views),number(item.users),number(item.models)].forEach(value=>cell(tr,value,'num'));details.append(tr);});
   if(!(data.details||[]).length)empty(details,8);
-  // 대분류 메뉴 타일: 누르면 그 메뉴로 거르고, 다시 누르면 해제.
-  const menus=$('menuTiles');menus.replaceChildren();
-  for(const item of data.menus||[]){
-    const tile=document.createElement('button');tile.type='button';tile.className='menu-tile';
-    const active=form.elements.menu.value===item.menu;tile.classList.toggle('selected',active);tile.setAttribute('aria-pressed',String(active));
-    tile.title=active?'대분류 필터 해제':item.menu_label+'만 보기';
-    const name=document.createElement('span');name.textContent=item.menu_label;
-    const value=document.createElement('strong');value.textContent=number(item.series_views);
-    const users=document.createElement('small');users.textContent=number(item.users)+' 브라우저';
-    tile.append(name,value,users);
-    tile.onclick=()=>{form.elements.menu.value=active?'':item.menu;buildCategories();void refresh();};
-    menus.append(tile);
-  }
+  // 대분류·보기 방식 타일: 누르면 그것만 거르고, 다시 누르면 해제.
+  showTiles('menuTiles',data.menus,'menu','menu_label','대분류',buildCategories);
+  showTiles('modeTiles',data.modes,'mode','mode_label','보기 방식');
   const bars=$('dailyBars');bars.replaceChildren();const max=Math.max(1,...data.daily.map(x=>x.views));
   for(const item of data.daily){const wrap=document.createElement('div');wrap.className='bar-item';wrap.title=`${item.day}: ${number(item.views)}회 / ${number(item.users)} 브라우저`;
     const value=document.createElement('span');value.textContent=number(item.views);const bar=document.createElement('div');bar.className='bar';bar.style.height=(item.views/max*76)+'px';const label=document.createElement('span');label.textContent=item.day.slice(5);wrap.append(value,bar,label);bars.append(wrap);}
@@ -183,20 +190,48 @@ function listButton(className,count,label,spec){
   return button;
 }
 const detailText=entry=>entry.label||entry.detail_label||entry.token||entry.detail_token||'';
+const MODE_NAMES={single:'기본',compare:'모델비교',overview:'종합분석',trend:'예측경향'};
+const unique=values=>[...new Set(values.filter(Boolean))];
 function forecastCell(tr,item){
-  const list=item.forecasts||[{hour:item.forecast_hour,valid_utc:item.valid_utc}];
+  const all=item.forecasts||[{hour:item.forecast_hour,valid_utc:item.valid_utc}];
+  // 비교·종합분석은 한 화면의 칸마다 기록이 있으므로 같은 예측시간은 한 번만 센다.
+  const single=(item.view_mode||'single')==='single';
+  const list=[...new Map(all.map(entry=>[[entry.run_utc,entry.hour,single?entry.detail_token:''].join('|'),entry])).values()];
   const td=cell(tr,lead(list[0]?.hour));
   // 한 행에 보조 선택이 여러 개일 수 있다. 리드 자체가 다를 때만 리드 목록을 띄운다.
   if(list.length>1&&new Set(list.map(entry=>String(entry.hour))).size>1){
-    const several=(item.details||[]).length>1;
+    const several=single&&(item.details||[]).length>1;
     const rows=list.map(entry=>({mono:true,main:lead(entry.hour),sub:[several?detailText(entry):'',entry.valid_utc?date(entry.valid_utc).slice(5)+' KST':''].filter(Boolean).join(' · ')}));
     td.append(listButton('lead-count',list.length,`조회 ${list.length}장, 예측시간 목록`,{title:`예측시간 ${list.length}장 · 조회순`,name:'예측시간',rows}));
   }
 }
+const runsOf=item=>(item.runs||[]).map(entry=>entry.id).sort().reverse();
+// 예측경향과 분석장·편집일기도는 한 행에 초기시각이 여럿이다. 최신 것을 적고 나머지는 [n] 목록으로.
+function runCell(tr,item){
+  const runs=runsOf(item);
+  const td=cell(tr,date(runs[0]||item.run_utc,'UTC'));
+  if(runs.length>1)td.append(listButton('run-count',runs.length,`초기시각 ${runs.length}개 목록`,
+    {title:`초기시각 ${runs.length}개 · 최신순`,name:'초기시각',rows:runs.map(run=>({mono:true,main:date(run,'UTC')+' UTC'}))}));
+}
+// 유효시각은 적은 초기시각의 것.
+const shownValid=item=>item.forecasts?.find(entry=>entry.run_utc===runsOf(item)[0])?.valid_utc||item.forecasts?.[0]?.valid_utc||item.valid_utc;
+// 모델비교로 함께 본 모델은 접지 않고 모두 적는다.
+function modelCell(tr,item){
+  const names=unique((item.models||[]).map(entry=>entry.label||entry.id));
+  if(names.length<2){cell(tr,names[0]||item.model_label||item.model_id);return;}
+  const td=cell(tr,names.join(', '),'wrap');td.title=`${names.length}개 모델 비교`;
+}
 function productCell(tr,item){
-  const product=cell(tr,item.product_label||item.product_id);const sub=document.createElement('span');sub.className='secondary';
-  const details=item.details?.length?item.details:(item.detail_token?[{token:item.detail_token,label:item.detail_label}]:[]);
-  sub.textContent=[[item.menu_label||menuName(item.menu),categoryOf(item)].filter(Boolean).join(' › '),item.view_context==='compare'?'비교':'단일',details[0]?detailText(details[0]):''].filter(Boolean).join(' · ');
+  const overview=item.view_mode==='overview'&&item.products?.length>0;
+  // 종합분석: 함께 본 산출물을 모두 적고, 지점 등은 산출물 옆에 붙인다.
+  const name=overview
+    ?item.products.map(entry=>entry.details?.length?`${entry.label} (${entry.details.join(', ')})`:entry.label).join(', ')
+    :item.product_label||item.product_id;
+  const product=cell(tr,name,overview?'wrap':'');
+  const sub=document.createElement('span');sub.className='secondary';
+  const details=overview?[]:item.details?.length?item.details:(item.detail_token?[{token:item.detail_token,label:item.detail_label}]:[]);
+  const category=overview?unique(item.products.map(entry=>entry.category_label||categoryName(item.menu,entry.region))).join(', '):categoryOf(item);
+  sub.textContent=[[item.menu_label||menuName(item.menu),category].filter(Boolean).join(' › '),details[0]?detailText(details[0]):''].filter(Boolean).join(' · ');
   if(details.length)product.title='보조 선택: '+details.map(detailText).join(', ');
   if(details.length>1){
     const rows=details.map(entry=>({main:detailText(entry),sub:entry.views>1?`${number(entry.views)}회`:''}));
@@ -215,11 +250,11 @@ function showHistory(data,append){
   for(const item of data.rows){const tr=document.createElement('tr');const stamp=cell(tr,date(item.occurred_at,'Asia/Seoul',true));
     if(item.view_count>1)stamp.title=date(item.first_seen,'Asia/Seoul',true)+' ~ '+date(item.occurred_at,'Asia/Seoul',true);
     userButton(tr,item.visitor_key,item.nickname);
-    cell(tr,item.ip_address||'기록 없음','ip-address');cell(tr,locationLabel(item));cell(tr,item.model_label||item.model_id);
-    productCell(tr,item);
-    cell(tr,date(item.run_utc,'UTC'));forecastCell(tr,item);
-    cell(tr,date(item.forecasts?.[0]?.valid_utc||item.valid_utc));cell(tr,device(item.device_class));cell(tr,item.outcome==='view'?'조회':'미표출');body.append(tr);}
-  if(!body.children.length)empty(body,11);cursor=data.next;$('more').hidden=!cursor;
+    cell(tr,item.ip_address||'기록 없음','ip-address');cell(tr,locationLabel(item));
+    cell(tr,MODE_NAMES[item.view_mode]||'기본');modelCell(tr,item);productCell(tr,item);
+    runCell(tr,item);forecastCell(tr,item);
+    cell(tr,date(shownValid(item)));cell(tr,device(item.device_class));cell(tr,item.outcome==='view'?'조회':'미표출');body.append(tr);}
+  if(!body.children.length)empty(body,12);cursor=data.next;$('more').hidden=!cursor;
 }
 async function refresh(append=false){
   if(busy)return;busy=true;$('error').hidden=true;$('status').textContent='불러오는 중';

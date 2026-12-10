@@ -101,6 +101,12 @@ catch(error){/* 통계 전송이 차트 표시를 방해하면 안 되며, 오�
 finally{sending=false;schedule();}
 }
 
+// 화면의 보기 방식. 예측경향은 슬라이더·달력을 하나로, 그 밖의 단일 화면 변형(nmsc 등)은 기본으로 본다.
+function viewMode(context){
+if(context==='compare' || context==='overview') return context;
+return String(context || '').startsWith('trend') ? 'trend' : 'single';
+}
+
 function record(name,params){
 if(!['cds_product_view','cds_product_missing'].includes(name) || !endpoint() || !isAllowed()) return;
 if(document.visibilityState==='hidden' || queue.length>=100 || !window.crypto?.randomUUID) return;
@@ -112,6 +118,7 @@ product_label:clean(params.product_label || params.product_name),model_id:clean(
 model_label:clean(params.model_name,80),run_utc:clean(params.run_utc,30),valid_utc:clean(params.valid_utc,30),
 forecast_hour:params.forecast_hour!==undefined && Number.isFinite(lead) ? lead : null,
 detail_token:clean(params.detail_token,60),detail_label:clean(params.detail_label,80),view_context:params.view_context==='compare' ? 'compare' : 'single',
+view_mode:viewMode(params.view_context),screen_category:clean(params.screen_category,40),
 image_source:clean(params.image_source,60),loaded_count:Number(params.loaded_count || 0),
 expected_count:Number(params.url_count || 0),load_ms:Number.isFinite(params.load_ms) ? params.load_ms : null,
 device_class:deviceClass()};

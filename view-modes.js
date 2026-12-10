@@ -234,6 +234,7 @@ product:getOverviewProductForModel(selection,currentModel),
 runUTC,
 leadOffset:0,
 detailToken:selection.aux || null,
+detailLabel:selection.auxLabel || '',
 label:productLabel+auxSuffix,
 timelineLabel:(product?.label || selection.id)+auxSuffix
 };
