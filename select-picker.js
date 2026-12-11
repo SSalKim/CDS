@@ -8,6 +8,8 @@
 - 여러 개 고르기(종합분석)는 등록할 때 넘긴 multi() 설정으로 켠다: 체크박스는 오른쪽 끝,
   목록 위에는 지금 펼친 목록 밖에서 고른 항목을 한 줄씩 보여 주고 x로 뺄 수 있다.
 - 목록 높이는 창 높이의 70%까지. 휴대폰 세로 화면에서는 아래에서 올라오는 시트로 연다.
+- 휴대폰에서 여러 개 고르기는 아래 '확인' 버튼으로만 닫는다. 시트가 커서 바깥을 누르려다
+  뒤의 다른 버튼이 눌리는 일이 잦았다. 그 밖의 휴대폰 목록도 바깥 누름이 뒤 버튼으로 새지 않게 한다.
 */
 const MOBILE_QUERY='(max-width: 700px) and (orientation: portrait)';
 const MAX_HEIGHT_RATIO=.7;
@@ -81,10 +83,11 @@ return row;
 
 function render(){
 if(!current) return;
-let {select,panel,list,head,pinned,config}=current;
+let {select,panel,list,head,pinned,foot,config}=current;
 let multi=config.multi?.() || null;
 current.multiActive=!!multi;
 panel.classList.toggle('multi',!!multi);
+foot.hidden=!(multi && isMobile());
 
 head.replaceChildren();
 pinned.replaceChildren();
@@ -217,12 +220,31 @@ pinned.className='select-picker-pinned-list';
 let list=document.createElement('div');
 list.className='select-picker-list';
 list.setAttribute('role','listbox');
-panel.append(head,pinned,list);
+let foot=document.createElement('div');
+foot.className='select-picker-foot';
+foot.hidden=true;
+let done=document.createElement('button');
+done.type='button';
+done.className='select-picker-done';
+done.textContent='확인';
+done.addEventListener('click',event=>{event.stopPropagation();close({focus:false});});
+foot.appendChild(done);
+panel.append(head,pinned,list,foot);
 layer.append(backdrop,panel);
 
-// 바깥을 누르면 닫는다. 누른 곳이 다른 드롭다운이면 한 번에 그 목록을 연다.
+// 휴대폰: 여러 개 고르기는 바깥을 눌러도 닫지 않고(확인 버튼으로 닫음), 한 개 고르기는
+// 누름이 끝난(click) 뒤에 닫아 그 누름이 뒤에 있던 버튼으로 넘어가지 않게 한다.
+backdrop.addEventListener('click',event=>{
+event.preventDefault();
+event.stopPropagation();
+if(!isMobile() || !current || current.layer!==layer) return;
+if(current.multiActive) return;
+close({focus:false});
+});
+// PC: 바깥을 누르면 닫는다. 누른 곳이 다른 드롭다운이면 한 번에 그 목록을 연다.
 backdrop.addEventListener('pointerdown',event=>{
 event.preventDefault();
+if(isMobile()) return;
 close({focus:false});
 let target=document.elementFromPoint(event.clientX,event.clientY);
 let next=target?.closest?.('select') || target?.closest?.('.trend-valid')?.querySelector('select');
@@ -251,7 +273,7 @@ void activate(event.target.closest('.select-picker-option'));
 let onResize=()=>position();
 global.addEventListener('resize',onResize,{passive:true});
 document.body.appendChild(layer);
-current={layer,panel,head,pinned,list,select,config,multiActive:false,cleanup:()=>{
+current={layer,panel,head,pinned,list,foot,select,config,multiActive:false,cleanup:()=>{
 global.removeEventListener('resize',onResize);
 }};
 select.setAttribute('aria-expanded','true');
