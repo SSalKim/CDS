@@ -6932,7 +6932,7 @@ select option.unsupported-option{
 .view-mode-option:focus-visible{outline:2px solid #2563eb;outline-offset:-2px;}
 @media (max-width: 700px) and (orientation: portrait){
   /* 휴대폰: 분석 모드는 맨 윗줄 가로 한 줄(4칸), 모델 버튼은 그 아래에서 폭 전체를 쓴다. */
-  .app-shell .model-grid:has(> .view-mode-section){grid-template-columns:repeat(5,minmax(0,1fr));}
+  .app-shell .model-grid:has(> .view-mode-section){grid-template-columns:repeat(10,minmax(0,1fr));}
   .app-shell .model-grid > .view-mode-section{grid-column:1 / -1;grid-row:1;display:flex;flex-direction:row;align-items:center;gap:6px;margin:0 !important;padding:0 !important;border:none !important;}
   .app-shell .model-grid > .view-mode-section > .model-section-title{flex:none !important;width:auto !important;min-width:0 !important;white-space:nowrap;}
   .app-shell .view-mode-radio{flex:1 1 auto;flex-direction:row;min-width:0;}
@@ -6941,16 +6941,24 @@ select option.unsupported-option{
   .app-shell .view-mode-option:first-child{border-left:0;}
   .app-shell .view-mode-option.active{border-left-color:#eef2f7;border-bottom-color:#2563eb;}
   .app-shell .view-mode-option:first-child.active{border-left-color:transparent;}
-  .app-shell .model-grid:has(> .view-mode-section) > .model-section[data-model-group="global"]{grid-column:1 / span 3;grid-row:2;}
-  .app-shell .model-grid:has(> .view-mode-section) > .model-section[data-model-group="regional"]{grid-column:4;grid-row:2;}
-  .app-shell .model-grid:has(> .view-mode-section) > .model-section[data-model-group="local"]{grid-column:5;grid-row:2;}
-  .app-shell .model-grid:has(> .view-mode-section) > .model-section[data-model-group="nowcast"]{grid-column:1;grid-row:3;}
-  .app-shell .model-grid:has(> .view-mode-section) > .model-section[data-model-group="ended"]{grid-column:2 / 6;grid-row:3;}
-  .app-shell .model-grid:has(> .view-mode-section) > .model-section[data-model-group="gens"]{grid-column:1 / span 2;}
-  .app-shell .model-grid:has(> .view-mode-section) > .model-section[data-model-group="lens"]{grid-column:3;}
-  .app-shell .model-grid:has(> .view-mode-section) > .model-section[data-model-group="ended_ens"]{grid-column:4 / 6;}
-  .app-shell .model-grid:has(> .view-mode-section) > .model-section[data-model-group="model_analysis"]{grid-column:1 / span 3;}
-  .app-shell .model-grid:has(> .view-mode-section) > .model-section[data-model-group="ended_analysis"]{grid-column:4 / 6;}
+  .app-shell .model-grid:has(> .view-mode-section) > .model-section[data-model-group="global"]{grid-column:1 / span 6;grid-row:2;}
+  .app-shell .model-grid:has(> .view-mode-section) > .model-section[data-model-group="regional"]{grid-column:7 / span 2;grid-row:2;}
+  .app-shell .model-grid:has(> .view-mode-section) > .model-section[data-model-group="local"]{grid-column:9 / span 2;grid-row:2;}
+  .app-shell .model-grid:has(> .view-mode-section) > .model-section[data-model-group="nowcast"]{grid-column:1 / span 2;grid-row:3;}
+  .app-shell .model-grid:has(> .view-mode-section) > .model-section[data-model-group="ended"]{grid-column:3 / 11;grid-row:3;}
+  .app-shell .model-grid:has(> .view-mode-section) > .model-section[data-model-group="gens"]{grid-column:1 / span 4;}
+  .app-shell .model-grid:has(> .view-mode-section) > .model-section[data-model-group="lens"]{grid-column:5 / span 2;}
+  .app-shell .model-grid:has(> .view-mode-section) > .model-section[data-model-group="ended_ens"]{grid-column:7 / 11;}
+  .app-shell .model-grid:has(> .view-mode-section) > .model-section[data-model-group="model_analysis"]{grid-column:1 / span 6;}
+  .app-shell .model-grid:has(> .view-mode-section) > .model-section[data-model-group="ended_analysis"]{grid-column:7 / 11;}
+  /* 레이더 실황감시·태풍 모델예측은 한 줄에 반씩. 위 구분선은 두 칸 사이 틈까지 이어 전체 폭으로 보이게 한다. */
+  .app-shell .model-grid:has(> .view-mode-section) > .radar-analysis-section{grid-column:1 / span 5;position:relative;}
+  .app-shell .model-grid:has(> .view-mode-section) > .typhoon-guidance-section{grid-column:6 / span 5;}
+  .app-shell .model-grid:has(> .view-mode-section) > .radar-analysis-section + .typhoon-guidance-section{grid-row:auto;}
+  .app-shell .model-grid:has(> .view-mode-section) > .radar-analysis-section::after{content:'';position:absolute;top:-1px;left:100%;width:4px;height:1px;background:var(--line);}
+  .app-shell .model-grid:has(> .view-mode-section) > .radar-analysis-section:last-child,
+  .app-shell .model-grid:has(> .view-mode-section) > .typhoon-guidance-section:not(.radar-analysis-section + .typhoon-guidance-section){grid-column:1 / -1;}
+  .app-shell .model-grid:has(> .view-mode-section) > .radar-analysis-section:last-child::after{display:none;}
 }
 
 /* 툴팁 공통 디자인: 흰 반투명 바탕, 검은 글자, 강조는 진한 파랑 */
