@@ -13,7 +13,8 @@ const EXHAUSTIVE_LIMIT=12;  // 이 개수까지는 모든 줄 나눔을 따져 �
 const MIN_TARGET_HEIGHT=60;
 const WIDE_RATIO=1.8;            // 가운데 비율의 이만큼 이상이면 '가로로 긴' 이미지
 const WIDE_SHARE_PENALTY=0.85;
-const ROW_BALANCE_POWER=0.5;      // 줄 높이 차이를 얼마나 싫어할지(0이면 무시)    // 가로로 긴 이미지가 다른 이미지와 한 줄을 나눌 때 점수 비율
+const ROW_BALANCE_POWER=0.5;      // 줄 높이 차이를 얼마나 싫어할지(0이면 무시)
+const PAIRED_BONUS=1.15;          // 가로로 긴 이미지 한 장 + 일반 이미지가 줄마다 같은 구성으로 놓일 때 점수 비율
 
 // 줄 나눔 후보: 각 줄의 시작 번호 목록.
 function* allPartitions(n){
@@ -49,11 +50,49 @@ if(!seen.has(key)){seen.add(key);out.push(starts);}
 return out;
 }
 
-function evaluate(items,starts,{width,height,gap,contain}){
+// 가로로 긴 이미지: 비율이 뚜렷이 두 무리로 갈릴 때(가장 큰 틈이 WIDE_RATIO배 이상) 위쪽 무리.
+// 비율이 고르게 퍼져 있으면 아무것도 '가로로 긴' 것으로 보지 않는다.
+function wideFlags(items){
+let sorted=items.map(item=>item.aspect).sort((a,b)=>a-b);
+let cut=Infinity,jump=WIDE_RATIO;
+for(let i=1;i<sorted.length;i++){
+if(sorted[i]/sorted[i-1]>=jump){jump=sorted[i]/sorted[i-1];cut=sorted[i];}
+}
+return items.map(item=>item.aspect>=cut);
+}
+
+// 줄마다 '가로로 긴 이미지 한 장 + 일반 이미지 같은 수'인 배치인지(예: 합성도2+일반2 → 3+1 / 3+1).
+function isPairedRows(rows,wide){
+if(rows.length<2) return false;
+let size=rows[0].indices.length;
+return size>=2 && rows.every(row=>row.indices.length===size && row.indices.filter(i=>wide[i]).length===1);
+}
+
+// 가로로 긴 이미지가 2장 이상이고 일반 이미지가 그만큼 이상이면, 순서를 바꿔 줄마다 한 장씩 짝지은 후보를 만든다.
+// 각 종류 안의 순서는 그대로 두고, 일반 이미지는 앞줄부터 고르게 나눈다.
+function pairedCandidates(items){
+let wide=wideFlags(items);
+let wides=[],narrows=[];
+items.forEach((_,i)=>(wide[i]?wides:narrows).push(i));
+let rowCount=wides.length;
+if(rowCount<2 || narrows.length<rowCount || narrows.length%rowCount) return [];
+let per=narrows.length/rowCount;
+let wideFirst=wides[0]<narrows[0];
+let order=[],starts=[];
+for(let r=0;r<rowCount;r++){
+starts.push(order.length);
+let chunk=narrows.slice(r*per,(r+1)*per);
+order.push(...(wideFirst?[wides[r],...chunk]:[...chunk,wides[r]]));
+}
+return [{starts,order}];
+}
+
+function evaluate(items,starts,{width,height,gap,contain},order=null){
 let rows=[];
+let at=position=>order?order[position]:position;
 for(let r=0;r<starts.length;r++){
 let indices=[];
-for(let i=starts[r];i<(starts[r+1] ?? items.length);i++) indices.push(i);
+for(let i=starts[r];i<(starts[r+1] ?? items.length);i++) indices.push(at(i));
 let aspect=indices.reduce((sum,i)=>sum+items[i].aspect,0);
 let fixed=indices.reduce((sum,i)=>sum+items[i].extraW,0)+gap*(indices.length-1);
 let fill=(width-fixed)/aspect;
@@ -72,13 +111,19 @@ let area=rows.reduce((sum,row)=>sum+row.aspect*Math.pow(row.content*scale,2),0);
 // 줄마다 높이가 크게 다르면(한 줄은 빽빽, 한 줄은 큼직) 보기 불편하므로 고른 높이를 선호한다.
 let heights=rows.map(row=>row.content);
 area*=Math.pow(Math.min(...heights)/Math.max(...heights),ROW_BALANCE_POWER);
+// 가로로 긴 합성도와 일반 이미지가 줄마다 같은 구성(3+1 / 3+1)이면 정돈돼 보이므로 선호한다.
+if(isPairedRows(rows,wideFlags(items))) area*=PAIRED_BONUS;
+else{
 // 다른 것보다 훨씬 가로로 긴 이미지(겨울철 3패널 가로 합성도 등)는 한 줄을 혼자 쓰는 쪽을 조금 더 선호한다.
 let aspects=items.map(item=>item.aspect).sort((a,b)=>a-b);
 let median=aspects[Math.floor(aspects.length/2)];
 for(let row of rows){
 if(row.indices.length>1 && row.indices.some(i=>items[i].aspect>=median*WIDE_RATIO)) area*=WIDE_SHARE_PENALTY;
 }
-return {rows:rows.map(row=>({indices:row.indices,height:row.content*scale})),scale,area};
+}
+let result={rows:rows.map(row=>({indices:row.indices,height:row.content*scale})),scale,area};
+if(order) result.order=order.slice();
+return result;
 }
 
 // 줄 수 k마다 줄별 비율 합이 가장 고르게 되도록 나눈다(가장 큰 줄 합을 최소로, 순서 유지).
@@ -116,11 +161,15 @@ options: {width, height, gap, contain: 모든 줄을 화면 높이에 맞출지}
 function plan(items,options){
 let n=items.length;
 if(!n) return {rows:[],scale:1,area:0};
-let candidates=n<=EXHAUSTIVE_LIMIT?allPartitions(n):
+let partitions=n<=EXHAUSTIVE_LIMIT?allPartitions(n):
 [[0],...balancedPartitions(items),...greedyPartitions(items,options)];
+let candidates=function*(){
+for(let starts of partitions) yield {starts,order:null};
+yield* pairedCandidates(items);
+};
 let best=null;
-for(let starts of candidates){
-let result=evaluate(items,starts,options);
+for(let {starts,order} of candidates()){
+let result=evaluate(items,starts,options,order);
 if(!result) continue;
 // 면적이 거의 같으면 줄이 적은 쪽(덜 쪼개진 배치)을 고른다.
 if(!best || result.area>best.area*1.0001 ||
@@ -148,7 +197,7 @@ if(!root) return;
 root.classList.remove('justified-layout');
 root.querySelectorAll(':scope > .compare-row-break').forEach(el=>el.remove());
 root.querySelectorAll(':scope > .compare-image-item').forEach(item=>{
-item.style.removeProperty('width');item.style.removeProperty('height');
+item.style.removeProperty('width');item.style.removeProperty('height');item.style.removeProperty('order');
 item.querySelectorAll('img').forEach(img=>{img.style.removeProperty('width');img.style.removeProperty('height');});
 });
 }
@@ -198,11 +247,17 @@ let measured=fitPlaceholders(items.map(measure));
 let result=plan(measured,{width,height,gap:GAP,contain:true});
 if(!result) return null;
 if(fillWidth && result.scale<1){
-result=evaluate(measured,result.rows.map(row=>row.indices[0]),{width,height,gap:GAP,contain:false}) || result;
+let positions=[],flat=result.rows.flatMap(row=>row.indices);
+result.rows.forEach(row=>positions.push(flat.indexOf(row.indices[0])));
+result=evaluate(measured,positions,{width,height,gap:GAP,contain:false},result.order || null) || result;
 }
+// 짝지은 배치는 DOM은 그대로 두고 flex order로만 보이는 순서를 바꾼다(이미지를 옮기면 다시 그려져 깜빡인다).
+let position=0;
 result.rows.forEach((row,rowIndex)=>{
 row.indices.forEach(index=>{
 let item=items[index];
+if(result.order) item.style.setProperty('order',String(2*position));
+position++;
 let info=measured[index];
 let content=row.height;
 item.style.setProperty('width',(info.aspect*content+info.extraW)+'px','important');
@@ -217,6 +272,7 @@ let last=items[row.indices.at(-1)];
 let rowBreak=document.createElement('div');
 rowBreak.className='compare-row-break';
 rowBreak.setAttribute('aria-hidden','true');
+if(result.order) rowBreak.style.order=String(2*position-1);
 last.after(rowBreak);
 }
 });

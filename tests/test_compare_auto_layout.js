@@ -61,3 +61,17 @@ assert(Math.max(...counts)-Math.min(...counts)<=1,`Rows are balanced: ${counts}`
   assert(result.rows[0].height>480,'Portrait panel fills the viewer height next to a notice');
 }
 console.log('Compare auto layout: wide-first rows, order kept, portrait rows, no upscaling, screen fit, many panels passed');
+
+// 가로로 긴 합성도 2장 + 일반 이미지 2장은 합성도 한 장 + 일반 한 장씩 두 줄(3+1 / 3+1)로 짝짓는다.
+{
+  const wide=item(1752/666,666),normal=item(902/1030,1030);
+  for(const size of [{width:2000,height:925},{width:1155,height:557},{width:2540,height:1180}]){
+    const paired=plan([wide,wide,normal,normal],{...size,gap:2,contain:true});
+    assert.deepEqual(rowsOf(paired),[[0,2],[1,3]],'Each wide composite shares a row with one normal image');
+    assert.deepEqual(Array.from(paired.order),[0,2,1,3]);
+  }
+  // 비율이 고르게 퍼진 이미지는 짝짓지 않고 순서도 바꾸지 않는다.
+  const spread=plan([item(0.75),item(1.0),item(1.36),item(1.8)],screen);
+  assert.equal(spread.order,undefined);
+  assert.deepEqual(rowsOf(spread).flat(),[0,1,2,3]);
+}
