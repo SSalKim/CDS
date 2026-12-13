@@ -17,6 +17,16 @@ class PagesDeploymentTests(unittest.TestCase):
         for path in ("cds-usage.js", "cds-usage-config.js", "selection-navigation.js"):
             self.assertTrue(pages.is_public(path), path)
 
+    def test_every_public_html_page_opts_out_of_search_indexing(self):
+        root = Path(__file__).resolve().parents[1]
+        tracked = subprocess.run(["git", "ls-files", "*.html"], cwd=root, check=True,
+                                 capture_output=True, text=True).stdout.split()
+        pages_html = [path for path in tracked if pages.is_public(path)]
+        self.assertIn("index.html", pages_html)
+        for path in pages_html:
+            text = (root / path).read_text(encoding="utf-8")
+            self.assertIn('<meta name="robots" content="noindex, nofollow">', text, path)
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
