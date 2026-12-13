@@ -2013,6 +2013,43 @@ option.group-header{
   color:#0891b2;
 }
 
+.meteogram-section{
+  margin-top:-7px;
+}
+
+.meteogram-launcher{
+  width:100%;
+  min-height:42px;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  gap:5px;
+  border:1px solid #c4b5fd;
+  border-radius:8px;
+  background:#f5f3ff;
+  color:#6d28d9;
+  font-size:12px;
+  font-weight:800;
+  cursor:pointer;
+}
+
+.meteogram-launcher:hover{
+  background:#ede9fe;
+}
+
+.meteogram-launcher-icon{
+  font-size:13px;
+  line-height:1;
+}
+
+.meteogram-launcher-text{
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  justify-content:center;
+  line-height:1.05;
+}
+
 .typhoon-page-body{
   background:#fff;
 }
@@ -5375,7 +5412,8 @@ select option.unsupported-option{
   }
 
   .app-shell .radar-analysis-section,
-  .app-shell .typhoon-guidance-section{
+  .app-shell .typhoon-guidance-section,
+  .app-shell .meteogram-section{
     grid-column:span 3;
     margin:0;
     padding-top:5px;
@@ -5383,7 +5421,8 @@ select option.unsupported-option{
   }
 
   .app-shell .radar-analysis-launcher,
-  .app-shell .typhoon-guidance-launcher{
+  .app-shell .typhoon-guidance-launcher,
+  .app-shell .meteogram-launcher{
     min-height:30px;
     height:30px;
     border-radius:7px;
@@ -5391,7 +5430,8 @@ select option.unsupported-option{
   }
 
   .app-shell .radar-launcher-text,
-  .app-shell .typhoon-launcher-text{
+  .app-shell .typhoon-launcher-text,
+  .app-shell .meteogram-launcher-text{
     flex-direction:row;
     gap:3px;
     line-height:1;
@@ -6959,6 +6999,12 @@ select option.unsupported-option{
   .app-shell .model-grid:has(> .view-mode-section) > .radar-analysis-section:last-child,
   .app-shell .model-grid:has(> .view-mode-section) > .typhoon-guidance-section:not(.radar-analysis-section + .typhoon-guidance-section){grid-column:1 / -1;}
   .app-shell .model-grid:has(> .view-mode-section) > .radar-analysis-section:last-child::after{display:none;}
+  /* 지점 예보 그래프 버튼이 있으면 세 버튼을 한 줄에 둔다(4:3:3). */
+  .app-shell .model-grid:has(> .view-mode-section):has(> .meteogram-section) > .radar-analysis-section{grid-column:1 / span 4;}
+  .app-shell .model-grid:has(> .view-mode-section):has(> .meteogram-section) > .typhoon-guidance-section{grid-column:5 / span 3;position:relative;}
+  .app-shell .model-grid:has(> .view-mode-section) > .typhoon-guidance-section + .meteogram-section{grid-column:8 / span 3;grid-row:auto;}
+  .app-shell .model-grid:has(> .view-mode-section):has(> .meteogram-section) > .typhoon-guidance-section::after{content:'';position:absolute;top:-1px;left:100%;width:4px;height:1px;background:var(--line);}
+  .app-shell .model-grid:has(> .view-mode-section) > .meteogram-section:not(.typhoon-guidance-section + .meteogram-section){grid-column:1 / -1;}
 }
 
 /* 툴팁 공통 디자인: 흰 반투명 바탕, 검은 글자, 강조는 진한 파랑 */
