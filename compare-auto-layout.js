@@ -183,6 +183,7 @@ return best || evaluate(items,items.map((_,i)=>i),options);
 const ITEM_CHROME=6;      // 칸 안쪽 여백(2px×2) + 테두리(1px×2)
 const STACK_GAP=3;        // 한 칸 안 이미지 사이 간격
 const GAP=2;              // 칸 사이 간격
+const BOTTOM_SPACE=0;     // 맨 아래 줄 밑 추가 여백(줄 아래 간격·안쪽 여백만으로 위쪽과 비슷하게 남는다)
 const PLACEHOLDER_ASPECT=4/3;
 let frame=0;
 
@@ -242,10 +243,16 @@ root.classList.add('justified-layout');
 let viewer=root.closest('.viewer-wrap');
 let style=getComputedStyle(root);
 let width=root.clientWidth-parseFloat(style.paddingLeft||0)-parseFloat(style.paddingRight||0)-1;
-let height=Math.max(160,(viewer?.clientHeight || global.innerHeight)-24);
+// 높이: 뷰어 안쪽 여백 + 줄마다 붙는 아래 간격(GAP, 마지막 줄 포함)만 뺀다.
+// (예전에는 24px를 고정으로 빼서 아래쪽에만 20px 넘게 비었다.)
+let viewerStyle=viewer?getComputedStyle(viewer):null;
+let viewerPad=viewerStyle?parseFloat(viewerStyle.paddingTop||0)+parseFloat(viewerStyle.paddingBottom||0):0;
+let height=Math.max(160,(viewer?.clientHeight || global.innerHeight)-viewerPad-GAP-BOTTOM_SPACE);
 // 줄 나눔은 언제나 '화면 안에 다 들어올 때 가장 크게 보이는' 기준으로 고른다.
-// 맞춤 방향이 좌우면 고른 줄을 화면 폭에 꽉 채우고(세로 스크롤 허용), 상하면 화면 높이에 맞춰 줄인다.
-let fillWidth=!!(global.CDSViewerFit && global.CDSViewerFit.axis==='width');
+// 고른 줄이 화면 높이에 막혀 폭이 남으면 화면 폭에 꽉 채운다(세로 스크롤 허용).
+// 자동 배치는 맞춤 방향(상하/좌우) 설정과 관계없이 늘 좌우 맞춤으로 그린다: 가로 스크롤바가 생기지 않아 깔끔하다.
+// (상하/좌우 선택은 직접 고른 레이아웃·기본 모드에만 적용된다.)
+let fillWidth=true;
 let measured=fitPlaceholders(items.map(measure));
 let result=plan(measured,{width,height,gap:GAP,contain:true});
 if(!result) return null;
