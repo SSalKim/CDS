@@ -63,6 +63,17 @@ assert.equal(run('getTimelinePanels().length'),1,'Calendar timeline keeps a sing
 run('toggleOverviewMode()');
 assert.equal(run('getViewModeKey()'),'overview','Modes are mutually exclusive');
 assert.equal(run('trendMode'),false);
+assert.deepEqual(Array.from(run('overviewSelections'),item=>`${item.category}:${item.id}`),['hkor:acptot','asia:gph500'],
+  'The viewed product comes first, then the defaults the model supports (asia ept850 is missing here), without duplicates');
+assert.equal(run('currentProduct'),'acptot','The viewed product stays the reference product');
+{
+  const viewed={id:'surfce',category:'asia',label:'해면기압, 누적강수량'};
+  const saved=context.getCurrentProduct;
+  context.getCurrentProduct=()=>viewed;
+  assert.deepEqual(Array.from(run('getDefaultOverviewSelections()'),item=>`${item.category}:${item.id}`),['asia:surfce','asia:gph500','hkor:acptot'],
+    'The product viewed in another mode comes before the defaults');
+  context.getCurrentProduct=saved;
+}
 run("overviewSelections=[{category:'asia',id:'gph500'}]");
 await run("toggleOverviewProduct('asia','surfce')");
 await run("toggleOverviewProduct('hkor','acptot')");
