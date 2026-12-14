@@ -198,6 +198,7 @@ root.classList.remove('justified-layout');
 root.querySelectorAll(':scope > .compare-row-break').forEach(el=>el.remove());
 root.querySelectorAll(':scope > .compare-image-item').forEach(item=>{
 item.style.removeProperty('width');item.style.removeProperty('height');item.style.removeProperty('order');
+item.classList.remove('justified-placeholder');
 item.querySelectorAll('img').forEach(img=>{img.style.removeProperty('width');img.style.removeProperty('height');});
 });
 }
@@ -207,8 +208,10 @@ let images=[...item.querySelectorAll('.compare-image-stack img')].filter(img=>im
 let notice=[...item.children].filter(el=>!el.matches('.compare-image-stack,.compare-placeholder'))
 .reduce((sum,el)=>sum+el.getBoundingClientRect().height,0);
 let warn=item.querySelector('.compare-inline-warning')?.getBoundingClientRect().height || 0;
+// 빈 칸의 안내문은 칸 안(내용 높이)에 넣는다. 배치 전 좁은 칸에서 잰 안내문 높이를 더하면
+// 같은 줄 이미지 전체가 그만큼 낮아져 좌우 여백이 생긴다.
 if(!images.length){
-return {aspect:PLACEHOLDER_ASPECT,maxHeight:420,extraW:ITEM_CHROME,extraH:ITEM_CHROME+notice,images,placeholder:true};
+return {aspect:PLACEHOLDER_ASPECT,maxHeight:420,extraW:ITEM_CHROME,extraH:ITEM_CHROME,images,placeholder:true};
 }
 return {
 aspect:images.reduce((sum,img)=>sum+img.naturalWidth/img.naturalHeight,0),
@@ -260,6 +263,7 @@ if(result.order) item.style.setProperty('order',String(2*position));
 position++;
 let info=measured[index];
 let content=row.height;
+item.classList.toggle('justified-placeholder',!!info.placeholder);
 item.style.setProperty('width',(info.aspect*content+info.extraW)+'px','important');
 item.style.setProperty('height',(content+info.extraH)+'px','important');
 info.images.forEach(img=>{

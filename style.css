@@ -6980,3 +6980,7 @@ select option.unsupported-option{
 .app-shell #chartImages.justified-layout .compare-image-stack{flex-wrap:nowrap !important;width:auto !important;max-width:none !important;}
 .app-shell #chartImages.justified-layout img{max-width:none !important;max-height:none !important;flex:0 0 auto !important;}
 .app-shell #chartImages.justified-layout > .compare-row-break{flex-basis:100%;height:0;margin:0;padding:0;}
+/* 빈 칸(이미지 없음): 안내문까지 칸 높이 안에 담는다(칸 높이는 같은 줄 이미지에 맞춘다). */
+.app-shell #chartImages.justified-layout > .compare-image-item.justified-placeholder{display:flex !important;flex-direction:column !important;gap:6px;}
+.app-shell #chartImages.justified-layout > .justified-placeholder > .compare-placeholder{flex:1 1 auto;min-height:0 !important;overflow:hidden;}
+.app-shell #chartImages.justified-layout > .justified-placeholder > :not(.compare-placeholder){flex:0 0 auto;margin:0 !important;}
