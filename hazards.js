@@ -104,8 +104,18 @@ const HAZARD_PRODUCTS=[
     patternByModel:{
         kim_gdps:"kim_gdps_erly_asia_gdiidx_ft03_pa4_s{fh}_{run}.png",
         um_gdps:"gdps_erly_asia_gdiidx_ft03_pa4_s{fh}_{run}.gif",
-        kim_rdps:"kim_rdps_erly_asia_gdiidx_s{fh}_{run}.png"
-    }  
+        kim_rdps:"kim_rdps_erly_asia_gdiidx_s{fh}_{run}.png",
+        ecmwf:"ecmw_asia_gdiidx_ft03_pa4_s{fh}_{run}.gif"
+    },
+    forecastStepByModel:{
+        ecmwf:[
+            {start:0,end:84,step:3}
+        ]
+    },
+    // ECMWF GDI는 00/12UTC에만 생산한다(06/18UTC 없음).
+    cyclesByModel:{
+        ecmwf:[0,12]
+    }
 },
 {category:"stbl",id:"sbcape",label:"지상기반 CAPE",
     patternByModel:{

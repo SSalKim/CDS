@@ -196,12 +196,20 @@ const ENSEMBLE_PRODUCTS=[
 },
 {category:"efie",id:"efie",label:"극값예측지수(EFI)",
     patternByModel:{
-        um_epsg:"epsg_extn_efi_s{fh}_{run}.png"
+        um_epsg:"epsg_extn_efi_s{fh}_{run}.png",
+        ecmwf_eps:"ecmw_epsg_efix_d{fh}_{run}.gif"
     },
     forecastStepByModel:{
         um_epsg:[
             {start:15,end:255,step:24},
+        ],
+        ecmwf_eps:[
+            {start:24,end:168,step:24},
         ]
+    },
+    // ECMWF EFI 파일명은 예측시간 대신 일차(d001~d007)를 쓴다.
+    forecastHourDivisorByModel:{
+        ecmwf_eps:24
     },
 },
 {category:"stdv",id:"mslp",label:"동아시아 해면기압",

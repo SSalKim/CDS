@@ -329,7 +329,7 @@ runmin,
 ym,
 day,
 hour,
-forecastHour,
+forecastHour:forecastHour/(product.forecastHourDivisorByModel?.[modelId] || 1),
 detailToken
 });
 
