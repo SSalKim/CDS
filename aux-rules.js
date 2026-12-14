@@ -213,8 +213,6 @@ forecast:{
     selector:'stationWide',
     excludeByModel:{
     "ecmwf": [
-        "47595",
-        "47674",
         "47551",
         "47102",
         "47090",
@@ -534,7 +532,8 @@ ensemble:{
 };
 
 
-/* 새 지점은 일부 산출물에서만 제공한다. 진부령·사북은 단열선도만, 덕적북리는 단열선도와 연직시계열만. */
+/* 새 지점은 일부 산출물에서만 제공한다. 진부령·사북은 단열선도만, 덕적북리는 단열선도와 연직시계열만.
+   모델별 제외는 KMA 파일이 실제로 없는 조합이다(2026-12 확인). */
 function excludeStations(rule,models,stations){
   rule.excludeByModel=rule.excludeByModel || {};
   models.forEach(model=>{
@@ -542,6 +541,10 @@ function excludeStations(rule,models,stations){
   });
 }
 
+excludeStations(AUX_USAGE_RULES.analysis.skewan,['kas'],['47595','47674']);
+excludeStations(AUX_USAGE_RULES.forecast.skew,['um_gdps','um_ldps'],['47595','47674']);
+excludeStations(AUX_USAGE_RULES.forecast.skew,['um_rdps','kwrf_rdps'],['47230','47595','47674']);
+excludeStations(AUX_USAGE_RULES.forecast.city,['um_rdps','kwrf_rdps'],['47230']);
 excludeStations(
   AUX_USAGE_RULES.forecast.city,
   ['kim_gdps','um_gdps','ecmwf','kim_rdps','um_rdps','kwrf_rdps','kim_ldps','um_ldps'],

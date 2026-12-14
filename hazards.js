@@ -111,6 +111,10 @@ const HAZARD_PRODUCTS=[
         ecmwf:[
             {start:0,end:84,step:3}
         ]
+    },
+    // ECMWF GDI는 00/12UTC에만 생산한다(06/18UTC 없음).
+    cyclesByModel:{
+        ecmwf:[0,12]
     }
 },
 {category:"stbl",id:"sbcape",label:"지상기반 CAPE",
