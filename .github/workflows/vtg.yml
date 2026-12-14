@@ -196,6 +196,11 @@ jobs:
         if: ${{ steps.vtg_precheck.outputs.deps_needed == 'true' }}
         uses: ./.github/actions/install-vtg-runtime
 
+      # VTG_R2_IMAGES=on: storm PNGs live in R2 (vtg_r2_images.py); bring back the ones Git used to hold.
+      - name: Restore VTG images from R2
+        if: ${{ vars.VTG_R2_IMAGES == 'on' && steps.vtg_precheck.outputs.run_step_needed == 'true' }}
+        run: python vtg_r2_images.py pull --marker "$RUNNER_TEMP/vtg_r2_pulled"
+
       - name: Run VTG automation
         if: ${{ steps.vtg_precheck.outputs.run_step_needed == 'true' }}
         env:
@@ -300,6 +305,11 @@ jobs:
 
       - name: Commit generated VTG assets
         if: ${{ env.DRY_RUN_INPUT != 'true' }}
+        env:
+          VTG_R2_IMAGES: ${{ vars.VTG_R2_IMAGES }}
+          VTG_R2_ACCOUNT_ID: ${{ secrets.VTG_R2_ACCOUNT_ID }}
+          VTG_R2_ACCESS_KEY_ID: ${{ secrets.VTG_R2_ACCESS_KEY_ID }}
+          VTG_R2_SECRET_ACCESS_KEY: ${{ secrets.VTG_R2_SECRET_ACCESS_KEY }}
         run: |
           set -euo pipefail
 
@@ -352,6 +362,16 @@ jobs:
           # Keep rebase safe even if a future cleanup path forgets to report a tracked deletion.
           git diff --name-only --diff-filter=D -- data VTG_IMG >> "$CHANGED_PATHS_FILE" || true
           sort -u "$CHANGED_PATHS_FILE" -o "$CHANGED_PATHS_FILE"
+          # Before missing paths are filtered out, so deleted PNGs also leave the R2 index.
+          if [ "${VTG_R2_IMAGES:-}" = "on" ]; then
+            if [ -f "$RUNNER_TEMP/vtg_r2_pulled" ]; then
+              python vtg_r2_images.py push --paths-file "$CHANGED_PATHS_FILE" --marker "$RUNNER_TEMP/vtg_r2_pulled"
+            else
+              echo "VTG images were not restored from R2 in this job; leaving storm PNGs out of the commit."
+              grep -Ev '^data/[0-9]{4}/[^/]+/images/[^/]+\.png$' "$CHANGED_PATHS_FILE" > "$CHANGED_PATHS_FILE.r2" || true
+              mv "$CHANGED_PATHS_FILE.r2" "$CHANGED_PATHS_FILE"
+            fi
+          fi
 
           : > "$FILTERED_PATHS_FILE"
           while IFS= read -r path; do

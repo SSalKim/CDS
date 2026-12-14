@@ -271,8 +271,17 @@ jobs:
           print(f"first={records[0][2]}")
           print(f"last={records[-1][2]}")
 
+      # VTG_R2_IMAGES=on: storm PNGs live in R2 (vtg_r2_images.py); bring back the ones Git used to hold.
+      - name: Restore VTG images from R2
+        if: ${{ vars.VTG_R2_IMAGES == 'on' }}
+        run: python vtg_r2_images.py pull --marker "$RUNNER_TEMP/vtg_r2_pulled"
+
       - name: Run VTG backfill sequentially
         env:
+          VTG_R2_IMAGES: ${{ vars.VTG_R2_IMAGES }}
+          VTG_R2_ACCOUNT_ID: ${{ secrets.VTG_R2_ACCOUNT_ID }}
+          VTG_R2_ACCESS_KEY_ID: ${{ secrets.VTG_R2_ACCESS_KEY_ID }}
+          VTG_R2_SECRET_ACCESS_KEY: ${{ secrets.VTG_R2_SECRET_ACCESS_KEY }}
           VTG_POLARWX_REQUEST_DIR: ${{ runner.temp }}/polarwx_requests
         shell: bash
         run: |
@@ -328,6 +337,15 @@ jobs:
               git ls-files --others --exclude-standard -- data >> "$changed_file" || true
             else
               echo "Using the exact changed-path list from vtg_auto.py."
+            fi
+            if [ "${VTG_R2_IMAGES:-}" = "on" ]; then
+              if [ -f "$RUNNER_TEMP/vtg_r2_pulled" ]; then
+                python vtg_r2_images.py push --paths-file "$changed_file" --marker "$RUNNER_TEMP/vtg_r2_pulled"
+              else
+                echo "VTG images were not restored from R2 in this job; leaving storm PNGs out of the commit."
+                grep -Ev '^data/[0-9]{4}/[^/]+/images/[^/]+\.png$' "$changed_file" > "$changed_file.r2" || true
+                mv "$changed_file.r2" "$changed_file"
+              fi
             fi
             filter_changed_paths "$changed_file" "$filtered_file"
 
