@@ -39,10 +39,12 @@ radio.type='radio';radio.name='viewer-fit-direction';radio.value=value;radio.che
 radio.onchange=()=>{axis=value;try{localStorage.setItem('cds.viewer.fit-axis',axis);}catch{}onChange(true);schedule();};
 option.append(radio,document.createTextNode(text));menu.append(option);
 }
+// 비율 기반 자동 배치는 늘 좌우 맞춤으로 그린다(가로 스크롤바 없이). 메뉴를 열 때 알려 준다.
+const note=document.createElement('p');note.className='fit-direction-note';note.textContent='자동 레이아웃은 좌우 맞춤으로 표시됩니다.';note.hidden=true;menu.append(note);
 const close=()=>{menu.hidden=true;arrow.setAttribute('aria-expanded','false');document.removeEventListener('pointerdown',outside);document.removeEventListener('keydown',escape);if(closeMenu===close)closeMenu=null;};
 const outside=event=>{if(!wrap.contains(event.target))close();};
 const escape=event=>{if(event.key==='Escape'){event.preventDefault();close();arrow.focus();}};
-arrow.onclick=()=>{if(!menu.hidden){close();return;}closeMenu?.();closeMenu=close;menu.hidden=false;arrow.setAttribute('aria-expanded','true');document.addEventListener('pointerdown',outside);document.addEventListener('keydown',escape);};
+arrow.onclick=()=>{if(!menu.hidden){close();return;}closeMenu?.();closeMenu=close;note.hidden=!document.getElementById('chartImages')?.classList.contains('justified-layout');menu.hidden=false;arrow.setAttribute('aria-expanded','true');document.addEventListener('pointerdown',outside);document.addEventListener('keydown',escape);};
 wrap.append(arrow,menu);return wrap;
 }
 const viewer=document.querySelector('.viewer-wrap'),root=document.getElementById('chartImages');
