@@ -141,6 +141,30 @@ if(selection.auxLabel) parts.push(selection.auxLabel);
 return parts.join(' > ');
 }
 
+// 종합분석을 켤 때 처음 보여 줄 산출물: 아시아 500hPa·850hPa 상당온위 + 한반도 누적강수량.
+const OVERVIEW_DEFAULT_PRODUCTS=[
+{category:'asia',id:'gph500'},
+{category:'asia',id:'ept850'},
+{category:'hkor',id:'acptot'}
+];
+
+/*
+다른 모드에서 보던 산출물을 맨 앞에 두고, 그 뒤에 기본 산출물 중 지금 모델이 지원하는 것을 붙인다(중복은 뺀다).
+보던 산출물이 화면의 기준 산출물(분류 드롭다운·보조 패널이 따라가는 산출물)로 남으므로
+분류도 바꾸지 않고, 보던 지점 등 보조 선택도 그대로 이어진다.
+*/
+function getDefaultOverviewSelections(){
+let selections=[];
+let product=getCurrentProduct();
+if(product) selections.push({category:product.category,id:product.id,aux:null,auxLabel:''});
+for(let item of OVERVIEW_DEFAULT_PRODUCTS){
+if(selections.some(entry=>entry.category===item.category && entry.id===item.id)) continue;
+if(!getOverviewProductForModel(item,currentModel)) continue;
+selections.push({category:item.category,id:item.id,aux:null,auxLabel:''});
+}
+return selections.slice(0,OVERVIEW_MAX_PRODUCTS);
+}
+
 function toggleOverviewMode(){
 if(!supportsViewModesInCurrentMenu()) return;
 let previousForecastHour=getSelectedTimelineHourForPreserve();
@@ -148,9 +172,7 @@ invalidateSelectionAsyncWork({latest:false,aux:false});
 let next=!overviewMode;
 turnOffOtherViewModes('overview');
 overviewMode=next;
-overviewSelections=next && getCurrentProduct()
-?[{category:getCurrentProduct().category,id:getCurrentProduct().id,aux:null,auxLabel:''}]
-:[];
+overviewSelections=next?getDefaultOverviewSelections():[];
 if(next) syncOverviewAuxFromCurrent();
 refreshAfterViewModeChange(previousForecastHour);
 }
