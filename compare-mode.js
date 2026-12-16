@@ -2117,7 +2117,7 @@ return item;
 
 item.classList.toggle('compare-top-aligned',shouldTopAlignCompareImage(panel,loadedImages));
 
-if(loadedImages.length<urls.length){
+if(loadedImages.length<urls.length && getProductExistenceMode(product,modelId)!=='any'){
 let warn=document.createElement('div');
 warn.className='compare-inline-warning';
 warn.textContent='일부 이미지 로드 실패';
