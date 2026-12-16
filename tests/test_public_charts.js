@@ -206,8 +206,8 @@ async function main(){
   context.currentMainMenu='forecast';
 
   for(const modelId of ['aifs','gfs','aigfs','cmc']){
-    assert.equal(evaluate(`PRODUCTS.filter(p=>p.category==='asia' && productSupportsModel(p,'${modelId}')).length`),8);
-    assert.equal(evaluate(`PRODUCTS.filter(p=>p.category==='hkor' && productSupportsModel(p,'${modelId}')).length`),9);
+    assert.equal(evaluate(`PRODUCTS.filter(p=>p.category==='asia' && productSupportsModel(p,'${modelId}')).length`),10,'8 base charts + anltpw/anlsfc (#47)');
+    assert.equal(evaluate(`PRODUCTS.filter(p=>p.category==='hkor' && productSupportsModel(p,'${modelId}')).length`),11,'9 base charts + anltpw/anlsfc (#47)');
     assert.deepEqual(urls('gph500',modelId),[row(modelId).url]);
     assert.deepEqual(urls('gph500',modelId,'2026111500',0),[row(modelId,'2026111500',0,'gph500').url]);
     assert.deepEqual(urls('wnd925',modelId,'2026111500',0),[row(modelId,'2026111500',0,'wnd925').url]);
