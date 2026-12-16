@@ -182,12 +182,6 @@ analysis:{
     autoPickFirstAvailable:true,
     loadingMessage:'관측자료 확인 중'
   },
-  skewds:{
-    selector:'upperStation',
-    dynamicAvailability:true,
-    autoPickFirstAvailable:true,
-    loadingMessage:'관측자료 확인 중'
-  },
   grtopo:{
     selector:'localArea'
   },

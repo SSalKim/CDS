@@ -1497,7 +1497,8 @@ loadedImages.forEach(img=>{
 stack.appendChild(img);
 });
 
-if(loadedImages.length<urls.length){
+// 하나만 있어도 되는 산출물(existenceMode "any", 예: 관측·하강단열선도)은 있는 이미지만 조용히 보여 준다.
+if(loadedImages.length<urls.length && getProductExistenceMode()!=='any'){
 let warn=document.createElement('div');
 warn.className='compare-inline-warning';
 warn.textContent='일부 이미지 로드 실패';

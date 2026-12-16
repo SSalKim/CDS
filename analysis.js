@@ -12,7 +12,6 @@ const ANALYSIS_CATEGORIES=[
 {type:"header", name:"─────────────────"},
 {id:"skewan",name:"분석단열선도"},
 {id:"skewob",name:"관측단열선도"},
-{id:"skewds",name:"하강단열선도"},
 {type:"header", name:"─────────────────"},
 {id:"grtopo",name:"지형과바람"},
 {type:"header", name:"─────────────────"},
@@ -845,16 +844,15 @@ const ANALYSIS_PRODUCTS=[
     }
 },
 
-/* 관측단열선도 */
+/* 관측단열선도: 관측단열선도와 하강단열선도를 나란히 띄운다. 한쪽만 있는 지점도 보이도록 하나만 있어도 표출한다. */
 {category:"skewob",id:"skewob",label:"관측단열선도",
     patternByModel:{
-        obs_upper:"skew_{detail}_pb4_{run}.gif"
-    }
-},
-{category:"skewds",id:"skewds",label:"하강단열선도",
-    patternByModel:{
-        obs_upper:"skew_desc_{detail}_pb4_{run}.gif"
-    }
+        obs_upper:[
+            "skew_{detail}_pb4_{run}.gif",
+            "skew_desc_{detail}_pb4_{run}.gif"
+        ]
+    },
+    existenceMode:"any"
 },
 
 /* 지형과바람 */
@@ -1435,7 +1433,6 @@ const ANALYSIS_PRODUCT_CATEGORY_UI_CONFIG={
 rain24:{hideProductSelect:true},
 skewan:{hideProductSelect:true},
 skewob:{hideProductSelect:true},
-skewds:{hideProductSelect:true},
 grtopo:{hideProductSelect:true},
 };
 
@@ -1448,10 +1445,6 @@ fallbackModel:"kas"
 },
 
 skewob:{
-allowedModels:["obs_upper"],
-fallbackModel:"obs_upper"
-},
-skewds:{
 allowedModels:["obs_upper"],
 fallbackModel:"obs_upper"
 }
