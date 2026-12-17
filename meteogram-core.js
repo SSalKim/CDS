@@ -19,6 +19,8 @@ const FIELDS=[
 {name:'precip',unit:'mm',scale:0.01}
 ];
 const HOUR_MS=3600*1000;
+// 표준대기 기온감률(K/m). 고도 보정 켜기에서만 쓴다(기본 표출은 보정 없음).
+const LAPSE_RATE=0.0065;
 
 function bytesOf(buffer){
 if(buffer instanceof Uint8Array) return buffer;
@@ -165,6 +167,22 @@ return new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength).getInt16(0,t
 function insideBox(lat,lon,box){
 const b=box||BOX;
 return Number.isFinite(lat) && Number.isFinite(lon) && b.south<=lat && lat<=b.north && b.west<=lon && lon<=b.east;
+}
+
+/* 2 m 기온 고도 보정값(°C): 모델 격자가 지점보다 높으면 +. 고도를 모르면 null. */
+function heightCorrection(terrainM,elevationM){
+if(terrainM===null || terrainM===undefined || elevationM===null || elevationM===undefined || elevationM==='') return null;
+const terrain=Number(terrainM),elevation=Number(elevationM);
+if(!Number.isFinite(terrain) || !Number.isFinite(elevation)) return null;
+return (terrain-elevation)*LAPSE_RATE;
+}
+
+/* 보정한 기온과, 보정한 기온을 넘지 않게 한 이슬점. 원래 값이 없으면 null. */
+function correctedPair(t,td,correction){
+const shift=correction||0;
+const temp=t===null || t===undefined?null:t+shift;
+const dew=td===null || td===undefined?null:(temp===null?td:Math.min(td,temp));
+return {t:temp,td:dew};
 }
 
 function windSpeed(u,v){
@@ -439,7 +457,7 @@ objects.set('meteogram/index.json',index);
 return objects;
 }
 
-const api={GRID_MAGIC,DEM_MAGIC,BOX,FIELDS,DEFAULT_TIE_M,HOUR_MS,
+const api={GRID_MAGIC,DEM_MAGIC,BOX,FIELDS,DEFAULT_TIE_M,HOUR_MS,LAPSE_RATE,heightCorrection,correctedPair,
 parseGridHeader,parseDemHeader,bisectRight,distanceKm,insideGrid,selectPoint,pointRange,decodePoint,
 demOffset,readInt16,insideBox,windSpeed,windDirection,cycleTime,cycleKey,previousLeads,precipBars,chooseCycle,
 niceScale,encodeGrid,buildSample,SAMPLE_STATIONS};

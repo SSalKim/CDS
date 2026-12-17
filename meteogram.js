@@ -30,8 +30,8 @@ all_sea_nearest:'모두 바다, 가장 가까움'
 const WEEKDAYS=['일','월','화','수','목','금','토'];
 const DAY_OPTIONS=[3,5,7,10,15];
 const PANELS=[
-{id:'t2m',title:'2 m 기온',unit:'°C',minSpan:6,value:(s,k)=>s.values.t2m[k]},
-{id:'td2m',title:'2 m 이슬점',unit:'°C',minSpan:6,value:(s,k)=>s.values.td2m[k]},
+{id:'t2m',title:'2 m 기온',unit:'°C',minSpan:6,value:(s,k)=>pairAt(s,k).t},
+{id:'td2m',title:'2 m 이슬점',unit:'°C',minSpan:6,value:(s,k)=>pairAt(s,k).td},
 {id:'wind',title:'10 m 풍속',unit:'m/s',minSpan:6,zero:true,barbs:true,value:(s,k)=>s.speed[k]},
 {id:'precip',title:'강수',unit:'mm',bars:true,zero:true,minSpan:2},
 {id:'mslp',title:'해면기압',unit:'hPa',minSpan:10,value:(s,k)=>s.values.mslp[k]}
@@ -48,6 +48,7 @@ target:params.get('cycle')||'',
 days:DAY_OPTIONS.includes(Number(params.get('days')))?Number(params.get('days')):defaultDays(),
 precipBin:params.get('pbin')==='0'?0:6,
 prev:params.get('prev')==='1',
+corr:params.get('corr')==='1',
 barb:params.get('barb')||'',
 location:null,
 series:[],
@@ -183,6 +184,27 @@ series.lastLead=last;
 return series;
 }
 
+/* ---------- 고도 보정 ---------- */
+
+function locationElevation(){
+const loc=state.location;
+if(!loc) return null;
+if(loc.type==='station'){
+const station=state.stationById.get(loc.id);
+return station?station.elevation_m:null;
+}
+return loc.elevation;
+}
+
+function correctionOf(series){
+return C.heightCorrection(series.grid&&series.grid.terrain_m,locationElevation());
+}
+
+function pairAt(series,k){
+const correction=state.corr?correctionOf(series):null;
+return C.correctedPair(series.values.t2m[k],series.values.td2m[k],correction);
+}
+
 /* ---------- 형식 ---------- */
 
 function pad(value){return String(value).padStart(2,'0');}
@@ -255,6 +277,7 @@ el('option',{value:6,text:'6시간 합',selected:state.precipBin===6}),
 el('option',{value:0,text:'모델 원래 간격',selected:state.precipBin===0})
 ]);
 ui.prev=el('input',{type:'checkbox',checked:state.prev,onchange:()=>{state.prev=ui.prev.checked;reload();}});
+ui.corr=el('input',{type:'checkbox',checked:state.corr,onchange:()=>{state.corr=ui.corr.checked;syncUrl();renderAll();}});
 ui.barb=el('select',{'aria-label':'바람깃 모델',onchange:()=>{state.barb=ui.barb.value;syncUrl();renderCharts();}});
 ui.models=el('div',{className:'mg-models',role:'group','aria-label':'모델'});
 ui.title=el('h2',{className:'mg-place'});
@@ -273,7 +296,8 @@ const controls=el('section',{className:'mg-controls'},[
 el('div',{className:'mg-row'},[labelled('지점',ui.station),pointForm]),
 el('div',{className:'mg-row'},[
 labelled('기준 사이클',ui.cycle),labelled('기간',ui.days),labelled('강수',ui.pbin),labelled('바람깃',ui.barb),
-el('label',{className:'mg-check'},[ui.prev,el('span',{text:'직전 사이클 겹쳐 보기'})])
+el('label',{className:'mg-check'},[ui.prev,el('span',{text:'직전 사이클 겹쳐 보기'})]),
+el('label',{className:'mg-check',title:'모델 격자 고도와 지점 고도의 차이만큼 0.65 °C/100 m로 2 m 기온을 보정합니다. 이슬점은 보정한 기온을 넘지 않게만 맞추고, 바람·강수·기압은 그대로입니다.'},[ui.corr,el('span',{text:'기온 고도 보정'})])
 ]),
 ui.models
 ]);
@@ -408,6 +432,7 @@ if(state.off.size) next.set('off',[...state.off].join(','));
 if(state.days!==defaultDays()) next.set('days',state.days);
 if(state.precipBin===0) next.set('pbin','0');
 if(state.prev) next.set('prev','1');
+if(state.corr) next.set('corr','1');
 if(state.barb!==(state.models[0]||'')) next.set('barb',state.barb);
 const query=next.toString();
 history.replaceState(null,'',location.pathname+(query?'?'+query:''));
@@ -587,7 +612,8 @@ const right=frame.width-frame.right;
 const unit=panel.bars?(state.precipBin?`mm/${state.precipBin}h`:'mm/구간'):panel.unit;
 let out=`<svg class="mg-panel" data-panel="${panel.id}" width="${frame.width}" height="${geometry.height}" role="img" aria-label="${panel.title}">`;
 out+=`<defs><clipPath id="mgClip-${panel.id}"><rect x="${frame.left}" y="0" width="${right-frame.left}" height="${geometry.height}"/></clipPath></defs>`;
-out+=`<text class="mg-panel-title" x="${frame.left}" y="12">${panel.title} <tspan class="mg-unit">(${unit})</tspan></text>`;
+const corrected=state.corr&&(panel.id==='t2m'||panel.id==='td2m');
+out+=`<text class="mg-panel-title" x="${frame.left}" y="12">${panel.title} <tspan class="mg-unit">(${unit})</tspan>${corrected?` <tspan class="mg-corr">${panel.id==='t2m'?'고도 보정':'보정 기온 이하로 제한'}</tspan>`:''}</text>`;
 const {ticks}=timeTicks(frame);
 ticks.forEach(time=>{
 const x=frame.x(time).toFixed(1);
@@ -717,11 +743,12 @@ const rows=state.visible.filter(s=>s.role==='current').map(s=>{
 const k=valueAt(s,time);
 const bar=precipFor(s).find(item=>item.start<time && time<=item.end);
 const get=name=>k<0?null:s.values[name][k];
+const pair=k<0?{t:null,td:null}:pairAt(s,k);
 const speed=k<0?null:s.speed[k];
 const direction=k<0?null:s.direction[k];
 const lead=(time-C.cycleTime(s.cycle))/HOUR;
 return `<tr><th><i style="background:${s.info.color}"></i>${escapeHtml(s.info.name)}<small>+${lead}h</small></th>`+
-`<td>${fixed(get('t2m'),1)}</td><td>${fixed(get('td2m'),1)}</td>`+
+`<td>${fixed(pair.t,1)}</td><td>${fixed(pair.td,1)}</td>`+
 `<td>${speed===null?'-':`${compass(direction)} ${speed.toFixed(1)}`}</td>`+
 `<td>${bar&&bar.value!==null?bar.value.toFixed(1):'-'}</td><td>${fixed(get('mslp'),1)}</td></tr>`;
 }).join('');
@@ -755,28 +782,33 @@ ui.table.replaceChildren();
 return;
 }
 const loc=state.location;
-const station=loc&&loc.type==='station'?state.stationById.get(loc.id):null;
-const elevation=station?station.elevation_m:loc&&loc.elevation;
+const elevation=locationElevation();
 const rows=current.map(s=>{
 const off=state.off.has(s.model)?' class="off"':'';
 const name=`<th><i style="background:${s.info.color}"></i>${escapeHtml(s.info.name)}</th>`;
-if(s.missing) return `<tr${off}>${name}<td>${formatCycle(s.cycle)}</td><td colspan="5">${escapeHtml(s.missing)}</td></tr>`;
+if(s.missing) return `<tr${off}>${name}<td>${formatCycle(s.cycle)}</td><td colspan="6">${escapeHtml(s.missing)}</td></tr>`;
 const g=s.grid||{};
 const diff=Number.isFinite(elevation)&&Number.isFinite(g.terrain_m)?g.terrain_m-elevation:null;
 return `<tr${off}>${name}<td>${formatCycle(s.cycle)}</td>`+
 `<td>${fixed(g.lat,3)}N ${fixed(g.lon,3)}E</td>`+
 `<td>${fixed(g.terrain_m,0)} m${diff===null?'':` <small>(${diff>=0?'+':''}${diff.toFixed(0)})</small>`}</td>`+
+`<td${state.corr?' class="on"':''}>${correctionText(correctionOf(s))}</td>`+
 `<td>${fixed(g.distance_km,1)} km</td><td>${escapeHtml(RULE_TEXT[g.rule]||g.rule||'-')}${g.land===false?' <small>바다 격자</small>':''}</td>`+
 `<td>${s.lastLead===null?'-':`+${s.lastLead}h`}${s.note?`<small>${escapeHtml(s.note)}</small>`:''}</td></tr>`;
 }).join('');
-ui.table.innerHTML=`<table><thead><tr><th>모델</th><th>사이클</th><th>격자 위경도</th><th>격자 고도 <small>(지점 대비)</small></th><th>거리</th><th>선택 규칙</th><th>자료 끝</th></tr></thead><tbody>${rows}</tbody></table>`;
+ui.table.innerHTML=`<table><thead><tr><th>모델</th><th>사이클</th><th>격자 위경도</th><th>격자 고도 <small>(지점 ${Number.isFinite(elevation)?fixed(elevation,0)+' m':'고도 없음'} 대비)</small></th><th>기온 보정${state.corr?'':' <small>(꺼짐)</small>'}</th><th>거리</th><th>선택 규칙</th><th>자료 끝</th></tr></thead><tbody>${rows}</tbody></table>`;
+}
+
+function correctionText(value){
+if(value===null) return '-';
+return `${value>=0?'+':''}${value.toFixed(1)} °C`;
 }
 
 function renderFooter(){
 const notes=new Set();
 state.series.forEach(s=>{if(s.attribution) notes.add(s.attribution);});
 if(state.location&&state.location.type==='point'&&state.location.elevationSource==='dem'&&state.demAttribution) notes.add(state.demAttribution);
-ui.footer.innerHTML=`<p>격자 선택: 둘러싼 4개 격자 중 육지 격자에서 지점 고도와 차이가 가장 작은 격자(차이 ${C.DEFAULT_TIE_M} m 이내는 같다고 보고 가까운 격자), 모두 바다면 가장 가까운 격자. 고도 보정 없음. 강수는 직전 리드부터의 구간값.</p>`+
+ui.footer.innerHTML=`<p>격자 선택: 둘러싼 4개 격자 중 육지 격자에서 지점 고도와 차이가 가장 작은 격자(차이 ${C.DEFAULT_TIE_M} m 이내는 같다고 보고 가까운 격자), 모두 바다면 가장 가까운 격자. ${state.corr?`기온 고도 보정 켬: (격자 고도 − 지점 고도) × ${C.LAPSE_RATE*100} °C/100 m를 더하고, 이슬점은 보정한 기온을 넘지 않게 맞춤.`:'고도 보정 없음(원래 모델 값).'} 바람·강수·기압은 보정하지 않음. 강수는 직전 리드부터의 구간값.</p>`+
 [...notes].map(note=>`<p>${escapeHtml(note)}</p>`).join('');
 }
 

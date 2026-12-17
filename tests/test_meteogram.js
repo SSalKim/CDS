@@ -98,3 +98,15 @@ test('nice scale covers the data',()=>{
   assert.ok(scale.min<=-3.2 && scale.max>=7.9);
   assert.ok(core.niceScale(0,0.1,4,{zero:true,minSpan:2}).max>=2);
 });
+
+test('height correction uses the standard lapse rate and keeps dew point at or below temperature',()=>{
+  assert.equal(core.LAPSE_RATE,0.0065);
+  assert.ok(Math.abs(core.heightCorrection(869,269)-3.9)<1e-9);
+  assert.ok(Math.abs(core.heightCorrection(40,85.8)+0.2977)<1e-9);
+  assert.equal(core.heightCorrection(40,null),null);
+  assert.equal(core.heightCorrection(undefined,100),null);
+  assert.deepEqual(core.correctedPair(2,1,-1.5),{t:0.5,td:0.5});
+  assert.deepEqual(core.correctedPair(2,-3,1),{t:3,td:-3});
+  assert.deepEqual(core.correctedPair(null,-3,1),{t:null,td:-3});
+  assert.deepEqual(core.correctedPair(2,-3,null),{t:2,td:-3});
+});
