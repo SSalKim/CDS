@@ -215,7 +215,11 @@ test('grouped history merges rows that differ only by aux selection and lists th
 test('main menu and first-dropdown category names match the viewer catalogs',()=>{
  const read=file=>readFileSync(new URL('../../'+file,import.meta.url),'utf8');
  const menus=[...read('index.html').matchAll(/data-menu="([a-z]+)">([^<]+)</g)].map(match=>[match[1],match[2]]);
- assert.deepEqual(Object.entries(MENU_LABELS),menus);
+ // 레이더와 태풍 모델예측은 대분류 버튼이 아닌 별도 화면이다.
+ assert.deepEqual(Object.entries(MENU_LABELS),[...menus,['radar','레이더'],['typhoon','태풍 모델예측']]);
+ const radar=read('radar-analysis.js'),catalog=radar.slice(radar.indexOf('const RADAR_PRODUCT_CATALOG=['));
+ assert.deepEqual(Object.entries(CATEGORY_LABELS.radar),
+  [...catalog.slice(0,catalog.indexOf('\n];')).matchAll(/^\{\s*id:'([^']+)',\s*label:'([^']+)'/gm)].map(match=>[match[1],match[2]]));
  for(const [menu,file,name] of [['edit','edit.js','EDIT_CATEGORIES'],['analysis','analysis.js','ANALYSIS_CATEGORIES'],['forecast','products.js','PRODUCT_CATEGORIES'],['hazard','hazards.js','HAZARD_CATEGORIES'],['ensemble','ensemble.js','ENSEMBLE_CATEGORIES']]){
   const source=read(file),start=source.indexOf(name+'=['),block=source.slice(start,source.indexOf('];',start));
   const pairs=[...block.matchAll(/\{\s*id\s*:\s*"([^"]+)"\s*,\s*name\s*:\s*"([^"]+)"\s*\}/g)].map(match=>[match[1],match[2]]);
@@ -230,7 +234,7 @@ test('statistics, history and CSV carry main menu and category names; every menu
  const data=await statistics(db,scope);
  assert.deepEqual(data.top.map(row=>[row.menu_label,row.category_label,row.product_id]),[['분석장','분석일기도','surf'],['예보장','기본예상도','gph500'],['예보장','연직시계열','city']]);
  assert.deepEqual(data.details.map(row=>[row.menu_label,row.category_label,row.options[0].token]),[['예보장','연직시계열','47108']]);
- assert.deepEqual(data.menus.map(row=>[row.menu_label,row.series_views,row.users]),[['편집일기도',0,0],['분석장',1,1],['예보장',2,1],['위험기상',0,0],['앙상블',0,0]]);
+ assert.deepEqual(data.menus.map(row=>[row.menu_label,row.series_views,row.users]),[['편집일기도',0,0],['분석장',1,1],['예보장',2,1],['위험기상',0,0],['앙상블',0,0],['레이더',0,0],['태풍 모델예측',0,0]]);
  const rows=(await groupedHistory(db,scope,null,10)).rows;
  assert.deepEqual(rows.map(row=>row.category_label).sort(),['기본예상도','분석일기도','연직시계열']);
  assert.match(csv((await history(db,scope,null,10)).rows),/"예보장","city","연직시계열"/);
@@ -339,7 +343,7 @@ test('analysis and edit time sliders count once and make one history row listing
  const stats=await statistics(db,scope);
  assert.equal(stats.overview.views,104,'every displayed chart is still counted');
  assert.equal(stats.overview.series_views,4);
- assert.deepEqual(stats.menus.map(row=>row.series_views),[1,1,2,0,0]);
+ assert.deepEqual(stats.menus.map(row=>row.series_views),[1,1,2,0,0,0,0]);
  assert.deepEqual(stats.modes.map(row=>row.series_views),[4,0,0,0]);
  assert.deepEqual(stats.top.filter(row=>row.menu==='analysis').map(row=>[row.series_views,row.cycles]),[[1,100]]);
  assert.equal((await users(db,scope))[0].series_views,4);
@@ -348,4 +352,63 @@ test('analysis and edit time sliders count once and make one history row listing
  const analysis=rows.find(row=>row.menu==='analysis');
  assert.equal(analysis.runs.length,100);assert.equal(analysis.view_count,100);assert.equal(analysis.forecasts.length,100);
  assert.equal(rows.find(row=>row.menu==='edit').runs.length,2);
+});
+
+test('slider menus and trend mode count once per KST day, not once per date range',async()=>{
+ const DAY=86400000,now=Date.parse('2026-12-17T03:00:00Z'),key='a'.repeat(64);
+ const cases=[['analysis',{menu:'analysis',model_id:'kim_anal',product_id:'surf'},1],
+  ['edit',{menu:'edit',region:'surf',model_id:'edit_chart',product_id:'surf'},1],
+  ['trend',{view_mode:'trend',forecast_hour:24},1],
+  ['radar',{menu:'radar',region:'HSP',model_id:'kma_radar',product_id:'hsp'},1],
+  ['typhoon',{menu:'typhoon',region:'TYP',model_id:'vtg',product_id:'2026_typ_26'},1]];
+ for(const [name,extra] of cases){
+  const db=database();
+  // 5일 동안 매일, 하루에 자료시각 3개를 넘겨 본다.
+  for(let day=4;day>=0;day--) for(let step=0;step<3;step++){
+   const at=now-day*DAY+step*60000;
+   const event=cleanEvent({event_id:crypto.randomUUID(),occurred_at:at,outcome:'view',menu:'forecast',region:'asia',
+    model_id:'gfs',product_id:'gph500',product_label:'x',run_utc:new Date(at-(step+1)*6*3600000).toISOString(),
+    valid_utc:new Date(at).toISOString(),forecast_hour:null,...extra},at);
+   await insert(db,{...event,visitor_key:key,session_key:'s'+day,
+    series_key:JSON.stringify([event.menu,event.region,event.model_id,event.product_id,event.run_utc,event.detail_token])}).run();
+  }
+  const scope=filters(new URL('https://t/?start=2026-12-13&end=2026-12-17'),now);
+  const stats=await statistics(db,scope);
+  assert.equal(stats.overview.views,15,name);
+  assert.equal(stats.overview.series_views,5,name);
+  assert.equal(stats.top[0].series_views,5,name);
+  assert.equal((await users(db,scope))[0].series_views,5,name);
+  const {rows}=await groupedHistory(db,scope,null,100);
+  assert.deepEqual(rows.map(row=>row.view_count),[3,3,3,3,3],name);
+  assert.deepEqual(rows.map(row=>row.runs.length),[3,3,3,3,3],name);
+  assert.ok(rows.every(row=>!('g_day' in row)),name);
+  const first=await groupedHistory(db,scope,null,2),rest=await groupedHistory(db,scope,first.next,100);
+  assert.equal(first.rows.length+rest.rows.length,5,name);
+  const today=filters(new URL('https://t/?start=2026-12-17&end=2026-12-17'),now);
+  assert.equal((await statistics(db,today)).overview.series_views,1,name);
+ }
+});
+
+test('one bad event does not discard its batch, and a wrong device clock is corrected',async()=>{
+ const db=database();
+ const env={DB:db,HMAC_SECRET:'x'.repeat(48),ALLOWED_ORIGINS:'https://viewer.example',COLLECT_LIMITER:{limit:async()=>({success:true})}};
+ const post=body=>worker.fetch(new Request('https://stats.example/collect',{method:'POST',
+  headers:{Origin:'https://viewer.example','Content-Type':'application/json'},body:JSON.stringify({version:1,client_id:'1.2',session_id:'3',...body})}),env);
+ const event=(at,extra={})=>({event_id:crypto.randomUUID(),occurred_at:at,outcome:'view',menu:'forecast',region:'asia',model_id:'gfs',
+  product_id:'gph500',run_utc:'2026-12-17T00:00:00.000Z',valid_utc:'2026-12-18T00:00:00.000Z',forecast_hour:24,...extra});
+ const t=Date.now();
+ let response=await post({events:[event(t),event(t,{product_id:'a.b'}),null,event(t,{run_utc:'nope'}),event(t)]});
+ assert.equal(response.status,202);assert.equal((await response.json()).accepted,2);
+ response=await post({events:[event(t,{product_id:'a.b'})]});
+ assert.equal(response.status,400);
+ for(const offset of [6*60000,-3*86400000,5*3600000]){
+  const clock=Date.now()+offset,sent=event(clock-2000);
+  response=await post({sent_at:clock,events:[sent]});
+  assert.equal(response.status,202,String(offset));
+  const {results}=await db.prepare('SELECT occurred_at FROM events WHERE event_id=?').bind(sent.event_id).all();
+  assert.ok(Math.abs(results[0].occurred_at-(Date.now()-2000))<10000,String(offset));
+ }
+ // sent_at을 보내지 않는 예전 뷰어는 그대로 검사한다.
+ response=await post({events:[event(Date.now()+6*60000)]});
+ assert.equal(response.status,400);
 });

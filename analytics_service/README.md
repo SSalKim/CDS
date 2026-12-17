@@ -20,8 +20,13 @@ and exact administrator email. Missing configuration denies access.
   Monitor request and D1 row quotas. CORS is not proof of a human visitor;
   bounded batches and a rate limiter reduce, but do not eliminate, bogus events.
 
-The client reuses GA's client/session IDs only when available and permitted.
-The server stores keyed browser/session hashes, not raw GA IDs or visitor email
+The client keeps an anonymous browser ID in localStorage (seeded from the `_ga`
+cookie when one exists, random otherwise, so blocking GA does not stop counting)
+and a session ID that renews after 30 idle minutes. Opt-out, GPC and DNT stop
+collection; opting out deletes both IDs. Failed sends are retried in memory.
+The server drops invalid events individually and shifts event times by the
+client's clock offset (`sent_at`).
+The server stores keyed browser/session hashes, not the raw IDs or visitor email
 addresses. With `COLLECT_CONNECTION_INFO=true`, it additionally captures the
 edge-provided `CF-Connecting-IP` and `request.cf.city/country`; it never trusts
 client JSON or X-Forwarded-For for these values. City is approximate, not GPS.
@@ -45,7 +50,9 @@ Grouped history shows one row per look: leads and aux selections are merged in
 every mode, compare merges models, overview merges products and trend merges
 initialization times. In the analysis and edit menus the time slider moves the
 initialization time, so it is ignored there too (history rows and distinct counts;
-distinct counts ignore it for 예측경향 as well).
+distinct counts ignore it for 예측경향 as well). Radar (`menu=radar`) and typhoon
+guidance (`menu=typhoon`) views behave the same. All of these merge within one KST
+day only.
 Chart filters pick whole rows, so a filtered row still
 lists everything seen together. Events collected before migration 0006 only know
 `single` or `compare`.

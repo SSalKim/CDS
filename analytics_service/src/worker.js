@@ -37,14 +37,22 @@ async function collect(request,env){
     body+=decoder.decode(value,{stream:true});
   }
   body+=decoder.decode();
-  let payload,events;
+  let payload;
   try{
     payload=JSON.parse(body);
     if(payload.version!==1 || !/^\d{1,20}\.\d{1,20}$/.test(payload.client_id) ||
       !/^\d{1,20}$/.test(payload.session_id) || !Array.isArray(payload.events) ||
       payload.events.length<1 || payload.events.length>12) throw new Error();
-    events=payload.events.map(event=>cleanEvent(event));
   }catch{return json({error:'Invalid event batch'},400,cors);}
+  // 방문자 기기의 시계가 틀리면 보낸 시각(sent_at)과 받은 시각의 차이만큼 조회시각을 옮긴다. 예전 뷰어는 sent_at이 없다.
+  const now=Date.now();
+  const skew=Number.isSafeInteger(payload.sent_at) && Math.abs(now-payload.sent_at)>60000 ? now-payload.sent_at : 0;
+  const events=[];
+  for(const raw of payload.events){
+    try{events.push(cleanEvent(skew && Number.isSafeInteger(raw?.occurred_at) ? {...raw,occurred_at:raw.occurred_at+skew} : raw,now));}
+    catch{}// 한 건이 잘못돼도 같은 묶음의 나머지는 저장한다.
+  }
+  if(!events.length) return json({error:'Invalid event batch'},400,cors);
   const visitor=await fingerprint(env.HMAC_SECRET,'browser:'+payload.client_id);
   const session=await fingerprint(env.HMAC_SECRET,'session:'+payload.client_id+':'+payload.session_id);
   const connection=await captureConnection(request,env);

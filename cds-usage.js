@@ -4,10 +4,15 @@ const config=window.CDS_USAGE_CONFIG || {};
 const queue=[];
 let timer=null;
 let sending=false;
-let identity=null;
-let identityAt=0;
-let identityPending=null;
 let retryAfter=0;
+let failures=0;
+const CLIENT_KEY='cds.usage.client';
+const SESSION_KEY='cds.usage.session';
+const SESSION_IDLE_MS=30*60000;
+// 전송에 실패한 묶음을 다시 보내기까지 기다리는 시간. 다 써도 안 되면 그 묶음은 버린다.
+const RETRY_DELAYS_MS=[5000,15000,60000,180000,300000];
+// 서버는 하루 지난 기록을 받지 않는다.
+const MAX_AGE_MS=23*3600000;
 const clean=(value,limit=100)=>typeof value==='string' ? value.trim().slice(0,limit) : '';
 
 function isAllowed(){
@@ -28,7 +33,8 @@ catch(error){}
 window[`ga-disable-${config.measurementId}`]=!enabled;
 if(!enabled){
 queue.length=0;
-identity=null;
+try{localStorage.removeItem(CLIENT_KEY);localStorage.removeItem(SESSION_KEY);}
+catch(error){}
 if(timer) clearTimeout(timer);
 timer=null;
 }
@@ -44,30 +50,34 @@ url.pathname==='/collect' && !url.username && !url.password ? url.href : null;
 catch(error){return null;}
 }
 
-function getTagValue(field){
-return new Promise(resolve=>{
-let settled=false;
-const finish=value=>{if(!settled){settled=true;clearTimeout(timeout);resolve(value);}};
-const timeout=setTimeout(()=>finish(null),1800);
-try{window.gtag('get',config.measurementId,field,finish);}
-catch(error){finish(null);}
-});
+function randomDigits(){
+return String(crypto.getRandomValues(new Uint32Array(1))[0]);
 }
 
-async function getIdentity(){
-if(identity && Date.now()-identityAt<120000) return identity;
-if(identityPending) return identityPending;
-identityPending=(async()=>{
-// Analytics의 브라우저 식별자를 재사용한다. Analytics가 차단되면 대체 식별자를 만들지 않는다.
-const client=await getTagValue('client_id');
-const session=await getTagValue('session_id');
-identityPending=null;
-if(!/^\d{1,20}\.\d{1,20}$/.test(String(client || '')) || !/^\d{1,20}$/.test(String(session || ''))) return null;
-identity={client_id:String(client),session_id:String(session)};
-identityAt=Date.now();
-return identity;
-})();
-return identityPending;
+function gaCookieClient(){
+try{return /(?:^|;\s*)_ga=GA\d+\.\d+\.(\d{1,20}\.\d{1,20})(?:;|$)/.exec(document.cookie || '')?.[1] || '';}
+catch(error){return '';}
+}
+
+// 브라우저 식별자는 이 브라우저에 저장한 익명 값이다. 처음 만들 때 Analytics 쿠키가 있으면 그 값을 이어받아
+// 기존 방문자 기록과 이어지고, Analytics가 차단돼 있으면 무작위로 만든다. 세션은 30분 동안 전송이 없으면 새로 시작한다.
+function getIdentity(){
+try{
+const now=Date.now();
+let client=localStorage.getItem(CLIENT_KEY);
+if(!/^\d{1,20}\.\d{1,20}$/.test(client || '')){
+client=gaCookieClient() || `${randomDigits()}.${Math.floor(now/1000)}`;
+localStorage.setItem(CLIENT_KEY,client);
+if(localStorage.getItem(CLIENT_KEY)!==client) return null;
+}
+let session=null;
+try{session=JSON.parse(localStorage.getItem(SESSION_KEY) || 'null');}
+catch(error){}
+let id=session && /^\d{1,20}$/.test(session.id) && now-Number(session.at)<SESSION_IDLE_MS ? session.id : randomDigits();
+localStorage.setItem(SESSION_KEY,JSON.stringify({id,at:now}));
+return {client_id:client,session_id:id};
+}
+catch(error){return null;}// 저장소를 못 쓰면 방문자를 구분할 수 없으므로 세지 않는다.
 }
 
 function deviceClass(){
@@ -84,21 +94,43 @@ if(!timer && queue.length){timer=setTimeout(()=>{timer=null;void flush();},Math.
 async function flush(){
 const target=endpoint();
 if(sending || !queue.length || !target || !isAllowed()) return;
+const oldest=Date.now()-MAX_AGE_MS;
+for(let index=queue.length-1;index>=0;index--){
+if(queue[index].occurred_at<oldest) queue.splice(index,1);
+}
+if(!queue.length) return;
+const id=getIdentity();
+if(!id){queue.length=0;return;}
 sending=true;
 const batch=queue.splice(0,12);
+let retry=false;
 try{
-const id=await getIdentity();
-if(!id || !isAllowed()) return;
+// sent_at으로 서버가 이 기기의 시계 오차를 보정한다.
 const response=await fetch(target,{method:'POST',credentials:'omit',keepalive:true,
-headers:{'Content-Type':'application/json'},body:JSON.stringify({version:1,...id,events:batch})});
-if(response.status===429 && isAllowed()){
+headers:{'Content-Type':'application/json'},body:JSON.stringify({version:1,...id,sent_at:Date.now(),events:batch})});
+if(response.status===429){
 retryAfter=Date.now()+60000;
+retry=true;
+}
+else if(response.status>=500) retry=true;
+else failures=0;
+}
+catch(error){
+/* 통계 전송이 차트 표시를 방해하면 안 되며, 오프라인 열람 기록은 남기지 않는다. */
+retry=navigator.onLine!==false;
+}
+finally{
+if(retry && isAllowed()){
+if(failures<RETRY_DELAYS_MS.length){
+retryAfter=Math.max(retryAfter,Date.now()+RETRY_DELAYS_MS[failures++]);
 queue.unshift(...batch);
 queue.splice(100);
 }
+else failures=0;
 }
-catch(error){/* 통계 전송이 차트 표시를 방해하면 안 되며, 오프라인 열람 기록도 남기지 않는다. */}
-finally{sending=false;schedule();}
+sending=false;
+schedule();
+}
 }
 
 // 화면의 보기 방식. 예측경향은 슬라이더·달력을 하나로, 그 밖의 단일 화면 변형(nmsc 등)은 기본으로 본다.
@@ -107,12 +139,43 @@ if(context==='compare' || context==='overview') return context;
 return String(context || '').startsWith('trend') ? 'trend' : 'single';
 }
 
-function record(name,params){
-if(!['cds_product_view','cds_product_missing'].includes(name) || !endpoint() || !isAllowed()) return;
+const slug=value=>String(value ?? '').replace(/[^a-z0-9_-]+/gi,'_').replace(/^_+|_+$/g,'').slice(0,60);
+
+function stampToUtc(value){
+const match=/^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})?$/.exec(String(value || ''));
+return match ? `${match[1]}-${match[2]}-${match[3]}T${match[4]}:${match[5] || '00'}:00.000Z` : '';
+}
+
+// 일기도 조회는 그대로, 레이더와 태풍 모델예측은 일기도와 같은 모양의 기록으로 바꾼다. 그 밖의 이벤트는 세지 않는다.
+function usageView(name,params){
+if(name==='cds_product_view') return ['view',params];
+if(name==='cds_product_missing') return ['missing',params];
+if(name==='radar_view'){
+const ids=String(params.radar_key || '').split('|');
+return ['view',{menu:'radar',category:slug(ids[0]),product_id:slug(ids.join('_')),product_label:params.radar_label,
+model_id:'kma_radar',model_name:'레이더',run_utc:params.frame_utc,valid_utc:params.frame_utc,image_source:params.image_source}];
+}
+if(name==='vtg_storm_view' || name==='vtg_image_load_failed'){
+const time=stampToUtc(params.data_time);
+return [name==='vtg_storm_view' ? 'view' : 'missing',{menu:'typhoon',category:slug(params.storm_stage) || 'TYP',
+product_id:slug([params.storm_year,params.storm_stage,params.storm_number,params.storm_name].join('_')),product_label:params.storm_label,
+model_id:'vtg',model_name:'VTG',run_utc:time,valid_utc:time,detail_token:String(params.fcst_hours || ''),
+detail_label:params.forecast_range,image_source:params.image_source}];
+}
+return null;
+}
+
+function isBot(){
+return /bot\b|crawler|spider|lighthouse/i.test(navigator.userAgent || '');
+}
+
+function record(name,raw){
+const view=usageView(name,raw || {});
+if(!view || !endpoint() || !isAllowed() || isBot()) return;
 if(document.visibilityState==='hidden' || queue.length>=100 || !window.crypto?.randomUUID) return;
+const [outcome,params]=view;
 const lead=Number(params.forecast_hour);
-const event={event_id:crypto.randomUUID(),occurred_at:Date.now(),
-outcome:name==='cds_product_view' ? 'view' : 'missing',
+const event={event_id:crypto.randomUUID(),occurred_at:Date.now(),outcome,
 menu:clean(params.menu,30),region:clean(params.category,40),product_id:clean(params.product_id,60),
 product_label:clean(params.product_label || params.product_name),model_id:clean(params.model_id,50),
 model_label:clean(params.model_name,80),run_utc:clean(params.run_utc,30),valid_utc:clean(params.valid_utc,30),

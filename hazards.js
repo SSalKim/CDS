@@ -368,7 +368,7 @@ const HAZARD_PRODUCTS=[
         kim_rdps:"KIMR2",
     },
 },
-{category:"fogv",id:"fogvis",label:"안개분율",
+{category:"fogv",id:"fogfrc",label:"안개분율",
     patternByModel:{
         kim_rdps:"kim_rdps_fogfrc_s{fh}_{run}.png",
         kim_ldps:"kim_ldps_fogfrc_s{fh}_{run}.png",

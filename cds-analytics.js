@@ -6,6 +6,22 @@ var STRING_LIMIT=100;
 var lastEventAt=new Map();
 var lastDistinctViewKey=new Map();
 var lastProductContext='';
+// 탭이 뒤에 있는 동안 그려진 화면. 탭이 보이는 순간 마지막 것만 기록한다.
+var waitingForVisible=new Map();
+var waitingContext='';
+
+function isHidden(){
+return typeof document!=='undefined' && document.visibilityState==='hidden';
+}
+
+if(typeof document!=='undefined' && document.addEventListener){
+document.addEventListener('visibilitychange',function(){
+if(document.visibilityState!=='visible' || !waitingForVisible.size) return;
+let waiting=Array.from(waitingForVisible.values());
+waitingForVisible.clear();
+waiting.forEach(run=>run());
+});
+}
 var PRODUCT_GROUP_LABELS={
 edit:'편집일기도',
 analysis:'분석장',
@@ -259,19 +275,28 @@ return out;
 }
 
 function trackProduct(eventName,params,options){
-if(typeof document!=='undefined' && document.visibilityState==='hidden') return;
 let enriched=withProductHierarchy(params,'product');
 let context=['compare','overview','trend-slider','trend-calendar'].includes(enriched.view_context) ? enriched.view_context : 'single';
+// 칸이 여럿인 화면은 다시 그려도 같은 칸을 또 세지 않도록 칸(모델·산출물·cycle)마다 따로 기억한다.
+let panel=context==='compare' ? enriched.model_id || ''
+:context==='overview' ? [enriched.category,enriched.product_id,enriched.detail_token].join(':')
+:context==='trend-calendar' ? enriched.run_utc || '' : '';
+if(isHidden()){
+if(waitingContext!==context){
+waitingForVisible.forEach((value,slot)=>{
+if(slot.startsWith('product|')) waitingForVisible.delete(slot);
+});
+waitingContext=context;
+}
+waitingForVisible.set(['product',context,panel].join('|'),()=>trackProduct(eventName,params,options));
+return;
+}
 if(lastProductContext!==context){
 lastDistinctViewKey.forEach((value,group)=>{
 if(group.startsWith('cds_product_')) lastDistinctViewKey.delete(group);
 });
 lastProductContext=context;
 }
-// 칸이 여럿인 화면은 다시 그려도 같은 칸을 또 세지 않도록 칸(모델·산출물·cycle)마다 따로 기억한다.
-let panel=context==='compare' ? enriched.model_id || ''
-:context==='overview' ? [enriched.category,enriched.product_id,enriched.detail_token].join(':')
-:context==='trend-calendar' ? enriched.run_utc || '' : '';
 let group=[eventName,context,panel].join('|');
 let key=[
 enriched.menu || '',
@@ -296,6 +321,10 @@ trackProduct('cds_product_missing',params,options);
 trackRadarView(params,options){
 let enriched=withProductHierarchy(params,'radar');
 let pane=Number(enriched.pane_index || 1);
+if(isHidden()){
+waitingForVisible.set('radar|'+pane,()=>this.trackRadarView(params,options));
+return;
+}
 trackDistinctView(
 'radar_view',
 enriched,
@@ -306,6 +335,10 @@ enriched.radar_key || enriched.radar_product || enriched.radar_label || 'radar'
 },
 trackTyphoonView(params,options){
 let enriched=withProductHierarchy(params,'vtg');
+if(isHidden()){
+waitingForVisible.set('typhoon',()=>this.trackTyphoonView(params,options));
+return;
+}
 let key=[enriched.storm_key || '',enriched.fcst_hours || ''].join('|');
 trackDistinctView('vtg_storm_view',enriched,options,'vtg_storm_view',key);
 },
