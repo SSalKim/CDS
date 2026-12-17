@@ -66,10 +66,10 @@ try{
   const topCount=topModels.length;
   assert(['KIM_GDAPS','GFS','ECMWF','KIM_LDAPS','UKUM','KIM_ANAL'].every(name=>topModels.includes(name)));
   // 조회가 없어도 대분류 메뉴 다섯 개 모두를 뷰어 순서로.
-  assert.deepEqual(await page.locator('#menuTiles span').allTextContents(),['편집일기도','분석장','예보장','위험기상','앙상블']);
+  assert.deepEqual(await page.locator('#menuTiles span').allTextContents(),['편집일기도','분석장','예보장','위험기상','앙상블','레이더','태풍 모델예측']);
   assert.deepEqual(await page.locator('#modeTiles span').allTextContents(),['기본','모델비교','종합분석','예측경향']);
   assert.deepEqual(await page.locator('#modeTiles strong').allTextContents(),['6','4','2','1']);
-  assert.deepEqual(await page.locator('select[name=category] optgroup').evaluateAll(groups=>groups.map(group=>group.label)),['편집일기도','분석장','예보장','위험기상','앙상블']);
+  assert.deepEqual(await page.locator('select[name=category] optgroup').evaluateAll(groups=>groups.map(group=>group.label)),['편집일기도','분석장','예보장','위험기상','앙상블','레이더','태풍 모델예측']);
   assert.equal(await page.locator('select[name=category] option[value="forecast:city"]').textContent(),'연직시계열');
   // 분류 필터는 그 메뉴의 드롭다운 항목으로 좁히고, 메뉴 타일은 메뉴 필터를 켜고 끈다.
   await page.locator('select[name=category]').selectOption('forecast:skew');await page.waitForFunction(()=>document.querySelectorAll('#topRows tr').length===2);

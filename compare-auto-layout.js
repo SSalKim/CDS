@@ -183,6 +183,7 @@ return best || evaluate(items,items.map((_,i)=>i),options);
 const ITEM_CHROME=6;      // 칸 안쪽 여백(2px×2) + 테두리(1px×2)
 const STACK_GAP=3;        // 한 칸 안 이미지 사이 간격
 const GAP=2;              // 칸 사이 간격
+const BOTTOM_SPACE=0;     // 맨 아래 줄 밑 추가 여백(줄 아래 간격·안쪽 여백만으로 위쪽과 비슷하게 남는다)
 const PLACEHOLDER_ASPECT=4/3;
 let frame=0;
 
@@ -195,9 +196,11 @@ typeof compareLayoutMode!=='undefined' && compareLayoutMode==='auto' &&
 function clear(root){
 if(!root) return;
 root.classList.remove('justified-layout');
+root.style.removeProperty('width');root.style.removeProperty('max-width');
 root.querySelectorAll(':scope > .compare-row-break').forEach(el=>el.remove());
 root.querySelectorAll(':scope > .compare-image-item').forEach(item=>{
 item.style.removeProperty('width');item.style.removeProperty('height');item.style.removeProperty('order');
+item.classList.remove('justified-placeholder');
 item.querySelectorAll('img').forEach(img=>{img.style.removeProperty('width');img.style.removeProperty('height');});
 });
 }
@@ -207,8 +210,10 @@ let images=[...item.querySelectorAll('.compare-image-stack img')].filter(img=>im
 let notice=[...item.children].filter(el=>!el.matches('.compare-image-stack,.compare-placeholder'))
 .reduce((sum,el)=>sum+el.getBoundingClientRect().height,0);
 let warn=item.querySelector('.compare-inline-warning')?.getBoundingClientRect().height || 0;
+// 빈 칸의 안내문은 칸 안(내용 높이)에 넣는다. 배치 전 좁은 칸에서 잰 안내문 높이를 더하면
+// 같은 줄 이미지 전체가 그만큼 낮아져 좌우 여백이 생긴다.
 if(!images.length){
-return {aspect:PLACEHOLDER_ASPECT,maxHeight:420,extraW:ITEM_CHROME,extraH:ITEM_CHROME+notice,images,placeholder:true};
+return {aspect:PLACEHOLDER_ASPECT,maxHeight:420,extraW:ITEM_CHROME,extraH:ITEM_CHROME,images,placeholder:true};
 }
 return {
 aspect:images.reduce((sum,img)=>sum+img.naturalWidth/img.naturalHeight,0),
@@ -229,6 +234,38 @@ let maxHeight=Math.max(...measured.filter(info=>!info.placeholder).map(info=>inf
 return measured.map(info=>info.placeholder?{...info,aspect,maxHeight}:info);
 }
 
+// 상하 맞춤: 고른 줄 나눔 그대로 줄 높이를 늘려 화면 높이를 채운다(원본보다 크게는 안 늘림).
+function fillHeight(items,result,{height,gap}){
+let rows=result.rows.map(row=>({
+height:row.height,
+extra:Math.max(...row.indices.map(i=>items[i].extraH)),
+cap:Math.min(...row.indices.map(i=>items[i].maxHeight || Infinity))
+}));
+let content=rows.reduce((sum,row)=>sum+row.height,0);
+let available=height-rows.reduce((sum,row)=>sum+row.extra,0)-gap*(rows.length-1);
+if(!(content>0) || !(available>0)) return result;
+let factor=Math.min(available/content,...rows.map(row=>row.cap/row.height));
+if(!(factor>1.0001)) return result;
+return {...result,rows:result.rows.map(row=>({...row,height:row.height*factor}))};
+}
+
+function widestRow(items,result,gap){
+return Math.max(...result.rows.map(row=>
+row.indices.reduce((sum,i)=>sum+items[i].aspect*row.height+items[i].extraW,0)+gap*(row.indices.length-1)));
+}
+
+let scrollbarSize=null;
+function getScrollbarSize(){
+if(scrollbarSize===null && typeof document!=='undefined' && document.body){
+let probe=document.createElement('div');
+probe.style.cssText='position:absolute;top:-9999px;width:100px;height:100px;overflow:scroll;';
+document.body.appendChild(probe);
+scrollbarSize=probe.offsetHeight-probe.clientHeight;
+probe.remove();
+}
+return scrollbarSize || 0;
+}
+
 function apply(){
 let root=document.getElementById('chartImages');
 if(!isEnabled(root)){clear(root);return null;}
@@ -239,17 +276,36 @@ root.classList.add('justified-layout');
 let viewer=root.closest('.viewer-wrap');
 let style=getComputedStyle(root);
 let width=root.clientWidth-parseFloat(style.paddingLeft||0)-parseFloat(style.paddingRight||0)-1;
-let height=Math.max(160,(viewer?.clientHeight || global.innerHeight)-24);
+// 높이: 뷰어 안쪽 여백 + 줄마다 붙는 아래 간격(GAP, 마지막 줄 포함)만 뺀다.
+// (예전에는 24px를 고정으로 빼서 아래쪽에만 20px 넘게 비었다.)
+let viewerStyle=viewer?getComputedStyle(viewer):null;
+let viewerPad=viewerStyle?parseFloat(viewerStyle.paddingTop||0)+parseFloat(viewerStyle.paddingBottom||0):0;
+let height=Math.max(160,(viewer?.clientHeight || global.innerHeight)-viewerPad-GAP-BOTTOM_SPACE);
 // 줄 나눔은 언제나 '화면 안에 다 들어올 때 가장 크게 보이는' 기준으로 고른다.
-// 맞춤 방향이 좌우면 고른 줄을 화면 폭에 꽉 채우고(세로 스크롤 허용), 상하면 화면 높이에 맞춰 줄인다.
-let fillWidth=!!(global.CDSViewerFit && global.CDSViewerFit.axis==='width');
+// 맞춤 방향과 연동한다.
+// - 자동: 고른 배치 그대로(스크롤바 없이 화면 안에 전부). 폭·높이 중 먼저 차는 쪽에 맞춘다.
+// - 좌우: 높이에 막혀 폭이 남으면 같은 줄 나눔으로 폭을 채운다(세로 스크롤).
+// - 상하: 폭에 막혀 아래가 남으면 같은 줄 나눔으로 높이를 채운다(가로 스크롤).
+let axis=(global.CDSViewerFit && global.CDSViewerFit.axis) || 'auto';
 let measured=fitPlaceholders(items.map(measure));
 let result=plan(measured,{width,height,gap:GAP,contain:true});
 if(!result) return null;
-if(fillWidth && result.scale<1){
+if(axis==='width' && result.scale<1){
 let positions=[],flat=result.rows.flatMap(row=>row.indices);
 result.rows.forEach(row=>positions.push(flat.indexOf(row.indices[0])));
 result=evaluate(measured,positions,{width,height,gap:GAP,contain:false},result.order || null) || result;
+}
+else if(axis==='height'){
+let filled=fillHeight(measured,result,{height,gap:GAP});
+// 폭이 넘쳐 가로 스크롤바가 생기면 그만큼 높이를 덜 써서 세로 스크롤까지 생기지 않게 한다.
+if(widestRow(measured,filled,GAP)>width) filled=fillHeight(measured,result,{height:height-getScrollbarSize(),gap:GAP});
+result=filled;
+let widest=widestRow(measured,result,GAP);
+if(widest>width){
+let pad=parseFloat(style.paddingLeft||0)+parseFloat(style.paddingRight||0);
+root.style.setProperty('width',Math.ceil(widest+pad+1)+'px','important');
+root.style.setProperty('max-width','none','important');
+}
 }
 // 짝지은 배치는 DOM은 그대로 두고 flex order로만 보이는 순서를 바꾼다(이미지를 옮기면 다시 그려져 깜빡인다).
 let position=0;
@@ -260,6 +316,7 @@ if(result.order) item.style.setProperty('order',String(2*position));
 position++;
 let info=measured[index];
 let content=row.height;
+item.classList.toggle('justified-placeholder',!!info.placeholder);
 item.style.setProperty('width',(info.aspect*content+info.extraW)+'px','important');
 item.style.setProperty('height',(content+info.extraH)+'px','important');
 info.images.forEach(img=>{
@@ -293,5 +350,5 @@ if(document.readyState==='loading') document.addEventListener('DOMContentLoaded'
 else start();
 }
 
-global.CDSCompareAutoLayout={plan,evaluate,fitPlaceholders,apply,schedule,clear,isEnabled};
+global.CDSCompareAutoLayout={plan,evaluate,fitPlaceholders,fillHeight,apply,schedule,clear,isEnabled};
 })(typeof window!=='undefined'?window:globalThis);

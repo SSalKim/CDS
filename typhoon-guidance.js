@@ -711,6 +711,7 @@ manifestBaseUrl:'',
 driveArchiveImages:new Map(),
 driveArchivePathsLoaded:new Set(),
 driveArchiveLoadPromises:new Map(),
+r2Images:new Map(),
 status:null,
 yearIndexes:new Map(),
 stormManifestCache:new Map(),
@@ -1558,6 +1559,7 @@ typhoonState.tdNowByYear.delete(latestManifestYear);
 typhoonState.driveArchiveImages=new Map();
 typhoonState.driveArchivePathsLoaded=new Set();
 typhoonState.driveArchiveLoadPromises=new Map();
+typhoonState.r2Images=new Map();
 rebuildTyphoonEntries();
 syncTyphoonSelection({
 preferredYear:previousYear,
@@ -1605,6 +1607,7 @@ typhoonState.tdTypLinks=new Map();
 typhoonState.driveArchiveImages=new Map();
 typhoonState.driveArchivePathsLoaded=new Set();
 typhoonState.driveArchiveLoadPromises=new Map();
+typhoonState.r2Images=new Map();
 syncTyphoonSelection();
 renderTyphoonEmpty(`자료 없음 (${error.message})`);
 }
@@ -1954,14 +1957,60 @@ return new Map();
 }
 }
 
+// VTG_R2_IMAGES=on: a storm folder's images_r2.json lists the PNGs kept in R2 instead of Git
+// (vtg_r2_images.py). Each URL carries the image's sha256 so caches never serve an older render.
+const TYPHOON_R2_IMAGE_INDEX='images_r2.json';
+const TYPHOON_R2_IMAGE_BASE_URL='https://cds.uzo1o1.party/vtg/';
+
+function typhoonR2IndexPathForArchivePath(archivePath){
+let parts=String(archivePath || '').split('/');
+parts.pop();
+return parts.length ? `${parts.join('/')}/${TYPHOON_R2_IMAGE_INDEX}` : '';
+}
+
+function normalizeTyphoonR2Images(payload){
+let images=new Map();
+let entries=payload?.images;
+if(!entries || typeof entries!=='object' || Array.isArray(entries)){
+return images;
+}
+Object.entries(entries).forEach(([path,entry])=>{
+let imagePath=normalizeTyphoonAssetPath(path);
+let sha=String(entry?.sha256 || '');
+if(/^data\/\d{4}\/[^/]+\/images\/[^/]+\.png$/i.test(imagePath) && /^[a-f0-9]{64}$/.test(sha)){
+images.set(imagePath,`${TYPHOON_R2_IMAGE_BASE_URL}${imagePath.split('/').map(encodeURIComponent).join('/')}?v=${sha.slice(0,16)}`);
+}
+});
+return images;
+}
+
+async function loadTyphoonR2Images(path,baseUrl=''){
+if(!path){
+return new Map();
+}
+try{
+let result=await fetchTyphoonJsonWithFallback(path,typhoonDataBaseUrls(baseUrl));
+return normalizeTyphoonR2Images(result.payload);
+}
+catch(error){
+return new Map();
+}
+}
+
 async function ensureTyphoonDriveArchiveImagesForPath(path){
 let archivePath=normalizeTyphoonAssetPath(path);
 if(!archivePath || typhoonState.driveArchivePathsLoaded.has(archivePath)){
 return typhoonState.driveArchiveImages;
 }
 if(!typhoonState.driveArchiveLoadPromises.has(archivePath)){
-let promise=loadTyphoonDriveArchiveImages(archivePath,typhoonState.manifestBaseUrl)
-.then(images=>{
+let promise=Promise.all([
+loadTyphoonDriveArchiveImages(archivePath,typhoonState.manifestBaseUrl),
+loadTyphoonR2Images(typhoonR2IndexPathForArchivePath(archivePath),typhoonState.manifestBaseUrl)
+])
+.then(([images,r2Images])=>{
+r2Images.forEach((url,imagePath)=>{
+typhoonState.r2Images.set(imagePath,url);
+});
 images.forEach((url,imagePath)=>{
 typhoonState.driveArchiveImages.set(imagePath,url);
 });
@@ -1982,7 +2031,7 @@ return typhoonState.driveArchiveLoadPromises.get(archivePath);
 }
 
 async function ensureTyphoonDriveArchiveImagesForRun(run){
-if(!run?.imagePath || typhoonState.driveArchiveImages.has(run.imagePath)){
+if(!run?.imagePath || typhoonState.driveArchiveImages.has(run.imagePath) || typhoonState.r2Images.has(run.imagePath)){
 return;
 }
 await ensureTyphoonDriveArchiveImagesForPath(typhoonDriveArchivePathForRun(run));
@@ -3098,6 +3147,10 @@ if(!run?.imagePath){
 return '';
 }
 
+let r2Url=typhoonState.r2Images.get(run.imagePath);
+if(r2Url){
+return r2Url;
+}
 let version=run.generatedAt || run.metadata?.generated_at_utc || typhoonState.manifest?.updated_at_utc || '';
 let archiveUrl=shouldUseRawTyphoonImage(run) ? '' : typhoonState.driveArchiveImages.get(run.imagePath);
 if(archiveUrl){
@@ -3119,7 +3172,8 @@ return urls;
 }
 
 let version=run.generatedAt || run.metadata?.generated_at_utc || typhoonState.manifest?.updated_at_utc || '';
-if(shouldUseRawTyphoonImage(run)){
+// An R2 image keeps the Git copy as a fallback (images Git held before the switch, or an R2 outage).
+if(shouldUseRawTyphoonImage(run) || typhoonState.r2Images.has(run.imagePath)){
 [
 typhoonBuildUrl(run.imagePath,TYPHOON_LIVE_DATA_BASE_URL)
 ].forEach(path=>{
@@ -3198,7 +3252,10 @@ let stormStatus=shouldUseRawTyphoonImage(run) ? 'active' : 'ended';
 let fcstHours=Number(run?.fcstHours || 0);
 let forecastRange=fcstHours===120 ? '5일예측' : (fcstHours===240 ? '10일예측' : `${fcstHours}시간예측`);
 let archiveUrl=run?.imagePath ? typhoonState.driveArchiveImages.get(run.imagePath) : '';
-let archiveSource=stormStatus==='active'
+let r2Url=run?.imagePath ? typhoonState.r2Images.get(run.imagePath) : '';
+let archiveSource=r2Url
+?'r2'
+:stormStatus==='active'
 ?'github_raw'
 :(archiveUrl ? getTyphoonAnalyticsSource(archiveUrl) : 'github_raw');
 let stormKey=run?.stormKey || [

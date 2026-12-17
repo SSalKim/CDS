@@ -58,6 +58,11 @@ kmaStations:{
       label: "- 102 백령도"
     },
     {
+      type: "item",
+      value: "47230",
+      label: "- 230 덕적북리"
+    },
+    {
       type: "separator"
     },
     {
@@ -109,6 +114,16 @@ kmaStations:{
       type: "item",
       value: "47121",
       label: "- 121 영월"
+    },
+    {
+      type: "item",
+      value: "47595",
+      label: "- 595 진부령"
+    },
+    {
+      type: "item",
+      value: "47674",
+      label: "- 674 사북"
     },
     {
       type: "separator"

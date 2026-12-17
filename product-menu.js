@@ -1,7 +1,7 @@
 /* 산출물 분류/산출물 옵션 도우미와 렌더링. 호출 시점에 app.js 전역값에 의존한다. */
 
 const ANALYSIS_OBSERVATION_MODEL_IDS=new Set(['obs_upper','usst','sat_gk2a']);
-const ANALYSIS_ALWAYS_ACTIVE_CATEGORY_IDS=new Set(['skewob','skewds','ssta']);
+const ANALYSIS_ALWAYS_ACTIVE_CATEGORY_IDS=new Set(['skewob','ssta']);
 
 function isAnalysisCatalogActive(){
 return typeof currentMainMenu!=='undefined' && currentMainMenu==='analysis';

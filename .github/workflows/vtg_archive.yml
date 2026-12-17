@@ -77,6 +77,11 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -r requirements-vtg-archive.txt
 
+      # VTG_R2_IMAGES=on: storm PNGs live in R2 (vtg_r2_images.py); bring back the ones Git used to hold.
+      - name: Restore VTG images from R2
+        if: ${{ vars.VTG_R2_IMAGES == 'on' }}
+        run: python vtg_r2_images.py pull --marker "$RUNNER_TEMP/vtg_r2_pulled"
+
       - name: Archive ended VTG images
         id: archive
         run: |
@@ -157,6 +162,11 @@ jobs:
 
       - name: Commit archive changes
         if: ${{ env.DRY_RUN_INPUT != 'true' }}
+        env:
+          VTG_R2_IMAGES: ${{ vars.VTG_R2_IMAGES }}
+          VTG_R2_ACCOUNT_ID: ${{ secrets.VTG_R2_ACCOUNT_ID }}
+          VTG_R2_ACCESS_KEY_ID: ${{ secrets.VTG_R2_ACCESS_KEY_ID }}
+          VTG_R2_SECRET_ACCESS_KEY: ${{ secrets.VTG_R2_SECRET_ACCESS_KEY }}
         run: |
           set -euo pipefail
 
@@ -167,6 +177,15 @@ jobs:
           fi
 
           sort -u "$changed_file" -o "$changed_file"
+          if [ "${VTG_R2_IMAGES:-}" = "on" ]; then
+            if [ -f "$RUNNER_TEMP/vtg_r2_pulled" ]; then
+              python vtg_r2_images.py push --paths-file "$changed_file" --marker "$RUNNER_TEMP/vtg_r2_pulled"
+            else
+              echo "VTG images were not restored from R2 in this job; leaving storm PNGs out of the commit."
+              grep -Ev '^data/[0-9]{4}/[^/]+/images/[^/]+\.png$' "$changed_file" > "$changed_file.r2" || true
+              mv "$changed_file.r2" "$changed_file"
+            fi
+          fi
           git add --pathspec-from-file="$changed_file" || true
 
           if git diff --cached --quiet; then

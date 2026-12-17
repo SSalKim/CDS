@@ -75,3 +75,18 @@ console.log('Compare auto layout: wide-first rows, order kept, portrait rows, no
   assert.equal(spread.order,undefined);
   assert.deepEqual(rowsOf(spread).flat(),[0,1,2,3]);
 }
+
+// 상하 맞춤: 폭에 막혀 아래가 비는 배치는 같은 줄 나눔 그대로 높이를 채운다(원본보다 크게는 안 늘림).
+{
+  const {fillHeight}=context.CDSCompareAutoLayout;
+  const tall=Array.from({length:8},()=>item(0.3,1980));
+  const fitted=plan(tall,{width:1900,height:800,gap:2,contain:true});
+  assert.equal(fitted.rows.length,1);
+  assert(fitted.rows[0].height<800-6-1,'Width-limited row leaves space below');
+  const filled=fillHeight(tall,fitted,{height:800,gap:2});
+  assert.deepEqual(rowsOf(filled),rowsOf(fitted));
+  assert(Math.abs(filled.rows[0].height+6-800)<0.5,'Row fills the height');
+  const small=Array.from({length:8},()=>item(0.3,500));
+  const capped=fillHeight(small,plan(small,{width:1900,height:800,gap:2,contain:true}),{height:800,gap:2});
+  assert(capped.rows[0].height<=500+1e-6,'Never upscales past the native height');
+}

@@ -593,6 +593,22 @@ if(!product || !productSupportsModel(product,currentModel) || !getCycleSupportSt
 window.CDSAnalytics.trackProductMissing(getCurrentForecastAnalyticsParams(options));
 }
 
+// 기본 화면에서 '이미지를 찾지 못했습니다' 안내가 잠시 뒤에도 남아 있으면 미표출로 센다.
+// 최신 자료를 찾아 옮겨 가는 사이에 스쳐 가는 안내는 세지 않는다.
+const MISSING_ANALYTICS_DELAY_MS=1500;
+let missingAnalyticsTimer=null;
+
+function trackDisplayedMissingAnalytics(){
+clearTimeout(missingAnalyticsTimer);
+let requestId=forecastDisplayRequest;
+let message=modelStatus.textContent;
+missingAnalyticsTimer=setTimeout(()=>{
+if(requestId!==forecastDisplayRequest || latestSearchInProgress || isPanelGridMode()) return;
+if(modelStatus.classList.contains('hidden') || modelStatus.textContent!==message) return;
+trackCurrentForecastMissingAnalytics();
+},MISSING_ANALYTICS_DELAY_MS);
+}
+
 function getSelectedForecastHour(){
 
 if(isTrendSliderMode()){
@@ -1429,6 +1445,7 @@ console.warn('이미지 로드 실패. 이전 화면을 지우고 메시지를 �
 showViewerMessage(
 makeExpectedButMissingMessage()
 );
+trackDisplayedMissingAnalytics();
 
 }
 
@@ -1447,6 +1464,7 @@ modelStatus.classList.add('hidden');
 
 if(!urls || urls.length===0){
 showViewerMessage(isPublicChartModel() || currentModel==='ukmo' ? makeExpectedButMissingMessage() : '표출할 이미지 URL이 없습니다.');
+if(isPublicChartModel() || currentModel==='ukmo') trackDisplayedMissingAnalytics();
 return;
 }
 
@@ -1497,7 +1515,8 @@ loadedImages.forEach(img=>{
 stack.appendChild(img);
 });
 
-if(loadedImages.length<urls.length){
+// 하나만 있어도 되는 산출물(existenceMode "any", 예: 관측·하강단열선도)은 있는 이미지만 조용히 보여 준다.
+if(loadedImages.length<urls.length && getProductExistenceMode()!=='any'){
 let warn=document.createElement('div');
 warn.className='compare-inline-warning';
 warn.textContent='일부 이미지 로드 실패';
@@ -1542,6 +1561,7 @@ console.warn('이미지 로드 실패. 이전 화면을 지우고 메시지를 �
 showViewerMessage(
 makeExpectedButMissingMessage()
 );
+trackDisplayedMissingAnalytics();
 
 }
 
@@ -1862,10 +1882,12 @@ urls:loadUrls,
 baseUrls:urls
 });
 showViewerMessage(makeExpectedButMissingMessage());
+trackDisplayedMissingAnalytics();
 return;
 }
 
 showViewerMessage(isPublicChartModel() || currentModel==='ukmo' ? makeExpectedButMissingMessage() : '표출할 이미지 URL이 없습니다.');
+if(isPublicChartModel() || currentModel==='ukmo') trackDisplayedMissingAnalytics();
 
 }
 
