@@ -15,19 +15,23 @@ export const MODEL_LABELS={
 };
 // 뷰어 순서의 대분류 메뉴와 메뉴별 첫 번째 드롭다운 분류 이름(id는 메뉴끼리
 // 겹칠 수 있음, 예: asia). 테스트로 뷰어 카탈로그와 일치하는지 확인한다.
-export const MENU_LABELS={edit:'편집일기도',analysis:'분석장',forecast:'예보장',hazard:'위험기상',ensemble:'앙상블'};
+export const MENU_LABELS={edit:'편집일기도',analysis:'분석장',forecast:'예보장',hazard:'위험기상',ensemble:'앙상블',radar:'레이더',typhoon:'태풍 모델예측'};
 export const CATEGORY_LABELS={
   edit:{surf:'지상12',ghmd_s24:'지상24H예상',sfc3:'지상03',up92:'925hPa',up85:'850hPa',up70:'700hPa',up50:'500hPa',up30:'300hPa',up20:'200hPa',up10:'100hPa'},
-  analysis:{asia:'분석일기도',hkor:'분석일기도(한반도)',typh:'분석일기도(태풍영역)',kas0:'분석장 영역 일기도',axas:'보조분석도',nhem:'북반구분석도',rain24:'24시간강수',skewan:'분석단열선도',skewob:'관측단열선도',skewds:'하강단열선도',grtopo:'지형과바람',ssta:'해수면온도',dust:'황사일기도'},
+  analysis:{asia:'분석일기도',hkor:'분석일기도(한반도)',typh:'분석일기도(태풍영역)',kas0:'분석장 영역 일기도',axas:'보조분석도',nhem:'북반구분석도',rain24:'24시간강수',skewan:'분석단열선도',skewob:'관측단열선도',grtopo:'지형과바람',ssta:'해수면온도',dust:'황사일기도'},
   forecast:{asia:'기본예상도',hkor:'기본예상도(한반도)',typh:'기본예상도(태풍영역)',lkor1:'국지모델(한반도)',lkor2:'국지모델(상세영역)',nhem:'북반구예상',radm:'구름모의영상',isen:'등온위면분석',wtem1:'상세-바람기온',wtem2:'상세바람-기온(확장영역)',skew:'예상단열선도',city:'연직시계열'},
   hazard:{stbl:'안정도(대류)',stbk:'안정도(대류)-한반도',lgtn:'낙뢰',fogv:'안개',airq:'대기안정도'},
-  ensemble:{srf3:'EPS: EPSgram(단기:5.5일)',mrf6:'EPS: EPSgram(중기:12일)',lrf6:'EPS: EPSgram(중기:15일)',trd3:'EPS: 예측경향(단기:5.5일)',trd6:'EPS: 예측경향(중기:12일)',prob:'EPS: 예측경향(강수확률분포)',mp03:'EPS: 강수량(단기 3.5일)',mp06:'EPS: 강수량(단기 5.5일)',days:'EPS: 강수량(단기예보용)',mpda:'EPS: 강수량(중기)',prep:'EPS: 강수확률',snwp:'EPS: 강설확률',efie:'EPS: 극값예측지수(EFI)',stdv:'EPS: 평균/편차',spgt:'EPS: 스파게티',stmp:'EPS: Stamp map',nhem:'EPS: 북반구일기도',week:'EPS: 앙상블-주간예보',cnf1:'EPS: 주간강수신뢰도(일)',cnf2:'EPS: 주간강수신뢰도(오전/오후)',metg:'LENS: EPSgram(단기:3일)',rn03:'LENS: 강수량(3시간)',rn12:'LENS: 강수량(12시간)',rday:'LENS: 강수량(단기예보용)',pm03:'LENS: 강수량(확률매칭:3시간)',pm01:'LENS: 강수량(확률매칭:1시간)',prn3:'LENS: 강수확률(3시간)',prn1:'LENS: 강수확률(1시간)',psn3:'LENS: 강설확률(3시간)',psn1:'LENS: 강설확률(1시간)',pvis:'LENS: 시정확률(1시간)',fogf:'LENS: 시정확률-안개분율',pgst:'LENS: 강풍확률-강풍가이던스',mwnd:'LENS: 강풍확률-평균(mean)',sprd:'LENS: 평균/편차'}
+  ensemble:{srf3:'EPS: EPSgram(단기:5.5일)',mrf6:'EPS: EPSgram(중기:12일)',lrf6:'EPS: EPSgram(중기:15일)',trd3:'EPS: 예측경향(단기:5.5일)',trd6:'EPS: 예측경향(중기:12일)',prob:'EPS: 예측경향(강수확률분포)',mp03:'EPS: 강수량(단기 3.5일)',mp06:'EPS: 강수량(단기 5.5일)',days:'EPS: 강수량(단기예보용)',mpda:'EPS: 강수량(중기)',prep:'EPS: 강수확률',snwp:'EPS: 강설확률',efie:'EPS: 극값예측지수(EFI)',stdv:'EPS: 평균/편차',spgt:'EPS: 스파게티',stmp:'EPS: Stamp map',nhem:'EPS: 북반구일기도',week:'EPS: 앙상블-주간예보',cnf1:'EPS: 주간강수신뢰도(일)',cnf2:'EPS: 주간강수신뢰도(오전/오후)',metg:'LENS: EPSgram(단기:3일)',rn03:'LENS: 강수량(3시간)',rn12:'LENS: 강수량(12시간)',rday:'LENS: 강수량(단기예보용)',pm03:'LENS: 강수량(확률매칭:3시간)',pm01:'LENS: 강수량(확률매칭:1시간)',prn3:'LENS: 강수확률(3시간)',prn1:'LENS: 강수확률(1시간)',psn3:'LENS: 강설확률(3시간)',psn1:'LENS: 강설확률(1시간)',pvis:'LENS: 시정확률(1시간)',fogf:'LENS: 시정확률-안개분율',pgst:'LENS: 강풍확률-강풍가이던스',mwnd:'LENS: 강풍확률-평균(mean)',sprd:'LENS: 평균/편차'},
+  radar:{HSP:'HSR(최적)',HSR:'HSR',PPI:'PPI0',CPP:'CAPPI',CMX:'CMAX',PCPH:'누적강수',SFC:'지상',HCI:'수상체',PTY:'밝은띠',HAIL:'우박',LGT:'낙뢰',AWS:'AWS'},
+  typhoon:{TYP:'태풍',TD:'열대저압부'}
 };
+// 뷰어에서 없어진 분류. 필터 목록에는 넣지 않고, 남아 있는 기록의 이름만 보여 준다.
+const RETIRED_CATEGORY_LABELS={analysis:{skewds:'하강단열선도'}};
 // 보기 방식. 원시 이벤트의 view_context는 CHECK 제약 때문에 single/compare만 담고, 네 가지 값은 view_mode에 둔다.
 // 요약 테이블에는 제약이 없어 view_context 칸에 view_mode 값을 그대로 담는다.
 export const MODE_LABELS={single:'기본',compare:'모델비교',overview:'종합분석',trend:'예측경향'};
 export const menuLabel=menu=>MENU_LABELS[menu]||menu||'';
-export const categoryLabel=(menu,id)=>CATEGORY_LABELS[menu]?.[id]||id||'';
+export const categoryLabel=(menu,id)=>CATEGORY_LABELS[menu]?.[id]||RETIRED_CATEGORY_LABELS[menu]?.[id]||id||'';
 const SYSTEM_FIRST=/^(GDAPS|RDAPS|LDAPS|KLAPS|VDAPS|EPSG|LENS|ANAL|KLPS)_(KIM|UM|UKUM|WRF)$/;
 
 export function modelLabel(id,label){
@@ -243,10 +247,12 @@ export function insert(db,event){
     ON CONFLICT(event_id) DO NOTHING`).bind(...columns.map(key=>event[key] ?? null));
 }
 
-// 분석장·편집일기도와 예측경향은 슬라이더가 자료시각(cycle)을 넘긴다. 예보장에서 리드를 넘기는 것과 같으므로
-// 자료시각이 달라도 한 번 본 것이다.
-const RUN_SLIDER="menu IN ('edit','analysis')";
-const LOOK=`CASE WHEN ${RUN_SLIDER} OR view_context='trend' THEN json_array(menu,region,model_id,product_id,detail_token) ELSE series_key END`;
+// 분석장·편집일기도와 예측경향은 슬라이더가 자료시각(cycle)을 넘기고, 레이더·태풍 모델예측은 시각이 계속 바뀐다.
+// 예보장에서 리드를 넘기는 것과 같으므로 자료시각이 달라도 한 번 본 것이다. 다만 자료시각이 구분해 주던 "다른 날"은
+// 남아야 하므로 KST 하루 안에서만 합친다.
+const RUN_SLIDER="menu IN ('edit','analysis','radar','typhoon')";
+const DAILY_LOOK=`(${RUN_SLIDER} OR view_context='trend')`;
+const LOOK=`CASE WHEN ${DAILY_LOOK} THEN json_array(day,menu,region,model_id,product_id,detail_token) ELSE series_key END`;
 
 // D1은 한 단계의 UNION을 5개 SELECT로 제한하므로 순위 묶음은 괄호로 나눠 잇는다.
 // 요약 테이블을 두 번 읽는다: 일별 합계, 그리고 브라우저+시리즈 묶음 하나로 전체 고유 수, 산출물 TOP,
@@ -265,7 +271,7 @@ export async function statistics(db,scope){
       FROM filtered GROUP BY day ORDER BY day`),
     query(`, pairs AS MATERIALIZED (SELECT visitor_key,menu,model_id,MAX(model_label) AS model_label,product_id,
       MAX(product_label) AS product_label,region,run_utc,detail_token,MAX(detail_label) AS detail_label,
-      visitor_key||${LOOK} AS look FROM filtered WHERE outcome='view' GROUP BY visitor_key,series_key,view_context='trend')
+      visitor_key||${LOOK} AS look FROM filtered WHERE outcome='view' GROUP BY visitor_key,series_key,view_context='trend',CASE WHEN ${DAILY_LOOK} THEN day ELSE '' END)
       SELECT * FROM (SELECT 'top' AS kind,menu,model_id,MAX(model_label) AS model_label,product_id,MAX(product_label) AS product_label,region,
         NULL AS detail_token,NULL AS detail_label,COUNT(DISTINCT look) AS series_views,COUNT(DISTINCT visitor_key) AS users,
         COUNT(DISTINCT run_utc) AS cycles FROM pairs GROUP BY menu,model_id,product_id,region
@@ -362,11 +368,12 @@ export async function saveNickname(db,key,value){
 // 이력 한 행으로 묶는 기준. 보기 방식마다 "한 번에 본 것"이 한 줄이 되도록 아래 값을 비운다.
 // 기본: 리드·보조 선택만 다르면 한 줄. 모델비교: 모델도 합친다(모델별 분류 전환은 화면에서 고른 분류로 맞춘다).
 // 종합분석: 산출물·분류도 합친다. 예측경향(같은 시점을 여러 cycle로 봄)과 분석장·편집일기도(슬라이더가
-// 자료시각을 넘김)는 초기시각도 합친다.
-const GROUP_COLUMNS=`CASE mode WHEN 'compare' THEN COALESCE(NULLIF(screen_category,''),region) WHEN 'overview' THEN '' ELSE region END AS g_region,
+// 자료시각을 넘김)는 초기시각도 합치되, 날짜(KST)가 다르면 다른 줄이다.
+const GROUP_COLUMNS=`CASE WHEN mode='trend' OR ${RUN_SLIDER} THEN day ELSE '' END AS g_day,
+  CASE mode WHEN 'compare' THEN COALESCE(NULLIF(screen_category,''),region) WHEN 'overview' THEN '' ELSE region END AS g_region,
   CASE mode WHEN 'compare' THEN '' ELSE model_id END AS g_model,CASE mode WHEN 'overview' THEN '' ELSE product_id END AS g_product,
   CASE WHEN mode='trend' OR ${RUN_SLIDER} THEN '' ELSE run_utc END AS g_run`;
-const PARTITION='visitor_key,menu,g_region,g_model,g_product,g_run,outcome,mode,device_class';
+const PARTITION='visitor_key,menu,g_day,g_region,g_model,g_product,g_run,outcome,mode,device_class';
 
 export async function groupedHistory(db,scope,cursor,limit=100){
   // 표에 나오지 않는 값(image_source)은 묶음 기준에서 뺀다. 묶음은 요약 테이블에서 만들고,
@@ -401,7 +408,7 @@ export async function groupedHistory(db,scope,cursor,limit=100){
     const series=JSON.stringify([...new Set(rows.flatMap(row=>JSON.parse(row.series)))]);
     const {results:events}=await db.prepare(`SELECT *,${GROUP_COLUMNS} FROM (SELECT visitor_key,menu,region,model_id,model_label,
         product_id,product_label,run_utc,outcome,device_class,COALESCE(view_mode,view_context) AS mode,screen_category,event_id,
-        forecast_hour,valid_utc,occurred_at,detail_token,detail_label FROM events
+        forecast_hour,valid_utc,occurred_at,detail_token,detail_label,${KST_DAY} AS day FROM events
       WHERE visitor_key IN (SELECT value FROM json_each(?)) AND series_key IN (SELECT value FROM json_each(?))
       AND ${base.where})`).bind(visitors,series,...base.args).all();
     const ordered=events.sort((a,b)=>a.occurred_at-b.occurred_at||(a.event_id<b.event_id?-1:a.event_id>b.event_id?1:0));
@@ -432,7 +439,7 @@ export async function groupedHistory(db,scope,cursor,limit=100){
     for(const row of rows){
       row.view_mode=row.mode;
       if(row.mode==='compare') row.region=row.g_region;
-      for(const key of ['mode','g_region','g_model','g_product','g_run']) delete row[key];
+      for(const key of ['mode','g_day','g_region','g_model','g_product','g_run']) delete row[key];
     }
   }
   labelRows(rows);

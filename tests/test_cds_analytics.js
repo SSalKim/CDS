@@ -50,4 +50,26 @@ function setup(){
     assert.equal(events.length,before+group.length,'redrawing a multi-panel screen records each panel once');
   }
 }
-console.log('CDS analytics: forecast leads, cycles, comparison models, refresh suppression and opt-out passed');
+{
+  let listener=null;
+  const events=[];
+  const context={console,Map,Date,URL,location:{href:'https://ssalkim.github.io/CDS/',hostname:'ssalkim.github.io'},
+    document:{visibilityState:'hidden',addEventListener:(type,fn)=>{if(type==='visibilitychange') listener=fn;}},
+    gtag:(command,event,params)=>events.push({command,event,params})};
+  context.window=context;
+  vm.createContext(context);
+  vm.runInContext(fs.readFileSync(path.join(__dirname,'..','cds-analytics.js'),'utf8'),context);
+  const chart=params=>({menu:'forecast',category:'asia',product_id:'gph500',model_id:'gfs',run_utc:'2026-11-17T00:00:00.000Z',forecast_hour:0,view_context:'single',...params});
+  context.CDSAnalytics.trackProductMissing(chart({}));
+  context.CDSAnalytics.trackProductView(chart({}));
+  context.CDSAnalytics.trackProductView(chart({forecast_hour:6}));
+  context.CDSAnalytics.trackRadarView({radar_key:'HSP|KMA|ECHD',pane_index:1});
+  context.CDSAnalytics.trackTyphoonView({storm_key:'a',fcst_hours:120});
+  assert.equal(events.length,0,'nothing is recorded while the tab is in the background');
+  context.document.visibilityState='visible';listener();
+  assert.deepEqual(events.map(item=>[item.event,item.params.forecast_hour]),[['cds_product_view',6],['radar_view',undefined],['vtg_storm_view',undefined]],
+    'the last chart drawn in the background is recorded once the tab is shown');
+  listener();
+  assert.equal(events.length,3);
+}
+console.log('CDS analytics: forecast leads, cycles, comparison models, refresh suppression, background tabs and opt-out passed');
