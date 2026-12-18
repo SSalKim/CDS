@@ -372,6 +372,10 @@ if(typeof renderTyphoonGuidanceLauncher==='function'){
 utilityLaunchers.push(renderTyphoonGuidanceLauncher());
 }
 
+if(typeof renderMeteogramLauncher==='function'){
+utilityLaunchers.push(renderMeteogramLauncher());
+}
+
 let compareToggle=renderViewModeToggles();
 if(compareToggle){
 modelGrid.appendChild(compareToggle);

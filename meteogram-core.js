@@ -1,0 +1,467 @@
+/* Meteogram 순수 계산 모듈: 격자·DEM 파일 해석, 기상청 지점 격자 선택 규칙, 강수 구간 합산, 샘플 자료.
+   생산 저장소(SSalKim/CDS-Public-Charts) public_charts/meteogram/grid.py, dem.py와 같은 형식·규칙을 따른다.
+   브라우저(window.MeteogramCore)와 node 테스트(module.exports)에서 함께 쓴다. */
+(function(global){
+'use strict';
+
+const GRID_MAGIC='CDSMGRD1';
+const DEM_MAGIC='CDSMDEM1';
+const GRID_FORMAT=1;
+const EARTH_RADIUS_KM=6371.0;
+const DEFAULT_TIE_M=50;
+const BOX={south:33.0,north:38.7,west:124.5,east:132.0};
+const FIELDS=[
+{name:'t2m',unit:'degC',scale:0.01},
+{name:'td2m',unit:'degC',scale:0.01},
+{name:'u10',unit:'m/s',scale:0.01},
+{name:'v10',unit:'m/s',scale:0.01},
+{name:'mslp',unit:'hPa',scale:0.1},
+{name:'precip',unit:'mm',scale:0.01}
+];
+const HOUR_MS=3600*1000;
+// 표준대기 기온감률(K/m). 고도 보정 켜기에서만 쓴다(기본 표출은 보정 없음).
+const LAPSE_RATE=0.0065;
+
+function bytesOf(buffer){
+if(buffer instanceof Uint8Array) return buffer;
+if(ArrayBuffer.isView(buffer)) return new Uint8Array(buffer.buffer,buffer.byteOffset,buffer.byteLength);
+return new Uint8Array(buffer);
+}
+
+function ascii(bytes,start,end){
+let text='';
+for(let k=start;k<end;k++) text+=String.fromCharCode(bytes[k]);
+return text;
+}
+
+/* 파일 앞부분(prefix)에서 JSON 헤더를 읽는다. 헤더가 prefix보다 길면 {need}로 필요한 바이트 수를 알린다. */
+function parseFileHeader(prefix,magic){
+const bytes=bytesOf(prefix);
+if(bytes.length<12) return {need:12};
+if(ascii(bytes,0,8)!==magic) throw new Error('파일 형식이 다릅니다 ('+magic+')');
+const length=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength).getUint32(8,true);
+const end=12+length;
+if(bytes.length<end) return {need:end};
+const header=JSON.parse(new TextDecoder('utf-8').decode(bytes.subarray(12,end)));
+return {header,dataOffset:Math.ceil(end/8)*8};
+}
+
+function parseGridHeader(prefix){
+const result=parseFileHeader(prefix,GRID_MAGIC);
+if(result.header){
+if(result.header.format!==GRID_FORMAT) throw new Error('지원하지 않는 격자 파일 형식');
+const names=(result.header.fields||[]).map(field=>field.name).join(',');
+if(names!==FIELDS.map(field=>field.name).join(',')) throw new Error('격자 파일 요소가 바뀌었습니다');
+}
+return result;
+}
+
+function parseDemHeader(prefix){
+return parseFileHeader(prefix,DEM_MAGIC);
+}
+
+/* Python bisect.bisect_right / numpy searchsorted(side='right') */
+function bisectRight(values,x){
+let lo=0,hi=values.length;
+while(lo<hi){
+const mid=(lo+hi)>>1;
+if(x<values[mid]) hi=mid; else lo=mid+1;
+}
+return lo;
+}
+
+function distanceKm(lat1,lon1,lat2,lon2){
+const rad=Math.PI/180;
+const p1=lat1*rad,p2=lat2*rad,dp=(lat2-lat1)*rad,dl=(lon2-lon1)*rad;
+const a=Math.sin(dp/2)**2+Math.cos(p1)*Math.cos(p2)*Math.sin(dl/2)**2;
+return 2*EARTH_RADIUS_KM*Math.asin(Math.min(1,Math.sqrt(a)));
+}
+
+function insideGrid(header,lat,lon){
+const la=header.lat,lo=header.lon;
+return la[0]<=lat && lat<=la[la.length-1] && lo[0]<=lon && lon<=lo[lo.length-1];
+}
+
+/* 기상청 지점일기도 기준(grid.py select_point와 동일):
+   둘러싼 4개 격자 중 육지만 후보로 두고 |모델 지형 - 지점 고도|가 가장 작은 격자를 고른다.
+   최소 고도차에서 tieM 안이면 같다고 보고 가장 가까운 격자를 고른다. 모두 바다면 가장 가까운 격자. */
+function selectPoint(header,lat,lon,elevation,tieM){
+const latitude=header.lat,longitude=header.lon;
+const nx=longitude.length;
+const tie=Number.isFinite(tieM)?tieM:(Number.isFinite(header.tie_tolerance_m)?header.tie_tolerance_m:DEFAULT_TIE_M);
+if(!insideGrid(header,lat,lon)) throw new Error('격자 영역 밖입니다');
+const j0=Math.min(Math.max(bisectRight(latitude,lat)-1,0),latitude.length-2);
+const i0=Math.min(Math.max(bisectRight(longitude,lon)-1,0),nx-2);
+const candidates=[];
+for(const j of [j0,j0+1]){
+for(const i of [i0,i0+1]){
+candidates.push({j,i,distance_km:distanceKm(lat,lon,latitude[j],longitude[i]),
+terrain_m:Number(header.terrain[j*nx+i]),land:Number(header.land[j*nx+i])>=0.5});
+}
+}
+let pool=candidates.filter(item=>item.land);
+let rule;
+const hasElevation=elevation!==null && elevation!==undefined && elevation!=='' && Number.isFinite(Number(elevation));
+if(pool.length && hasElevation){
+pool.forEach(item=>{item.elevation_diff_m=Math.abs(item.terrain_m-Number(elevation));});
+const best=Math.min(...pool.map(item=>item.elevation_diff_m));
+pool=pool.filter(item=>item.elevation_diff_m-best<=tie);
+rule='land_min_elevation_diff';
+}
+else if(pool.length){
+rule='land_nearest';
+}
+else{
+pool=candidates;
+rule='all_sea_nearest';
+}
+pool.sort((a,b)=>a.distance_km-b.distance_km || a.j-b.j || a.i-b.i);
+const chosen=pool[0];
+return {j:chosen.j,i:chosen.i,rule,
+lat:round(latitude[chosen.j],4),lon:round(longitude[chosen.i],4),
+terrain_m:round(chosen.terrain_m,1),land:chosen.land,distance_km:round(chosen.distance_km,2),
+candidates};
+}
+
+function round(value,digits){
+const factor=10**digits;
+return Math.round(value*factor)/factor;
+}
+
+function pointRange(header,dataOffset,j,i){
+const start=dataOffset+(j*header.lon.length+i)*header.point_bytes;
+return {start,end:start+header.point_bytes-1};
+}
+
+/* 격자점 하나의 int16[fields][leads] 기록 -> {field:[값 또는 null]} */
+function decodePoint(buffer,header){
+const bytes=bytesOf(buffer);
+const view=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
+const leads=header.leads.length;
+const missing=Number.isFinite(header.missing)?header.missing:-32768;
+const result={};
+header.fields.forEach((field,f)=>{
+const digits=Math.max(0,-Math.floor(Math.log10(field.scale)));
+const values=new Array(leads);
+for(let k=0;k<leads;k++){
+const raw=view.getInt16((f*leads+k)*2,true);
+values[k]=raw===missing?null:round(raw*field.scale,digits);
+}
+result[field.name]=values;
+});
+return result;
+}
+
+function demOffset(header,dataOffset,lat,lon){
+const r=Math.floor((lat-header.south)/header.step_deg);
+const c=Math.floor((lon-header.west)/header.step_deg);
+if(r<0 || r>=header.nlat || c<0 || c>=header.nlon) return null;
+return dataOffset+(r*header.nlon+c)*2;
+}
+
+function readInt16(buffer){
+const bytes=bytesOf(buffer);
+return new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength).getInt16(0,true);
+}
+
+function insideBox(lat,lon,box){
+const b=box||BOX;
+return Number.isFinite(lat) && Number.isFinite(lon) && b.south<=lat && lat<=b.north && b.west<=lon && lon<=b.east;
+}
+
+/* 2 m 기온 고도 보정값(°C): 모델 격자가 지점보다 높으면 +. 고도를 모르면 null. */
+function heightCorrection(terrainM,elevationM){
+if(terrainM===null || terrainM===undefined || elevationM===null || elevationM===undefined || elevationM==='') return null;
+const terrain=Number(terrainM),elevation=Number(elevationM);
+if(!Number.isFinite(terrain) || !Number.isFinite(elevation)) return null;
+return (terrain-elevation)*LAPSE_RATE;
+}
+
+/* 보정한 기온과, 보정한 기온을 넘지 않게 한 이슬점. 원래 값이 없으면 null. */
+function correctedPair(t,td,correction){
+const shift=correction||0;
+const temp=t===null || t===undefined?null:t+shift;
+const dew=td===null || td===undefined?null:(temp===null?td:Math.min(td,temp));
+return {t:temp,td:dew};
+}
+
+function windSpeed(u,v){
+if(u===null || v===null || u===undefined || v===undefined) return null;
+return Math.hypot(u,v);
+}
+
+/* 바람이 불어오는 방향(도, 북=0, 시계 방향) */
+function windDirection(u,v){
+if(u===null || v===null || u===undefined || v===undefined) return null;
+if(u===0 && v===0) return 0;
+return (Math.atan2(-u,-v)*180/Math.PI+360)%360;
+}
+
+function cycleTime(cycle){
+const text=String(cycle);
+return Date.UTC(Number(text.slice(0,4)),Number(text.slice(4,6))-1,Number(text.slice(6,8)),Number(text.slice(8,10)));
+}
+
+function previousLeads(leads){
+return leads.map((lead,k)=>k===0?null:leads[k-1]);
+}
+
+/* 강수 구간값(직전 리드부터 이 리드까지) -> 막대 목록. binHours가 없으면 원래 구간 그대로,
+   있으면 유효시각(UTC) 기준 binHours 구간으로 합친다. 구간이 다 채워지지 않은 칸은 null. */
+function precipBars(cycle,leads,values,binHours){
+const base=cycleTime(cycle);
+const intervals=[];
+for(let k=1;k<leads.length;k++){
+intervals.push({start:base+leads[k-1]*HOUR_MS,end:base+leads[k]*HOUR_MS,value:values[k]});
+}
+if(!binHours) return intervals.map(item=>({...item,value:item.value===null || item.value===undefined?null:item.value}));
+const size=binHours*HOUR_MS;
+const bins=new Map();
+intervals.forEach(item=>{
+const binEnd=Math.ceil(item.end/size)*size;
+const binStart=binEnd-size;
+if(item.start<binStart) return;
+let bin=bins.get(binEnd);
+if(!bin){
+bin={start:binStart,end:binEnd,value:0,covered:0,missing:false};
+bins.set(binEnd,bin);
+}
+if(item.value===null || item.value===undefined) bin.missing=true;
+else bin.value+=item.value;
+bin.covered+=item.end-item.start;
+});
+return [...bins.values()].sort((a,b)=>a.start-b.start).map(bin=>({
+start:bin.start,end:bin.end,
+value:bin.missing || bin.covered!==size?null:round(bin.value,2)
+}));
+}
+
+/* 모델별 사용 사이클: target이 없으면 자료가 있는 최신 사이클, 있으면 target 이하 최신 사이클. */
+function chooseCycle(modelRecord,target){
+const cycles=Object.keys((modelRecord && modelRecord.cycles)||{})
+.filter(cycle=>Number(modelRecord.cycles[cycle].filled)>0)
+.sort();
+const usable=target?cycles.filter(cycle=>cycle<=target):cycles;
+if(!usable.length) return {cycle:null,previous:null};
+const cycle=usable[usable.length-1];
+return {cycle,previous:usable.length>1?usable[usable.length-2]:null};
+}
+
+function niceStep(span,count){
+const raw=span/Math.max(1,count);
+const power=10**Math.floor(Math.log10(raw));
+const fraction=raw/power;
+const nice=fraction<=1?1:fraction<=2?2:fraction<=2.5?2.5:fraction<=5?5:10;
+return nice*power;
+}
+
+function niceScale(min,max,count,options){
+const opts=options||{};
+let lo=min,hi=max;
+if(!Number.isFinite(lo) || !Number.isFinite(hi)){
+lo=opts.fallbackMin??0;
+hi=opts.fallbackMax??1;
+}
+if(opts.zero) lo=Math.min(0,lo);
+if(opts.minSpan && hi-lo<opts.minSpan){
+if(opts.zero) hi=lo+opts.minSpan;
+else{
+const mid=(lo+hi)/2;
+lo=mid-opts.minSpan/2;
+hi=mid+opts.minSpan/2;
+}
+}
+const step=niceStep(hi-lo,count||5);
+const start=Math.floor(lo/step)*step;
+const end=Math.ceil(hi/step)*step;
+const ticks=[];
+for(let value=start;value<=end+step*1e-6;value+=step) ticks.push(round(value,6));
+return {min:start,max:end,step,ticks};
+}
+
+/* ---- 샘플 자료: 실제 R2 자료가 없을 때 같은 형식의 파일을 메모리에서 만들어 전체 경로를 시험한다. ---- */
+
+function encodeFile(magic,header,body){
+const text=new TextEncoder().encode(JSON.stringify(header));
+const start=12+text.length;
+const offset=Math.ceil(start/8)*8;
+const out=new Uint8Array(offset+body.byteLength);
+for(let k=0;k<8;k++) out[k]=magic.charCodeAt(k);
+new DataView(out.buffer).setUint32(8,text.length,true);
+out.set(text,12);
+out.set(new Uint8Array(body.buffer,body.byteOffset,body.byteLength),offset);
+return out.buffer;
+}
+
+function encodeGrid(header,values){
+// values(field, lead, j, i) -> 물리값 또는 NaN
+const ny=header.lat.length,nx=header.lon.length,nf=FIELDS.length,nl=header.leads.length;
+const body=new DataView(new ArrayBuffer(ny*nx*nf*nl*2));
+let pos=0;
+for(let j=0;j<ny;j++) for(let i=0;i<nx;i++) for(let f=0;f<nf;f++) for(let k=0;k<nl;k++){
+const value=values(f,k,j,i);
+const raw=Number.isFinite(value)?Math.max(-32767,Math.min(32767,Math.round(value/FIELDS[f].scale))):-32768;
+body.setInt16(pos,raw,true);
+pos+=2;
+}
+return encodeFile(GRID_MAGIC,{...header,fields:FIELDS,missing:-32768,point_bytes:nf*nl*2},new Uint8Array(body.buffer));
+}
+
+function seededRandom(seed){
+let state=seed>>>0;
+return ()=>{
+state=(state*1664525+1013904223)>>>0;
+return state/4294967296;
+};
+}
+
+/* 대략적인 한반도 육지 판정(샘플 전용): 실제 해안선이 아니다. */
+function sampleLand(lat,lon){
+if(lat>=33.1 && lat<=33.6 && lon>=126.1 && lon<=126.95) return true; // 제주
+if(lat>=37.45 && lat<=37.56 && lon>=130.78 && lon<=130.95) return true; // 울릉도
+if(lat<34.3 || lat>38.65) return false;
+const west=lat<35?126.3:lat<36.5?126.45:126.55;
+const east=lat<35.2?129.2:lat<36?129.5:lat<37.2?129.45:lat<38?129.1:128.7;
+return lon>=west && lon<=east;
+}
+
+function sampleTerrain(lat,lon){
+if(!sampleLand(lat,lon)) return 0;
+const ridge=Math.max(0,1-Math.abs(lon-(128.6+(lat-36)*0.25))/0.9);
+const jeju=lat<33.7?Math.max(0,1-Math.hypot(lat-33.36,lon-126.53)/0.35)*900:0;
+return Math.round(40+ridge*ridge*900*(lat>35.5?1:0.6)+jeju);
+}
+
+const SAMPLE_STATIONS=[
+{id:'47108',stn:108,name:'서울',group:'47108',lat:37.5714,lon:126.9658,elevation_m:85.8},
+{id:'47112',stn:112,name:'인천',group:'47108',lat:37.4776,lon:126.6249,elevation_m:68.2},
+{id:'47102',stn:102,name:'백령도',group:'47108',lat:37.9741,lon:124.7124,elevation_m:144.9},
+{id:'47105',stn:105,name:'강릉',group:'47104',lat:37.7515,lon:128.891,elevation_m:27.1},
+{id:'47100',stn:100,name:'대관령',group:'47104',lat:37.6771,lon:128.7183,elevation_m:772.6},
+{id:'47133',stn:133,name:'대전',group:'47133',lat:36.372,lon:127.3721,elevation_m:68.9},
+{id:'47156',stn:156,name:'광주',group:'47156',lat:35.1729,lon:126.8916,elevation_m:72.4},
+{id:'47143',stn:143,name:'대구',group:'47143',lat:35.878,lon:128.653,elevation_m:53.4},
+{id:'47115',stn:115,name:'울릉도',group:'47143',lat:37.4813,lon:130.8986,elevation_m:222.8},
+{id:'47096',stn:96,name:'독도',group:'47143',lat:37.2395,lon:131.8698,elevation_m:96.2},
+{id:'47159',stn:159,name:'부산',group:'47159',lat:35.1047,lon:129.032,elevation_m:70.0},
+{id:'47184',stn:184,name:'제주',group:'47184',lat:33.5141,lon:126.5297,elevation_m:20.5}
+];
+
+const SAMPLE_MODELS={
+ecmwf:{step:0.25,leads:cycle=>{const h=Number(cycle.slice(8));const a=[];for(let l=0;l<=144;l+=3)a.push(l);if(h%12===0)for(let l=150;l<=360;l+=6)a.push(l);return a;},bias:0,hours:[0,6,12,18]},
+aifs:{step:0.25,leads:()=>{const a=[];for(let l=0;l<=360;l+=6)a.push(l);return a;},bias:-0.6,hours:[0,6,12,18]},
+gfs:{step:0.117,leads:()=>{const a=[];for(let l=0;l<=240;l+=3)a.push(l);for(let l=246;l<=360;l+=6)a.push(l);return a;},bias:0.8,hours:[0,6,12,18]},
+cmc:{step:0.15,leads:()=>{const a=[];for(let l=0;l<=240;l+=3)a.push(l);return a;},bias:-1.1,hours:[0,12]}
+};
+
+function axis(low,high,step){
+const values=[];
+const start=Math.floor(low/step)*step;
+for(let k=0;start+k*step<=high+step;k++) values.push(round(start+k*step,5));
+return values;
+}
+
+function cycleKey(time){
+const d=new Date(time);
+const pad=n=>String(n).padStart(2,'0');
+return `${d.getUTCFullYear()}${pad(d.getUTCMonth()+1)}${pad(d.getUTCDate())}${pad(d.getUTCHours())}`;
+}
+
+/* 샘플 저장소: index.json, stations.json, 지점 묶음, 격자 파일, DEM을 실제와 같은 키·형식으로 만든다. */
+function buildSample(nowMs){
+const now=nowMs||Date.now();
+const latest=Math.floor((now-8*HOUR_MS)/(6*HOUR_MS))*6*HOUR_MS;
+const objects=new Map();
+const index={format:1,updated_at:new Date(now).toISOString(),box:BOX,stations:'meteogram/stations.json',models:{},sample:true};
+const stations={format:1,generated_at:new Date(now).toISOString(),source:'샘플',stations:SAMPLE_STATIONS,missing:[]};
+objects.set('meteogram/stations.json',stations);
+Object.entries(SAMPLE_MODELS).forEach(([model,spec],mIndex)=>{
+const lat=axis(BOX.south,BOX.north,spec.step);
+const lon=axis(BOX.west,BOX.east,spec.step);
+const ny=lat.length,nx=lon.length;
+const terrain=[],land=[];
+for(let j=0;j<ny;j++) for(let i=0;i<nx;i++){
+terrain.push(sampleTerrain(lat[j],lon[i]));
+land.push(sampleLand(lat[j],lon[i])?1:0);
+}
+const cycles={};
+for(let back=0;back<4;back++){
+const time=latest-back*6*HOUR_MS;
+const cycle=cycleKey(time);
+if(!spec.hours.includes(new Date(time).getUTCHours())) continue;
+const leads=spec.leads(cycle);
+const ageHours=(now-time)/HOUR_MS;
+const filledCount=Math.min(leads.length,Math.max(1,Math.round((ageHours-5)*12)));
+const random=seededRandom(time/HOUR_MS+mIndex*97);
+const phase=random()*6.28;
+const header={format:GRID_FORMAT,model,cycle,lat,lon,leads,filled:leads.slice(0,filledCount),
+layout:'point-major int16[fields][leads], points row-major lat south->north, lon west->east',
+terrain,land,land_threshold:0.5,tie_tolerance_m:DEFAULT_TIE_M,box:BOX,
+attribution:'샘플 자료(실제 예보 아님)',grid_note:`샘플 ${spec.step}°`};
+const values=(f,k,j,i)=>{
+if(k>=filledCount) return NaN;
+const lead=leads[k];
+const valid=time+lead*HOUR_MS;
+const hourKst=((new Date(valid).getUTCHours()+9)%24);
+const synoptic=Math.sin(lead/40+phase+mIndex*0.15)*4+Math.sin(lead/97+phase)*3;
+const diurnal=-Math.cos((hourKst-5)/24*2*Math.PI)*4.5;
+const height=terrain[j*nx+i];
+const base=8-(lat[j]-33)*2.2-height*0.0065+spec.bias;
+switch(f){
+case 0:return base+synoptic+diurnal*(land[j*nx+i]?1:0.3);
+case 1:return base+synoptic-4-Math.abs(Math.sin(lead/23+phase))*5;
+case 2:return 3+Math.sin(lead/30+phase)*5+(land[j*nx+i]?0:2);
+case 3:return Math.cos(lead/36+phase*1.3)*5;
+case 4:return 1016-synoptic*2.5-Math.sin(lead/55+phase)*6;
+case 5:{
+if(k===0) return 0;
+const wet=Math.max(0,Math.sin(lead/18+phase*2)+Math.sin(lead/7+mIndex)*0.4-0.55);
+return round(wet*wet*(lead-leads[k-1])*1.6,2);
+}
+}
+return NaN;
+};
+const blob=encodeGrid(header,values);
+const rev=('000000000000'+(Math.floor(time/HOUR_MS)*31+mIndex).toString(16)).slice(-12);
+const gridKey=`meteogram/grid/${model}/${cycle}.${rev}.bin`;
+const packKey=`meteogram/station/${model}/${cycle}.${rev}.json`;
+objects.set(gridKey,blob);
+const parsed=parseGridHeader(blob);
+const pack={format:1,model,cycle,leads,filled:header.filled,fields:FIELDS.map(({name,unit})=>({name,unit})),
+tie_tolerance_m:DEFAULT_TIE_M,attribution:header.attribution,stations:{}};
+SAMPLE_STATIONS.forEach(station=>{
+if(!insideGrid(parsed.header,station.lat,station.lon)) return;
+const chosen=selectPoint(parsed.header,station.lat,station.lon,station.elevation_m,DEFAULT_TIE_M);
+const range=pointRange(parsed.header,parsed.dataOffset,chosen.j,chosen.i);
+const series=decodePoint(new Uint8Array(blob,range.start,parsed.header.point_bytes),parsed.header);
+const {candidates,j,i,...grid}=chosen;
+pack.stations[station.id]={grid,...series};
+});
+objects.set(packKey,pack);
+cycles[cycle]={rev,grid:gridKey,stations:packKey,leads:leads.length,filled:filledCount,
+last_lead:leads[filledCount-1],complete:filledCount===leads.length,bytes:blob.byteLength,updated_at:new Date(now).toISOString()};
+}
+index.models[model]={cycles};
+});
+// DEM: 0.02° 샘플 격자(실제 파일은 1/400°)
+const step=0.02;
+const nlat=Math.round((BOX.north-BOX.south)/step),nlon=Math.round((BOX.east-BOX.west)/step);
+const elevation=new DataView(new ArrayBuffer(nlat*nlon*2));
+for(let r=0;r<nlat;r++) for(let c=0;c<nlon;c++){
+elevation.setInt16((r*nlon+c)*2,sampleTerrain(BOX.south+(r+0.5)*step,BOX.west+(c+0.5)*step),true);
+}
+const demKey='meteogram/dem.000000000000.bin';
+objects.set(demKey,encodeFile(DEM_MAGIC,{format:1,...BOX,step_deg:step,nlat,nlon,unit:'m',source:'샘플 지형',attribution:'샘플 지형(실제 DEM 아님)'},new Uint8Array(elevation.buffer)));
+index.dem={key:demKey,nlat,nlon};
+objects.set('meteogram/index.json',index);
+return objects;
+}
+
+const api={GRID_MAGIC,DEM_MAGIC,BOX,FIELDS,DEFAULT_TIE_M,HOUR_MS,LAPSE_RATE,heightCorrection,correctedPair,
+parseGridHeader,parseDemHeader,bisectRight,distanceKm,insideGrid,selectPoint,pointRange,decodePoint,
+demOffset,readInt16,insideBox,windSpeed,windDirection,cycleTime,cycleKey,previousLeads,precipBars,chooseCycle,
+niceScale,encodeGrid,buildSample,SAMPLE_STATIONS};
+
+if(typeof module!=='undefined' && module.exports) module.exports=api;
+else global.MeteogramCore=api;
+})(typeof window!=='undefined'?window:globalThis);
