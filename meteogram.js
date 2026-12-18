@@ -400,7 +400,8 @@ if(state.off.has(model)) state.off.delete(model); else state.off.add(model);
 syncUrl();
 renderAll();
 }});
-ui.title=el('h2',{className:'mg-place'});
+ui.title=el('h2',{className:'mg-chart-title',text:'Forecast Meteogram'});
+ui.place=el('span',{className:'mg-place'});
 ui.status=el('div',{className:'mg-status',role:'status'});
 ui.axis=el('div',{className:'mg-axis'});
 ui.charts=el('div',{className:'mg-charts'});
@@ -423,8 +424,8 @@ ui.zoomReset
 el('div',{className:'mg-row mg-element-row'},[el('span',{className:'mg-row-label',text:'표출 요소'}),ui.elements]),
 ui.gridCards
 ]);
-root.replaceChildren(header,ui.notice,controls,ui.title,ui.status,
-el('div',{className:'mg-chart-wrap'},[ui.axis,ui.charts,ui.tooltip]),
+root.replaceChildren(header,ui.notice,controls,ui.status,
+el('div',{className:'mg-chart-wrap'},[el('div',{className:'mg-chart-head'},[ui.title,ui.place]),ui.axis,ui.charts,ui.tooltip]),
 el('p',{className:'mg-hint',text:'휠(휴대폰은 두 손가락): 모든 그래프 시간축 확대·축소. Shift+휠: 그 그래프의 세로축만 확대·축소. 끌기: 옮기기. 두 번 누르기: 전체 보기.'}),ui.footer);
 bindZoom(ui.charts);
 // 창 크기뿐 아니라 세로 스크롤바가 생겨 폭이 줄 때도 다시 그린다(그래프가 가로로 넘치지 않게).
@@ -612,17 +613,17 @@ renderFooter();
 
 function renderTitle(){
 const loc=state.location;
-if(!loc){
-ui.title.textContent='지점을 고르거나 위경도를 입력하세요';
-return;
-}
-if(loc.type==='station'){
+let place='지점을 고르거나 위경도를 입력하세요';
+if(loc && loc.type==='station'){
 const station=state.stationById.get(loc.id);
-ui.title.innerHTML=station?`${String(station.stn).padStart(3,'0')} ${escapeHtml(station.name)} <small>${station.lat.toFixed(4)}N ${station.lon.toFixed(4)}E ${meters(station.elevation_m)}</small>`:escapeHtml(loc.id);
-return;
+place=station?`${String(station.stn).padStart(3,'0')} ${station.name}(${station.lat.toFixed(5)}N ${station.lon.toFixed(5)}E\u00a0\u00a0${Math.round(station.elevation_m)}m)`:loc.id;
 }
-const source={dem:'지형자료',user:'직접 입력',none:'고도 없음'}[loc.elevationSource]||'';
-ui.title.innerHTML=`사용자 지점 <small>${loc.lat.toFixed(4)}N ${loc.lon.toFixed(4)}E ${loc.elevation===null?'고도 없음':meters(loc.elevation)}${source?` (${source})`:''}</small>`;
+else if(loc){
+const source={dem:'지형자료',user:'직접 입력'}[loc.elevationSource];
+const height=loc.elevation===null?'고도 없음':`${Math.round(loc.elevation)}m${source?` ${source}`:''}`;
+place=`사용자 지점(${loc.lat.toFixed(5)}N ${loc.lon.toFixed(5)}E\u00a0\u00a0${height})`;
+}
+ui.place.textContent=place;
 }
 
 function visibleSeries(){
@@ -1138,8 +1139,9 @@ if(model==='obs'){
 if(!state.location || state.location.type!=='station') lines.push('<div class="mg-card-note">지점을 고르면 표시</div>');
 else if(!s || s.missing) lines.push(`<div class="mg-card-note">${escapeHtml(s&&s.missing||'관측 읽는 중')}</div>`);
 else{
-lines.push('<div>ASOS 매시 관측</div>');
-lines.push(`<div class="mg-card-main">${s.lastTime?`최근 ${formatKst(s.lastTime)}`:'-'}</div>`);
+const station=state.stationById.get(state.location.id);
+lines.push('<div>지상(SFC) 시간자료</div>');
+lines.push(`<div class="mg-card-main">${station?`${station.lat.toFixed(5)}N ${station.lon.toFixed(5)}E`:'-'}</div>`);
 }
 }
 else if(s){

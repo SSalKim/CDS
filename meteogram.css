@@ -32,8 +32,9 @@ body.meteogram-page-body{
 .mg-button{height:30px;padding:0 12px;border:1px solid #cbd5e1;border-radius:7px;background:#fff;font:inherit;font-size:12px;font-weight:700;cursor:pointer;color:var(--mg-text);}
 .mg-button.primary{background:var(--mg-blue);border-color:var(--mg-blue);color:#fff;}
 .mg-check{display:flex;align-items:center;gap:5px;height:30px;font-size:12px;font-weight:600;cursor:pointer;}
-.mg-place{margin:12px 2px 2px;font-size:16px;font-weight:800;}
-.mg-place small{font-size:12px;color:#94a3b8;font-weight:500;margin-left:8px;}
+.mg-chart-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:-4px 0 4px;padding:7px 12px;background:#f1f5f9;border-bottom:1px solid var(--mg-line);border-radius:10px 10px 0 0;}
+.mg-chart-title{margin:0;font-size:15px;font-weight:800;}
+.mg-place{margin-left:auto;text-align:right;font-size:12px;color:#64748b;font-weight:600;}
 .mg-status{min-height:18px;margin:0 2px 4px;color:var(--mg-muted);font-size:12px;}
 .mg-status.error{color:#b91c1c;}
 .mg-chart-wrap{position:relative;overflow-x:clip;background:#fff;border:1px solid var(--mg-line);border-radius:10px;padding:4px 0 6px;}
@@ -92,8 +93,7 @@ body.meteogram-page-body{
   .mg-field select{max-width:150px;}
   .mg-point input{width:84px;}
   .mg-point .mg-field:nth-child(3) input{width:64px;}
-  .mg-place{font-size:15px;}
-  .mg-place small{display:block;margin:2px 0 0;}
+  .mg-chart-title{font-size:14px;}
   .mg-tooltip{font-size:10.5px;padding:5px 6px;}
   .mg-tooltip th,.mg-tooltip td{padding:1px 3px;}
 }
