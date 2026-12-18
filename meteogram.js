@@ -717,6 +717,24 @@ down+=`M${x.toFixed(1)} ${(py+r).toFixed(1)}L${(x+r).toFixed(1)} ${(py-r*0.8).to
 });
 if(up||down) out+=`<path class="mg-extreme" d="${up}${down}" fill="${s.info.color}"/>`;
 });
+if(panel.extremes && state.ext){
+// 하루(KST) 최고 ▲·최저 ▼: 그 값이 나온 구간 가운데에 모델 색으로. 직전 사이클은 그리지 않는다.
+const r=compact?3.6:4.2;
+series.filter(s=>s.role==='current').slice().reverse().forEach(s=>{
+let up='',down='';
+dailyOf(s).forEach(day=>{
+if(day.max.time>=frame.start && day.max.time<=frame.end){
+const x=frame.x(day.max.time),py=y(day.max.value);
+up+=`M${x.toFixed(1)} ${(py-r).toFixed(1)}L${(x+r).toFixed(1)} ${(py+r*0.8).toFixed(1)}L${(x-r).toFixed(1)} ${(py+r*0.8).toFixed(1)}Z`;
+}
+if(day.min.time>=frame.start && day.min.time<=frame.end){
+const x=frame.x(day.min.time),py=y(day.min.value);
+down+=`M${x.toFixed(1)} ${(py+r).toFixed(1)}L${(x+r).toFixed(1)} ${(py-r*0.8).toFixed(1)}L${(x-r).toFixed(1)} ${(py-r*0.8).toFixed(1)}Z`;
+}
+});
+if(up||down) out+=`<path class="mg-extreme" d="${up}${down}" fill="${s.info.color}"/>`;
+});
+}
 }
 }
 if(panel.barbs){

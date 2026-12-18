@@ -63,7 +63,7 @@ test('filterDays keeps the last N calendar days',()=>{
   assert.deepEqual(core.filterDays(days,7).map(day=>day.date),['20261205','20261207','20261208']);
 });
 
-test('sample summary has every metric ranked and leads to 240 h',()=>{
+test('sample summary has every metric ranked and leads to each model\'s last lead',()=>{
   const sample=core.buildSample(Date.UTC(2026,11,18));
   assert.equal(sample.days.length,90);
   core.METRICS.forEach(metric=>{
@@ -74,5 +74,7 @@ test('sample summary has every metric ranked and leads to 240 h',()=>{
   });
   const curve=core.leadCurve(sample.leads,'z500','rmse');
   assert.equal(curve.ecmwf[curve.ecmwf.length-1].lead,240);
+  assert.equal(curve.icon[curve.icon.length-1].lead,180);
+  assert.equal(sample.rules.day_leads[1],168);
   assert.equal(curve.ukmo[curve.ukmo.length-1].lead,168);
 });

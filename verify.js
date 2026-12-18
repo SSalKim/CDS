@@ -140,7 +140,7 @@ el('label',{className:'mg-check',title:'모델 격자 고도와 지점 고도의
 ui.models
 ]);
 root.replaceChildren(header,ui.notice,controls,ui.status,
-el('h3',{className:'mg-section-title',text:'일별 순위 (초기일별 Day 1~5)'}),
+el('h3',{className:'mg-section-title',text:'일별 순위 (초기일별 Day 1~7)'}),
 el('div',{className:'vf-bump-wrap'},[ui.bump,ui.bumpSide]),ui.streak,
 el('h3',{className:'mg-section-title',text:'기간 누적 점수'}),ui.table,
 el('h3',{className:'mg-section-title',text:'리드타임별 점수 (최근 30일)'}),
@@ -208,7 +208,7 @@ ui.bump.replaceChildren();
 ui.bumpSide.replaceChildren();
 ui.streak.textContent='';
 if(!history.length){
-ui.bump.appendChild(el('div',{className:'mg-empty',text:'이 기간에 모든 모델이 검증된 초기일이 아직 없습니다. 최신 순위일은 실시간보다 5~6일 늦습니다.'}));
+ui.bump.appendChild(el('div',{className:'mg-empty',text:'이 기간에 모든 모델이 검증된 초기일이 아직 없습니다. 최신 순위일은 실시간보다 7~8일 늦습니다.'}));
 return;
 }
 const models=activeModels([...new Set(history.flatMap(item=>Object.keys(item.ranks)))]);
@@ -324,7 +324,7 @@ return `<td class="${best?'vf-best':''}" title="${tip}">${fixed(item.value,d)}${
 }).join('');
 return `<tr><td><i style="background:${info.color}"></i>${info.name}</td><td>${wins[model]||0}</td>${cells}</tr>`;
 }).join('');
-ui.table.innerHTML=`<table><thead>${head}</thead><tbody>${body}</tbody></table><p class="vf-note">변수마다 모든 모델이 Day 1~5를 다 검증한 초기일만 합친 공통 표본입니다. 칸에 마우스를 올리면 MAE·표본 수(강수는 POD·FAR·FBI)가 보입니다. 굵은 칸이 가장 좋은 모델입니다.</p>`;
+ui.table.innerHTML=`<table><thead>${head}</thead><tbody>${body}</tbody></table><p class="vf-note">변수마다 모든 모델이 Day 1~${rankDays()}을 다 검증한 초기일만 합친 공통 표본입니다. 칸에 마우스를 올리면 MAE·표본 수(강수는 POD·FAR·FBI)가 보입니다. 굵은 칸이 가장 좋은 모델입니다.</p>`;
 }
 
 function renderLead(){
@@ -343,7 +343,8 @@ const width=Math.max(320,ui.lead.clientWidth||900);
 const left=48,right=14,top=14,height=260,bottom=28;
 const categoricalStat=['ets','pod','far','fbi'].includes(state.leadStat);
 const scale=M.niceScale(Math.min(...all),Math.max(...all),5,{zero:!categoricalStat&&state.leadStat!=='bias',minSpan:categoricalStat?0.1:0.5});
-const maxLead=240;
+const maxLead=Math.max(24,Math.ceil(Math.max(...models.flatMap(model=>curves[model].map(point=>point.lead)))/24)*24);
+const dayStep=maxLead/24>10 && width<700?2:1;
 const x=lead=>left+(width-left-right)*lead/maxLead;
 const y=value=>top+(height-top-bottom)*(1-(value-scale.min)/(scale.max-scale.min||1));
 const chart=svg('svg',{width,height,class:'vf-svg',role:'img','aria-label':`${info.name} 리드타임별 ${V.STAT_NAMES[state.leadStat]}`});
@@ -351,10 +352,10 @@ scale.ticks.forEach(value=>{
 chart.appendChild(svg('line',{x1:left,x2:width-right,y1:y(value),y2:y(value),class:value===0?'mg-grid mg-zero':'mg-grid'}));
 chart.appendChild(svg('text',{x:left-6,y:y(value)+3.5,class:'mg-ytick','text-anchor':'end'},String(Number(value.toFixed(3)))));
 });
-for(let day=0;day<=10;day++){
+for(let day=0;day<=maxLead/24;day++){
 const px=x(day*24);
 chart.appendChild(svg('line',{x1:px,x2:px,y1:top,y2:height-bottom,class:'mg-grid-day'}));
-if(day) chart.appendChild(svg('text',{x:px,y:height-10,class:'mg-hour','text-anchor':'middle'},`D${day}`));
+if(day && day%dayStep===0) chart.appendChild(svg('text',{x:px,y:height-10,class:'mg-hour','text-anchor':'middle'},`D${day}`));
 }
 models.forEach(model=>{
 const color=(V.MODEL_INFO[model]||{color:'#64748b'}).color;
@@ -375,13 +376,18 @@ return el('span',{className:'mg-chip'},[el('i',{style:`background:${item.color}`
 ui.lead.appendChild(legend);
 }
 
+function rankDays(){
+const leads=(state.summary&&state.summary.rules||{}).day_leads;
+return Array.isArray(leads)&&leads[1]?Math.round(leads[1]/24):7;
+}
+
 function renderFooter(){
 const rules=state.summary.rules||{};
 const updated=state.summary.updated_at?new Date(state.summary.updated_at).toLocaleString('ko-KR',{timeZone:'Asia/Seoul'}):'';
 ui.footer.innerHTML=`<p>지상: ASOS 매시 관측과 비교합니다. 모델 값은 지점 예보 그래프와 같은 격자 선택 규칙(둘러싼 4개 격자 중 육지, 지점 고도와 차이가 가장 작은 격자)으로 고릅니다. `+
 `2 m 기온은 (격자 고도 − 지점 고도) × ${(rules.lapse_rate_k_per_m||0.0065)*100} °C/100 m로 보정합니다(WMO 표준, 끄면 보정 전). 고도차가 ${rules.max_dz_m||300} m를 넘는 지점은 그 모델의 지상 점수에서 뺍니다. `+
 `상층: 국내 레윈존데 00/12 UTC 관측과 비교하고, 모델 값은 각 등압면에서 존데가 실제로 있던 위치에 이중선형 내삽합니다. KIM은 아직 상층 자료가 없습니다.</p>`+
-`<p>순위: 초기일마다 00·12 UTC 사이클의 Day 1~5 리드(지상 6시간, 상층 12시간 간격)를 합쳐 매깁니다. 모든 모델이 검증된 날만 순위를 매기므로 최신 순위일은 실시간보다 5~6일 늦습니다. 강수 ETS는 6시간 누적 1 mm 기준입니다.</p>`+
+`<p>순위: 초기일마다 00·12 UTC 사이클의 Day 1~${rankDays()} 리드(지상 6시간, 상층 12시간 간격)를 합쳐 매깁니다. 기간 누적 점수표도 같은 리드를 씁니다. 모든 모델이 검증된 날만 순위를 매기므로 최신 순위일은 실시간보다 ${rankDays()}~${rankDays()+1}일 늦습니다. 리드타임별 점수는 모델마다 자기 최대 리드까지 그립니다. 강수 ETS는 6시간 누적 1 mm 기준입니다.</p>`+
 (updated?`<p>갱신: ${updated} KST</p>`:'');
 }
 
