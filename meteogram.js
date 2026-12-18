@@ -30,7 +30,7 @@ all_sea_nearest:'모두 바다, 가장 가까움'
 const WEEKDAYS=['일','월','화','수','목','금','토'];
 const DAY_OPTIONS=[3,5,7,10,15];
 const PANELS=[
-{id:'t2m',title:'2 m 기온',unit:'°C',minSpan:6,value:(s,k)=>pairAt(s,k).t},
+{id:'t2m',title:'2 m 기온',unit:'°C',minSpan:6,extremes:true,value:(s,k)=>pairAt(s,k).t},
 {id:'td2m',title:'2 m 이슬점',unit:'°C',minSpan:6,value:(s,k)=>pairAt(s,k).td},
 {id:'wind',title:'10 m 풍속',unit:'m/s',minSpan:6,zero:true,barbs:true,value:(s,k)=>s.speed[k]},
 {id:'precip',title:'강수',unit:'mm',bars:true,zero:true,minSpan:2},
@@ -49,6 +49,7 @@ days:DAY_OPTIONS.includes(Number(params.get('days')))?Number(params.get('days'))
 precipBin:params.get('pbin')==='0'?0:6,
 prev:params.get('prev')==='1',
 corr:params.get('corr')==='1',
+ext:params.get('ext')!=='0',
 barb:params.get('barb')||'',
 location:null,
 series:[],
@@ -160,7 +161,7 @@ const station=pack && pack.stations && pack.stations[location.id];
 if(!station) return {...base,missing:'이 지점 자료 없음'};
 const values={};
 C.FIELDS.forEach(field=>{values[field.name]=station[field.name]||[];});
-return finish({...base,leads:pack.leads,values,grid:station.grid,attribution:pack.attribution});
+return finish({...base,leads:pack.leads,values,extremeStart:pack.extreme_start||null,grid:station.grid,attribution:pack.attribution});
 }
 const {header,dataOffset}=await gridHeader(entry.grid);
 if(!C.insideGrid(header,location.lat,location.lon)) return {...base,missing:'격자 영역 밖'};
@@ -169,7 +170,7 @@ const range=C.pointRange(header,dataOffset,chosen.j,chosen.i);
 const key=`${entry.grid}#${chosen.j},${chosen.i}`;
 const buffer=await cached(state.caches.point,key,()=>state.store.range(entry.grid,range.start,range.end));
 const {candidates,...grid}=chosen;
-return finish({...base,leads:header.leads,values:C.decodePoint(buffer,header),grid,
+return finish({...base,leads:header.leads,values:C.decodePoint(buffer,header),extremeStart:header.extreme_start||null,grid,
 attribution:header.attribution,note:header.grid_note});
 }
 
@@ -198,6 +199,17 @@ return loc.elevation;
 
 function correctionOf(series){
 return C.heightCorrection(series.grid&&series.grid.terrain_m,locationElevation());
+}
+
+/* 최고·최저기온 구간(고도 보정이 켜져 있으면 같은 값만큼 옮김). 자료가 없으면 빈 목록. */
+function extremesOf(series){
+const shift=state.corr?correctionOf(series):null;
+const key=String(shift);
+if(!series.extremeCache || series.extremeCache.key!==key){
+series.extremeCache={key,items:C.extremeWindows(series.cycle,series.leads,series.extremeStart,
+series.values.tmax,series.values.tmin,series.values.t2m,shift)};
+}
+return series.extremeCache.items;
 }
 
 function pairAt(series,k){
@@ -278,6 +290,7 @@ el('option',{value:0,text:'모델 원래 간격',selected:state.precipBin===0})
 ]);
 ui.prev=el('input',{type:'checkbox',checked:state.prev,onchange:()=>{state.prev=ui.prev.checked;reload();}});
 ui.corr=el('input',{type:'checkbox',checked:state.corr,onchange:()=>{state.corr=ui.corr.checked;syncUrl();renderAll();}});
+ui.ext=el('input',{type:'checkbox',checked:state.ext,onchange:()=>{state.ext=ui.ext.checked;syncUrl();renderAll();}});
 ui.barb=el('select',{'aria-label':'바람깃 모델',onchange:()=>{state.barb=ui.barb.value;syncUrl();renderCharts();}});
 ui.models=el('div',{className:'mg-models',role:'group','aria-label':'모델'});
 ui.title=el('h2',{className:'mg-place'});
@@ -297,6 +310,7 @@ el('div',{className:'mg-row'},[labelled('지점',ui.station),pointForm]),
 el('div',{className:'mg-row'},[
 labelled('기준 사이클',ui.cycle),labelled('기간',ui.days),labelled('강수',ui.pbin),labelled('바람깃',ui.barb),
 el('label',{className:'mg-check'},[ui.prev,el('span',{text:'직전 사이클 겹쳐 보기'})]),
+el('label',{className:'mg-check',title:'모델이 낸 구간 최고·최저기온을 기온 그래프에 가로 막대로 그립니다. 구간 길이는 모델마다 다릅니다(ECMWF 3·6시간, GFS 6시간 묶음, UKMO 1·3·6시간 등). AIFS·AIGFS는 자료가 없습니다.'},[ui.ext,el('span',{text:'최고·최저기온'})]),
 el('label',{className:'mg-check',title:'모델 격자 고도와 지점 고도의 차이만큼 0.65 °C/100 m로 2 m 기온을 보정합니다. 이슬점은 보정한 기온을 넘지 않게만 맞추고, 바람·강수·기압은 그대로입니다.'},[ui.corr,el('span',{text:'기온 고도 보정'})])
 ]),
 ui.models
@@ -433,6 +447,7 @@ if(state.days!==defaultDays()) next.set('days',state.days);
 if(state.precipBin===0) next.set('pbin','0');
 if(state.prev) next.set('prev','1');
 if(state.corr) next.set('corr','1');
+if(!state.ext) next.set('ext','0');
 if(state.barb!==(state.models[0]||'')) next.set('barb',state.barb);
 const query=next.toString();
 history.replaceState(null,'',location.pathname+(query?'?'+query:''));
@@ -604,6 +619,13 @@ if(value===null || value===undefined || time<frame.start || time>frame.end) retu
 min=Math.min(min,value);
 max=Math.max(max,value);
 });
+if(panel.extremes && state.ext && s.role==='current'){
+extremesOf(s).forEach(item=>{
+if(item.end<=frame.start || item.start>=frame.end) return;
+min=Math.min(min,item.min);
+max=Math.max(max,item.max);
+});
+}
 }
 });
 const scale=C.niceScale(min,max,compact?3:4,{zero:panel.zero,minSpan:panel.minSpan,fallbackMin:0,fallbackMax:panel.minSpan});
@@ -639,6 +661,18 @@ out+=`<rect x="${(x0+slot*w+0.4).toFixed(1)}" y="${top.toFixed(1)}" width="${Mat
 });
 }
 else{
+if(panel.extremes && state.ext){
+// 구간 최고(위)·최저(아래) 가로 막대: 모델 색, 선보다 연하게. 직전 사이클은 그리지 않는다.
+series.filter(s=>s.role==='current').slice().reverse().forEach(s=>{
+let d='';
+extremesOf(s).forEach(item=>{
+if(item.end<=frame.start || item.start>=frame.end) return;
+const x0=frame.x(item.start).toFixed(1),x1=frame.x(item.end).toFixed(1);
+d+=`M${x0} ${y(item.max).toFixed(1)}H${x1}M${x0} ${y(item.min).toFixed(1)}H${x1}`;
+});
+if(d) out+=`<path class="mg-extreme" d="${d}" stroke="${s.info.color}"/>`;
+});
+}
 series.slice().reverse().forEach(s=>{
 const dashed=s.role==='previous' || (panel.id==='td2m' && s.info.estimatedDew);
 let path='';
@@ -747,12 +781,14 @@ const pair=k<0?{t:null,td:null}:pairAt(s,k);
 const speed=k<0?null:s.speed[k];
 const direction=k<0?null:s.direction[k];
 const lead=(time-C.cycleTime(s.cycle))/HOUR;
+const span=extremesOf(s).find(item=>item.start<time && time<=item.end);
+const extreme=span?`${span.max.toFixed(1)} / ${span.min.toFixed(1)}<small>${span.startLead}–${span.endLead}h</small>`:'-';
 return `<tr><th><i style="background:${s.info.color}"></i>${escapeHtml(s.info.name)}<small>+${lead}h</small></th>`+
-`<td>${fixed(pair.t,1)}</td><td>${fixed(pair.td,1)}</td>`+
+`<td>${fixed(pair.t,1)}</td>${state.ext?`<td class="mg-ext">${extreme}</td>`:''}<td>${fixed(pair.td,1)}</td>`+
 `<td>${speed===null?'-':`${compass(direction)} ${speed.toFixed(1)}`}</td>`+
 `<td>${bar&&bar.value!==null?bar.value.toFixed(1):'-'}</td><td>${fixed(get('mslp'),1)}</td></tr>`;
 }).join('');
-ui.tooltip.innerHTML=`<div class="mg-tip-time">${formatKst(time)} KST</div><table><thead><tr><th></th><th>기온</th><th>이슬점</th><th>바람 m/s</th><th>강수</th><th>기압</th></tr></thead><tbody>${rows}</tbody></table>`;
+ui.tooltip.innerHTML=`<div class="mg-tip-time">${formatKst(time)} KST</div><table><thead><tr><th></th><th>기온</th>${state.ext?'<th>최고/최저</th>':''}<th>이슬점</th><th>바람 m/s</th><th>강수</th><th>기압</th></tr></thead><tbody>${rows}</tbody></table>`;
 ui.tooltip.hidden=false;
 const wrap=ui.tooltip.parentElement.getBoundingClientRect();
 const box=svg.getBoundingClientRect();
@@ -808,7 +844,7 @@ function renderFooter(){
 const notes=new Set();
 state.series.forEach(s=>{if(s.attribution) notes.add(s.attribution);});
 if(state.location&&state.location.type==='point'&&state.location.elevationSource==='dem'&&state.demAttribution) notes.add(state.demAttribution);
-ui.footer.innerHTML=`<p>격자 선택: 둘러싼 4개 격자 중 육지 격자에서 지점 고도와 차이가 가장 작은 격자(차이 ${C.DEFAULT_TIE_M} m 이내는 같다고 보고 가까운 격자), 모두 바다면 가장 가까운 격자. ${state.corr?`기온 고도 보정 켬: (격자 고도 − 지점 고도) × ${C.LAPSE_RATE*100} °C/100 m를 더하고, 이슬점은 보정한 기온을 넘지 않게 맞춤.`:'고도 보정 없음(원래 모델 값).'} 바람·강수·기압은 보정하지 않음. 강수는 직전 리드부터의 구간값.</p>`+
+ui.footer.innerHTML=`<p>격자 선택: 둘러싼 4개 격자 중 육지 격자에서 지점 고도와 차이가 가장 작은 격자(차이 ${C.DEFAULT_TIE_M} m 이내는 같다고 보고 가까운 격자), 모두 바다면 가장 가까운 격자. ${state.corr?`기온 고도 보정 켬: (격자 고도 − 지점 고도) × ${C.LAPSE_RATE*100} °C/100 m를 더하고, 이슬점은 보정한 기온을 넘지 않게 맞춤.`:'고도 보정 없음(원래 모델 값).'} 바람·강수·기압은 보정하지 않음. 강수는 직전 리드부터의 구간값.${state.ext?' 최고·최저기온은 모델이 낸 구간값(가로 막대, 구간 길이는 모델마다 다름: ECMWF 3시간·144시간 뒤 6시간, GFS 6시간 묶음, UKMO 1·3·6시간, CMC·ICON·KIM은 원자료 구간). 모델 진단 방식 차이로 끝 시각 기온보다 조금 낮게 나오면 그 기온까지 넓혀 그림. AIFS·AIGFS는 자료 없음.':''}</p>`+
 [...notes].map(note=>`<p>${escapeHtml(note)}</p>`).join('');
 }
 
