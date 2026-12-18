@@ -216,6 +216,8 @@ let s=seed>>>0;
 return ()=>{s=(s*1664525+1013904223)>>>0;return s/4294967296;};
 }
 
+// Each model's last lead (public_charts/verify upper.py MAX_LEAD, capped at 240 h).
+const SAMPLE_MAX_LEAD={ecmwf:240,aifs:240,gfs:240,aigfs:240,kim:240,cmc:240,icon:180,ukmo:168};
 function buildSample(nowMs){
 const random=seeded(20261218);
 const models=MODEL_ORDER.slice();
@@ -265,8 +267,7 @@ const step=upper.has(v)?12:v==='precip24'?24:6;
 leads.sums[v]={};
 list.forEach(model=>{
 leads.sums[v][model]={};
-for(let lead=step;lead<=240;lead+=step){
-if(model==='ukmo'&&lead>168 || model==='icon'&&lead>180) continue;
+for(let lead=step;lead<=SAMPLE_MAX_LEAD[model];lead+=step){
 const growth=0.55+0.45*Math.pow(lead/24,0.9)*0.35;
 leads.sums[v][model][String(lead)]=cell(base[v]*skill[model]*growth,(bias[v]||0),upper.has(v)?320:3800);
 }
@@ -277,7 +278,7 @@ const key=tableKey(v,threshold);
 leads.contingency[key]={};
 models.forEach(model=>{
 leads.contingency[key][model]={};
-for(let lead=v==='precip6'?6:24;lead<=240;lead+=v==='precip6'?6:24){
+for(let lead=v==='precip6'?6:24;lead<=SAMPLE_MAX_LEAD[model];lead+=v==='precip6'?6:24){
 const events=Math.round(900/threshold**0.6);
 const quality=Math.max(0.15,0.8-lead/400-(skill[model]-0.8)*0.4);
 const hits=Math.round(events*quality);
@@ -286,7 +287,7 @@ leads.contingency[key][model][String(lead)]=[hits,Math.round(events*(1-quality)*
 });
 }));
 return {format:1,sample:true,updated_at:new Date(nowMs).toISOString(),models,upper_models:upperModels,
-variables:null,thresholds:[0.1,1,5,10],rules:{lapse_rate_k_per_m:0.0065,max_dz_m:300,day_leads:[6,120],cycles:['00','12']},
+variables:null,thresholds:[0.1,1,5,10],rules:{lapse_rate_k_per_m:0.0065,max_dz_m:300,day_leads:[6,168],cycles:['00','12']},
 days,leads:{days:30,...leads}};
 }
 
