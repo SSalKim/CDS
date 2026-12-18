@@ -19,7 +19,16 @@ const FIELDS=[
 {name:'precip',unit:'mm',scale:0.01},
 // 2 m 최고·최저기온(12-18): 리드에서 끝나고 헤더 extreme_start[리드]에서 시작하는 모델 자체 구간값. 없을 수 있다.
 {name:'tmax',unit:'degC',scale:0.01,optional:true},
-{name:'tmin',unit:'degC',scale:0.01,optional:true}
+{name:'tmin',unit:'degC',scale:0.01,optional:true},
+// 등압면(12-19 주간예보가이던스): 수집기가 내는 모델만 있다. 이름은 grid.py FIELDS와 같아야 한다.
+{name:'t925',unit:'degC',scale:0.01,optional:true},
+{name:'u925',unit:'m/s',scale:0.01,optional:true},
+{name:'v925',unit:'m/s',scale:0.01,optional:true},
+{name:'t850',unit:'degC',scale:0.01,optional:true},
+{name:'u850',unit:'m/s',scale:0.01,optional:true},
+{name:'v850',unit:'m/s',scale:0.01,optional:true},
+{name:'t700',unit:'degC',scale:0.01,optional:true},
+{name:'z500',unit:'gpm',scale:1,optional:true}
 ];
 // 12-18 이전 격자 파일은 앞의 6개 요소만 있다(최고·최저 없음).
 const LEGACY_FIELD_COUNT=6;
@@ -55,9 +64,14 @@ function parseGridHeader(prefix){
 const result=parseFileHeader(prefix,GRID_MAGIC);
 if(result.header){
 if(result.header.format!==GRID_FORMAT) throw new Error('지원하지 않는 격자 파일 형식');
-const names=(result.header.fields||[]).map(field=>field.name).join(',');
-const known=[FIELDS,FIELDS.slice(0,LEGACY_FIELD_COUNT)].map(list=>list.map(field=>field.name).join(','));
-if(!known.includes(names)) throw new Error('격자 파일 요소가 바뀌었습니다');
+// 앞 6개 필수 요소는 순서까지 같아야 하고, 그 뒤는 알려진 선택 요소만(일부여도 된다).
+const names=(result.header.fields||[]).map(field=>field.name);
+const required=FIELDS.slice(0,LEGACY_FIELD_COUNT).map(field=>field.name);
+const optional=new Set(FIELDS.slice(LEGACY_FIELD_COUNT).map(field=>field.name));
+const rest=names.slice(LEGACY_FIELD_COUNT);
+if(names.slice(0,LEGACY_FIELD_COUNT).join(',')!==required.join(',') || rest.some(name=>!optional.has(name)) || new Set(rest).size!==rest.length){
+throw new Error('격자 파일 요소가 바뀌었습니다');
+}
 }
 return result;
 }
@@ -281,15 +295,27 @@ const start=starts&&starts[k];
 const high=tmax&&tmax[k],low=tmin&&tmin[k];
 if(start===null || start===undefined || high===null || high===undefined || low===null || low===undefined) return;
 const ends=[k,at.get(start)].map(i=>i===undefined?null:t2m&&t2m[i]).filter(v=>v!==null && v!==undefined);
+// 표시 시각(12-19 사용자): 모델은 극값 시각을 따로 주지 않으므로, 구간 안(양 끝 포함) 시간별 기온이
+// 가장 높은·낮은 리드에 찍는다. 시간별 기온이 없으면 구간 가운데.
+let maxTime=null,minTime=null,hi=-Infinity,lo=Infinity;
+leads.forEach((other,i)=>{
+if(other<start || other>lead || !t2m) return;
+const value=t2m[i];
+if(value===null || value===undefined) return;
+if(value>hi){hi=value;maxTime=base+other*HOUR_MS;}
+if(value<lo){lo=value;minTime=base+other*HOUR_MS;}
+});
+const mid=base+(start+lead)/2*HOUR_MS;
 items.push({startLead:start,endLead:lead,start:base+start*HOUR_MS,end:base+lead*HOUR_MS,
-max:round(Math.max(high,...ends)+add,2),min:round(Math.min(low,...ends)+add,2)});
+max:round(Math.max(high,...ends)+add,2),min:round(Math.min(low,...ends)+add,2),
+maxTime:maxTime??mid,minTime:minTime??mid});
 });
 return items.filter(item=>!items.some(other=>other!==item && other.startLead<=item.startLead && other.endLead>=item.endLead &&
 (other.endLead-other.startLead)>(item.endLead-item.startLead)));
 }
 
 /* 하루(KST) 최고·최저: 구간 가운데 시각이 그 날에 드는 구간끼리 묶어, 구간이 하루 24시간을 다 채운 날만 낸다.
-   time은 최고(최저) 구간의 가운데 시각(표시 위치). 구간이 날 경계를 걸치면 가운데 시각이 든 날로 센다(GFS 6시간 묶음). */
+   time은 그 구간 안에서 시간별 기온이 가장 높은(낮은) 시각(표시 위치, 없으면 구간 가운데). 구간이 날 경계를 걸치면 가운데 시각이 든 날로 센다(GFS 6시간 묶음). */
 const KST_MS=9*HOUR_MS;
 function dailyExtremes(windows){
 const days=new Map();
@@ -302,8 +328,8 @@ entry={start:day,end:day+24*HOUR_MS,covered:0,max:null,min:null};
 days.set(day,entry);
 }
 entry.covered+=item.end-item.start;
-if(!entry.max || item.max>entry.max.value) entry.max={value:item.max,time:mid,startLead:item.startLead,endLead:item.endLead};
-if(!entry.min || item.min<entry.min.value) entry.min={value:item.min,time:mid,startLead:item.startLead,endLead:item.endLead};
+if(!entry.max || item.max>entry.max.value) entry.max={value:item.max,time:item.maxTime??mid,startLead:item.startLead,endLead:item.endLead};
+if(!entry.min || item.min<entry.min.value) entry.min={value:item.min,time:item.minTime??mid,startLead:item.startLead,endLead:item.endLead};
 });
 return [...days.values()].filter(entry=>entry.covered>=24*HOUR_MS).sort((a,b)=>a.start-b.start)
 .map(({covered,...entry})=>entry);
@@ -350,6 +376,61 @@ const end=Math.ceil(hi/step)*step;
 const ticks=[];
 for(let value=start;value<=end+step*1e-6;value+=step) ticks.push(round(value,6));
 return {min:start,max:end,step,ticks};
+}
+
+/* 확대한 y 범위의 눈금: 범위는 그대로 두고 그 안에 보기 좋은 간격으로 */
+function rangeTicks(min,max,count){
+const step=niceStep(max-min,count||5);
+const ticks=[];
+for(let value=Math.ceil(min/step-1e-9)*step;value<=max+step*1e-6;value+=step) ticks.push(round(value,6));
+return {min,max,step,ticks};
+}
+
+/* 확대 비율 factor로 center를 고정한 새 [min,max] */
+function zoomRange(range,center,factor){
+return {min:center+(range.min-center)*factor,max:center+(range.max-center)*factor};
+}
+
+/* ASOS 하루 파일들(verify/obs/asos/{UTC날짜}.json.gz)에서 한 지점의 매시 관측 시계열 */
+function obsSeries(dayFiles,stn){
+const key=String(Number(stn));
+const rows=[];
+(dayFiles||[]).forEach(record=>{
+if(!record || !record.hours) return;
+const start=Date.UTC(Number(record.date.slice(0,4)),Number(record.date.slice(4,6))-1,Number(record.date.slice(6,8)));
+const columns=record.columns||[];
+Object.entries(record.hours).forEach(([hour,stations])=>{
+const values=stations && stations[key];
+if(!values) return;
+const row={time:start+Number(hour)*HOUR_MS};
+columns.forEach((name,c)=>{row[name]=values[c]===undefined?null:values[c];});
+rows.push(row);
+});
+});
+rows.sort((a,b)=>a.time-b.time);
+const get=name=>rows.map(row=>Number.isFinite(row[name])?row[name]:null);
+const ws=get('ws'),wd=get('wd');
+const rad=Math.PI/180;
+return {
+times:rows.map(row=>row.time),
+t2m:get('ta'),td2m:get('td'),mslp:get('ps'),rn:get('rn'),
+u10:ws.map((speed,k)=>speed===null||wd[k]===null?null:-speed*Math.sin(wd[k]*rad)),
+v10:ws.map((speed,k)=>speed===null||wd[k]===null?null:-speed*Math.cos(wd[k]*rad))
+};
+}
+
+/* 관측 매시 강수를 UTC binHours 구간으로 합친다(구간의 매시 값이 다 있어야 표시). */
+function obsPrecipBins(times,rn,binHours){
+const size=binHours*HOUR_MS;
+const bins=new Map();
+times.forEach((time,k)=>{
+const end=Math.ceil(time/size)*size;
+if(!bins.has(end)) bins.set(end,{start:end-size,end,sum:0,count:0,missing:false});
+const bin=bins.get(end);
+if(rn[k]===null) bin.missing=true; else{bin.sum+=rn[k];bin.count+=1;}
+});
+return [...bins.values()].sort((a,b)=>a.end-b.end)
+.map(bin=>({start:bin.start,end:bin.end,value:!bin.missing&&bin.count===binHours?round(bin.sum,2):null}));
 }
 
 /* ---- 샘플 자료: 실제 R2 자료가 없을 때 같은 형식의 파일을 메모리에서 만들어 전체 경로를 시험한다. ---- */
@@ -496,6 +577,14 @@ if(!header.extreme_start[k]&&header.extreme_start[k]!==0) return NaN;
 const t=values(0,k,j,i),before=values(0,leads.indexOf(header.extreme_start[k]),j,i);
 return f===6?Math.max(t,before)+0.6:Math.min(t,before)-0.6;
 }
+case 8:return base+synoptic*0.8-6;
+case 9:return 8+Math.sin(lead/26+phase)*9;
+case 10:return Math.cos(lead/31+phase)*7;
+case 11:return base+synoptic*0.9-10;
+case 12:return 12+Math.sin(lead/28+phase)*10;
+case 13:return Math.cos(lead/33+phase)*8;
+case 14:return base+synoptic-17;
+case 15:return 5650+synoptic*18+Math.sin(lead/60+phase)*40;
 }
 return NaN;
 };
@@ -533,6 +622,30 @@ elevation.setInt16((r*nlon+c)*2,sampleTerrain(BOX.south+(r+0.5)*step,BOX.west+(c
 const demKey='meteogram/dem.000000000000.bin';
 objects.set(demKey,encodeFile(DEM_MAGIC,{format:1,...BOX,step_deg:step,nlat,nlon,unit:'m',source:'샘플 지형',attribution:'샘플 지형(실제 DEM 아님)'},new Uint8Array(elevation.buffer)));
 index.dem={key:demKey,nlat,nlon};
+// 관측(ASOS) 샘플: 최근 3일 매시, 지점마다 매끈한 곡선 + 흔들림
+const obsColumns=['ta','td','ps','ws','wd','rn'];
+const today=Math.floor(now/(24*HOUR_MS))*24*HOUR_MS;
+for(let day=today-2*24*HOUR_MS;day<=today;day+=24*HOUR_MS){
+const hours={};
+for(let h=0;h<24;h++){
+const time=day+h*HOUR_MS;
+if(time>now) break;
+const random=seededRandom(time/HOUR_MS);
+const hourKst=(h+9)%24;
+const rows={};
+SAMPLE_STATIONS.forEach((station,n)=>{
+const hoursFromStart=(time-latest)/HOUR_MS;
+const base=8-(station.lat-33)*2.2-station.elevation_m*0.0065+Math.sin(hoursFromStart/40+n)*3;
+const ta=round(base-Math.cos((hourKst-5)/24*2*Math.PI)*5+(random()-0.5)*1.2,1);
+const td=round(ta-3-Math.abs(Math.sin(hoursFromStart/23+n))*6,1);
+const rn=Math.max(0,Math.sin(hoursFromStart/9+n)-0.7)*3;
+rows[String(station.stn)]=[ta,td,round(1016+Math.sin(hoursFromStart/50)*6,1),round(2+random()*5,1),round((250+random()*80)%360,0),round(rn,1)];
+});
+hours[String(h).padStart(2,'0')]=rows;
+}
+const date=cycleKey(day).slice(0,8);
+objects.set(`verify/obs/asos/${date}.json.gz`,{format:1,date,columns:obsColumns,hours,failed_hours:[]});
+}
 objects.set('meteogram/index.json',index);
 return objects;
 }
@@ -540,7 +653,7 @@ return objects;
 const api={GRID_MAGIC,DEM_MAGIC,BOX,FIELDS,DEFAULT_TIE_M,HOUR_MS,LAPSE_RATE,heightCorrection,correctedPair,relativeHumidity,zoomWindow,panWindow,
 parseGridHeader,parseDemHeader,bisectRight,distanceKm,insideGrid,selectPoint,pointRange,decodePoint,
 demOffset,readInt16,insideBox,windSpeed,windDirection,cycleTime,cycleKey,previousLeads,precipBars,extremeWindows,dailyExtremes,chooseCycle,
-niceScale,encodeGrid,buildSample,SAMPLE_STATIONS};
+niceScale,rangeTicks,zoomRange,obsSeries,obsPrecipBins,encodeGrid,buildSample,SAMPLE_STATIONS};
 
 if(typeof module!=='undefined' && module.exports) module.exports=api;
 else global.MeteogramCore=api;
