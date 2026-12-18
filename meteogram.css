@@ -32,10 +32,6 @@ body.meteogram-page-body{
 .mg-button{height:30px;padding:0 12px;border:1px solid #cbd5e1;border-radius:7px;background:#fff;font:inherit;font-size:12px;font-weight:700;cursor:pointer;color:var(--mg-text);}
 .mg-button.primary{background:var(--mg-blue);border-color:var(--mg-blue);color:#fff;}
 .mg-check{display:flex;align-items:center;gap:5px;height:30px;font-size:12px;font-weight:600;cursor:pointer;}
-.mg-models{display:flex;flex-wrap:wrap;gap:5px;}
-.mg-chip{display:inline-flex;align-items:center;gap:5px;height:26px;padding:0 10px;border:1px solid #cbd5e1;border-radius:13px;background:#fff;font:inherit;font-size:12px;font-weight:700;cursor:pointer;color:var(--mg-text);}
-.mg-chip i{width:14px;height:4px;border-radius:2px;display:inline-block;}
-.mg-chip[aria-pressed="false"]{opacity:.42;text-decoration:line-through;}
 .mg-place{margin:12px 2px 2px;font-size:16px;font-weight:800;}
 .mg-place small{font-size:12px;color:#94a3b8;font-weight:500;margin-left:8px;}
 .mg-status{min-height:18px;margin:0 2px 4px;color:var(--mg-muted);font-size:12px;}
@@ -75,15 +71,11 @@ body.meteogram-page-body{
 .mg-footer{margin-top:12px;color:var(--mg-muted);font-size:11px;line-height:1.5;}
 .mg-footer p{margin:2px 2px;}
 .mg-tooltip i,.mg-card-name i{display:inline-block;width:10px;height:3px;border-radius:2px;margin-right:5px;vertical-align:middle;}
-.mg-grid-menu{position:static;}
-.mg-grid-menu summary{list-style:none;display:inline-flex;align-items:center;gap:4px;}
-.mg-grid-menu summary::-webkit-details-marker{display:none;}
-.mg-grid-menu summary::after{content:'▾';font-size:10px;color:var(--mg-muted);}
-.mg-grid-menu[open] summary{background:#eff6ff;border-color:#93c5fd;}
-.mg-grid-pop{position:absolute;z-index:5;top:calc(100% + 4px);left:0;right:0;max-height:70vh;overflow:auto;background:#fff;border:1px solid #cbd5e1;border-radius:10px;padding:8px;box-shadow:0 10px 28px rgba(15,23,42,.18);}
-.mg-grid-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(215px,1fr));gap:6px;}
-.mg-card{border:1px solid var(--mg-line);border-radius:8px;padding:6px 8px;font-size:11.5px;line-height:1.5;color:#334155;background:#fff;}
-.mg-card.off{opacity:.45;}
+.mg-grid-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(158px,1fr));gap:6px;}
+.mg-card{display:block;width:100%;text-align:left;font:inherit;border:1px solid #cbd5e1;border-radius:8px;padding:5px 8px;font-size:11.5px;line-height:1.45;color:#334155;background:#fff;cursor:pointer;}
+.mg-card:hover{border-color:#94a3b8;}
+.mg-card[aria-pressed="false"]{opacity:.42;background:#f8fafc;}
+.mg-card[aria-pressed="false"] .mg-card-name{text-decoration:line-through;}
 .mg-card-name{font-size:13px;font-weight:800;color:var(--mg-text);}
 .mg-card-name i{width:12px;height:4px;}
 .mg-card-main{font-weight:700;color:var(--mg-text);}

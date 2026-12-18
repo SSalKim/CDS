@@ -307,16 +307,15 @@ el('option',{value:0,text:'모델 원래 간격',selected:state.precipBin===0})
 ui.prev=el('input',{type:'checkbox',checked:state.prev,onchange:()=>{state.prev=ui.prev.checked;reload();}});
 ui.ext=el('input',{type:'checkbox',checked:state.ext,onchange:()=>{state.ext=ui.ext.checked;syncUrl();renderAll();}});
 ui.zoomReset=el('button',{type:'button',className:'mg-button',text:'전체 보기',hidden:true,onclick:()=>{state.zoom=null;renderCharts();}});
-ui.gridCards=el('div',{className:'mg-grid-cards'});
-ui.gridMenu=el('details',{className:'mg-grid-menu'},[
-el('summary',{className:'mg-button',text:'모델별 선택 격자'}),
-el('div',{className:'mg-grid-pop'},[ui.gridCards])
-]);
-document.addEventListener('pointerdown',event=>{
-if(ui.gridMenu.open && !ui.gridMenu.contains(event.target)) ui.gridMenu.open=false;
-});
-document.addEventListener('keydown',event=>{if(event.key==='Escape') ui.gridMenu.open=false;});
-ui.models=el('div',{className:'mg-models',role:'group','aria-label':'모델'});
+// 모델 카드: 모델 켜고 끄기 버튼이면서 그 모델의 사이클·선택 격자를 보여 준다.
+ui.gridCards=el('div',{className:'mg-grid-cards',role:'group','aria-label':'모델',onclick:event=>{
+const card=event.target.closest('[data-model]');
+if(!card) return;
+const model=card.dataset.model;
+if(state.off.has(model)) state.off.delete(model); else state.off.add(model);
+syncUrl();
+renderAll();
+}});
 ui.title=el('h2',{className:'mg-place'});
 ui.status=el('div',{className:'mg-status',role:'status'});
 ui.axis=el('div',{className:'mg-axis'});
@@ -334,9 +333,9 @@ el('div',{className:'mg-row'},[
 labelled('기준 사이클',ui.cycle),labelled('기간',ui.days),labelled('강수',ui.pbin),
 el('label',{className:'mg-check'},[ui.prev,el('span',{text:'직전 사이클 겹쳐 보기'})]),
 el('label',{className:'mg-check',title:'하루(KST) 최고기온을 ▲, 최저기온을 ▼로 기온 그래프에 찍습니다. 모델이 낸 구간 최고·최저에서 고릅니다. AIFS·AIGFS는 자료가 없습니다.'},[ui.ext,el('span',{text:'최고·최저기온'})]),
-ui.gridMenu,ui.zoomReset
+ui.zoomReset
 ]),
-ui.models
+ui.gridCards
 ]);
 root.replaceChildren(header,ui.notice,controls,ui.title,ui.status,
 el('div',{className:'mg-chart-wrap'},[ui.axis,ui.charts,ui.tooltip]),
@@ -378,20 +377,6 @@ const sorted=[...cycles].sort().reverse();
 if(state.target && !cycles.has(state.target)) state.target='';
 ui.cycle.replaceChildren(el('option',{value:'',text:'최신(모델별)'}),
 ...sorted.map(cycle=>el('option',{value:cycle,text:`${cycle.slice(0,4)}-${formatCycle(cycle)}`,selected:cycle===state.target})));
-}
-
-function fillModels(){
-ui.models.replaceChildren(...state.models.map(model=>{
-const info=MODEL_INFO[model]||{name:model,color:'#475569'};
-const button=el('button',{type:'button',className:'mg-chip','aria-pressed':String(!state.off.has(model)),onclick:()=>{
-if(state.off.has(model)) state.off.delete(model); else state.off.add(model);
-button.setAttribute('aria-pressed',String(!state.off.has(model)));
-syncUrl();
-renderAll();
-}},[el('i',{style:`background:${info.color}`}),el('span',{text:info.name})]);
-button.dataset.model=model;
-return button;
-}));
 }
 
 /* ---------- 위치 ---------- */
@@ -955,38 +940,28 @@ if(ui.charts) ui.charts.querySelectorAll('.mg-cross').forEach(line=>line.setAttr
 
 /* ---------- 표와 출처 ---------- */
 
-/* 모델별 선택 격자: 드롭다운 안의 모델마다 카드 하나 */
+/* 모델 카드(켜고 끄기 + 사이클·선택 격자): 자료를 읽기 전에도 이름은 보인다. */
 function renderGridCards(){
-const current=orderSeries(state.series.filter(s=>s.role==='current'));
-ui.gridMenu.hidden=!current.length;
-if(!current.length){
-ui.gridCards.replaceChildren();
-return;
-}
-const elevation=locationElevation();
-ui.gridCards.innerHTML=current.map(s=>{
-const off=state.off.has(s.model)?' off':'';
-const head=`<div class="mg-card-name"><i style="background:${s.info.color}"></i>${escapeHtml(s.info.name)}</div>`;
-const lastPlanned=s.leads&&s.leads.length?s.leads[s.leads.length-1]:null;
+const byModel=new Map(state.series.filter(s=>s.role==='current').map(s=>[s.model,s]));
 const leadText=lead=>lead===null||lead===undefined?'-':String(lead).padStart(3,'0');
-const cycle=`<div>${formatCycle(s.cycle)} (+${leadText(s.lastLead)}/${leadText(lastPlanned)}h)</div>`;
-if(s.missing) return `<div class="mg-card${off}">${head}${cycle}<div class="mg-card-note">${escapeHtml(s.missing)}</div></div>`;
+ui.gridCards.innerHTML=state.models.map(model=>{
+const on=!state.off.has(model);
+const info=MODEL_INFO[model]||{name:model.toUpperCase(),color:'#475569'};
+const s=byModel.get(model);
+const lines=[`<div class="mg-card-name"><i style="background:${info.color}"></i>${escapeHtml(info.name)}</div>`];
+if(s){
+const lastPlanned=s.leads&&s.leads.length?s.leads[s.leads.length-1]:null;
+lines.push(`<div>${formatCycle(s.cycle)} (+${leadText(s.lastLead)}/${leadText(lastPlanned)}h)</div>`);
+if(s.missing) lines.push(`<div class="mg-card-note">${escapeHtml(s.missing)}</div>`);
+else{
 const g=s.grid||{};
-const diff=Number.isFinite(elevation)&&Number.isFinite(g.terrain_m)?g.terrain_m-elevation:null;
-const lines=[
-`<div class="mg-card-main">${fixed(g.lat,3)}N ${fixed(g.lon,3)}E ${Number.isFinite(g.terrain_m)?Math.round(g.terrain_m)+'m':'-'}</div>`,
-`<div>고도차 ${diff===null?'-':`${diff>=0?'+':''}${diff.toFixed(0)} m`} · 기온 보정 ${correctionText(correctionOf(s))}</div>`,
-`<div>거리 ${fixed(g.distance_km,1)} km · ${escapeHtml(RULE_TEXT[g.rule]||g.rule||'-')}${g.land===false?' (바다 격자)':''}</div>`
-];
+lines.push(`<div class="mg-card-main">${fixed(g.lat,3)}N ${fixed(g.lon,3)}E ${Number.isFinite(g.terrain_m)?Math.round(g.terrain_m)+'m':'-'}</div>`);
 if(s.note) lines.push(`<div class="mg-card-note">${escapeHtml(s.note)}</div>`);
-if(s.info.estimatedDew) lines.push('<div class="mg-card-note">습도는 등압면 습도로 추정(점선)</div>');
-return `<div class="mg-card${off}">${head}${cycle}${lines.join('')}</div>`;
-}).join('');
+if(info.estimatedDew) lines.push('<div class="mg-card-note">습도 추정(점선)</div>');
 }
-
-function correctionText(value){
-if(value===null) return '-';
-return `${value>=0?'+':''}${value.toFixed(1)} °C`;
+}
+return `<button type="button" class="mg-card" data-model="${escapeHtml(model)}" aria-pressed="${on}" title="${on?'끄기':'켜기'}">${lines.join('')}</button>`;
+}).join('');
 }
 
 function renderFooter(){
@@ -1034,7 +1009,7 @@ state.stations=[];
 state.stations.forEach(station=>state.stationById.set(station.id,station));
 fillStations();
 fillCycles();
-fillModels();
+renderGridCards();
 showStatus('');
 const lat=Number(params.get('lat')),lon=Number(params.get('lon'));
 if(params.has('lat') && params.has('lon') && C.insideBox(lat,lon,index.box)){
