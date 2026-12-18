@@ -191,6 +191,32 @@ const dew=td===null || td===undefined?null:(temp===null?td:Math.min(td,temp));
 return {t:temp,td:dew};
 }
 
+/* 기온·이슬점(°C)으로 상대습도(%, 물 위 포화, Magnus 식 Alduchov-Eskridge 계수). 100 %를 넘지 않게 자른다. */
+function relativeHumidity(t,td){
+if(t===null || td===null || t===undefined || td===undefined || !Number.isFinite(t) || !Number.isFinite(td)) return null;
+const es=x=>Math.exp(17.625*x/(x+243.04));
+return Math.max(0,Math.min(100,100*es(td)/es(t)));
+}
+
+/* 시간 창 확대·축소: center를 고정점으로 factor배(>1 축소, <1 확대). 전체 범위와 최소 폭 안으로 맞춘다. */
+function zoomWindow(view,full,center,factor,minSpan){
+const span=Math.min(full.end-full.start,Math.max(minSpan||0,(view.end-view.start)*factor));
+const ratio=view.end>view.start?(center-view.start)/(view.end-view.start):0.5;
+let start=center-span*Math.min(1,Math.max(0,ratio));
+return clampWindow({start,end:start+span},full);
+}
+
+/* 시간 창 옮기기(shift ms). 폭은 그대로, 전체 범위 밖으로는 나가지 않는다. */
+function panWindow(view,full,shift){
+return clampWindow({start:view.start+shift,end:view.end+shift},full);
+}
+
+function clampWindow(view,full){
+const span=Math.min(view.end-view.start,full.end-full.start);
+let start=Math.max(full.start,Math.min(view.start,full.end-span));
+return {start,end:start+span};
+}
+
 function windSpeed(u,v){
 if(u===null || v===null || u===undefined || v===undefined) return null;
 return Math.hypot(u,v);
@@ -384,7 +410,7 @@ const SAMPLE_STATIONS=[
 {id:'47112',stn:112,name:'인천',group:'47108',lat:37.4776,lon:126.6249,elevation_m:68.2},
 {id:'47102',stn:102,name:'백령도',group:'47108',lat:37.9741,lon:124.7124,elevation_m:144.9},
 {id:'47105',stn:105,name:'강릉',group:'47104',lat:37.7515,lon:128.891,elevation_m:27.1},
-{id:'47100',stn:100,name:'대관령',group:'47104',lat:37.6771,lon:128.7183,elevation_m:772.6},
+{id:'47100',stn:100,name:'대관령',group:'47104',lat:37.6771,lon:128.7183,elevation_m:772.43},
 {id:'47133',stn:133,name:'대전',group:'47133',lat:36.372,lon:127.3721,elevation_m:68.9},
 {id:'47156',stn:156,name:'광주',group:'47156',lat:35.1729,lon:126.8916,elevation_m:72.4},
 {id:'47143',stn:143,name:'대구',group:'47143',lat:35.878,lon:128.653,elevation_m:53.4},
@@ -511,7 +537,7 @@ objects.set('meteogram/index.json',index);
 return objects;
 }
 
-const api={GRID_MAGIC,DEM_MAGIC,BOX,FIELDS,DEFAULT_TIE_M,HOUR_MS,LAPSE_RATE,heightCorrection,correctedPair,
+const api={GRID_MAGIC,DEM_MAGIC,BOX,FIELDS,DEFAULT_TIE_M,HOUR_MS,LAPSE_RATE,heightCorrection,correctedPair,relativeHumidity,zoomWindow,panWindow,
 parseGridHeader,parseDemHeader,bisectRight,distanceKm,insideGrid,selectPoint,pointRange,decodePoint,
 demOffset,readInt16,insideBox,windSpeed,windDirection,cycleTime,cycleKey,previousLeads,precipBars,extremeWindows,dailyExtremes,chooseCycle,
 niceScale,encodeGrid,buildSample,SAMPLE_STATIONS};
