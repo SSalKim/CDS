@@ -1,0 +1,30 @@
+/* 수치모델 검증 페이지 (meteogram.css 위에 얹는다) */
+#verifyApp{max-width:1400px;margin:0 auto;padding:10px 12px 24px;}
+.vf-links{display:flex;gap:6px;flex-shrink:0;}
+.vf-links a{white-space:nowrap;}
+.vf-bump-wrap{display:flex;gap:10px;align-items:flex-start;}
+.vf-chart{flex:1;min-width:0;background:#fff;border:1px solid var(--mg-line);border-radius:10px;padding:6px 4px;overflow:hidden;}
+.vf-svg{display:block;}
+.vf-dot-text{font-size:9.5px;font-weight:800;fill:#fff;pointer-events:none;}
+.vf-end{font-size:11px;font-weight:800;}
+.vf-line:hover path{stroke-width:4;}
+.vf-side{flex:0 0 200px;background:#fff;border:1px solid var(--mg-line);border-radius:10px;padding:4px 0;}
+.vf-side table{border-collapse:collapse;width:100%;font-size:12px;}
+.vf-side th,.vf-side td{padding:4px 8px;border-bottom:1px solid #f1f5f9;text-align:left;}
+.vf-side th{color:#475569;font-weight:700;background:#f8fafc;}
+.vf-side td:not(:first-child),.vf-side th:not(:first-child){text-align:right;}
+.vf-side i,.vf-table i{display:inline-block;width:10px;height:3px;border-radius:2px;margin-right:5px;vertical-align:middle;}
+.vf-note{margin:4px 8px;color:var(--mg-muted);font-size:11px;white-space:normal;}
+.vf-streak{margin:6px 2px 0;font-size:12px;font-weight:700;color:#1e293b;min-height:16px;}
+.vf-table th small{display:block;color:var(--mg-muted);font-weight:500;font-size:10.5px;margin:0;}
+.vf-table td{text-align:right !important;}
+.vf-table td:first-child{text-align:left !important;}
+.vf-table td.vf-best{font-weight:800;color:#1d4ed8;background:#eff6ff;}
+.vf-table td.vf-na{color:#cbd5e1;}
+.vf-lead-controls{margin-bottom:6px;}
+.vf-legend{padding:4px 8px 2px;}
+.mg-zero{stroke:#94a3b8;}
+@media (max-width:760px){
+  .vf-bump-wrap{flex-direction:column;}
+  .vf-side{flex:none;width:100%;}
+}
