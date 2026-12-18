@@ -1,4 +1,4 @@
-/* 수치모델 검증 페이지: ASOS·레윈존데 기준 모델별 점수(일별 순위 범프 차트, 기간 누적 점수표, 리드타임 곡선).
+/* 모델예측성능진단 페이지: ASOS·레윈존데 기준 모델별 점수(일별 순위 범프 차트, 기간 누적 점수표, 리드타임 곡선).
    자료는 R2 verify/summary.json 하나(생산 저장소 public_charts/verify). 계산 규칙은 verify-core.js,
    축 눈금은 meteogram-core.js(niceScale)를 같이 쓴다.
    주소 인자: metric=t2m_mae, days=7|30|90, corr=0(기온 고도 보정 끄기), lv=z500, ls=rmse, off=aifs,cmc,
@@ -128,8 +128,8 @@ ui.leadStat=el('select',{onchange:()=>{state.leadStat=ui.leadStat.value;syncUrl(
 ui.lead=el('div',{className:'vf-chart'});
 ui.footer=el('div',{className:'mg-footer'});
 const header=el('div',{className:'mg-header'},[
-el('div',{className:'mg-brand'},[el('h1',{text:'수치모델 검증'}),el('span',{className:'mg-sub',text:'ASOS·레윈존데 관측 기준, 00/12 UTC 예보'})]),
-el('div',{className:'vf-links'},[el('a',{className:'mg-home',href:'meteogram.html',text:'지점 예보 그래프'}),el('a',{className:'mg-home',href:'./',text:'일기도'})])
+el('div',{className:'mg-brand'},[el('h1',{text:'모델예측성능진단'}),el('span',{className:'mg-sub',text:'ASOS·레윈존데 관측 기준, 00/12 UTC 예보'})]),
+el('div',{className:'vf-links'},[el('a',{className:'mg-home',href:'meteogram.html',text:'주간예보가이던스'}),el('a',{className:'mg-home',href:'./',text:'일기도'})])
 ]);
 const controls=el('div',{className:'mg-controls'},[
 el('div',{className:'mg-row'},[
@@ -213,7 +213,7 @@ return;
 }
 const models=activeModels([...new Set(history.flatMap(item=>Object.keys(item.ranks)))]);
 const width=Math.max(320,ui.bump.clientWidth||900);
-const left=40,right=62,top=16,row=24;
+const left=40,right=86,top=16,row=24;
 const height=top+row*Math.max(models.length,1)+22;
 const step=history.length>1?(width-left-right)/(history.length-1):0;
 const x=k=>left+(history.length>1?k*step:(width-left-right)/2);
@@ -384,9 +384,9 @@ return Array.isArray(leads)&&leads[1]?Math.round(leads[1]/24):7;
 function renderFooter(){
 const rules=state.summary.rules||{};
 const updated=state.summary.updated_at?new Date(state.summary.updated_at).toLocaleString('ko-KR',{timeZone:'Asia/Seoul'}):'';
-ui.footer.innerHTML=`<p>지상: ASOS 매시 관측과 비교합니다. 모델 값은 지점 예보 그래프와 같은 격자 선택 규칙(둘러싼 4개 격자 중 육지, 지점 고도와 차이가 가장 작은 격자)으로 고릅니다. `+
+ui.footer.innerHTML=`<p>지상: ASOS 매시 관측과 비교합니다. 모델 값은 주간예보가이던스와 같은 격자 선택 규칙(둘러싼 4개 격자 중 육지, 지점 고도와 차이가 가장 작은 격자)으로 고릅니다. `+
 `2 m 기온은 (격자 고도 − 지점 고도) × ${(rules.lapse_rate_k_per_m||0.0065)*100} °C/100 m로 보정합니다(WMO 표준, 끄면 보정 전). 고도차가 ${rules.max_dz_m||300} m를 넘는 지점은 그 모델의 지상 점수에서 뺍니다. `+
-`상층: 국내 레윈존데 00/12 UTC 관측과 비교하고, 모델 값은 각 등압면에서 존데가 실제로 있던 위치에 이중선형 내삽합니다. KIM은 아직 상층 자료가 없습니다.</p>`+
+`상층: 국내 레윈존데 00/12 UTC 관측과 비교하고, 모델 값은 각 등압면에서 존데가 실제로 있던 위치에 이중선형 내삽합니다.</p>`+
 `<p>순위: 초기일마다 00·12 UTC 사이클의 Day 1~${rankDays()} 리드(지상 6시간, 상층 12시간 간격)를 합쳐 매깁니다. 기간 누적 점수표도 같은 리드를 씁니다. 모든 모델이 검증된 날만 순위를 매기므로 최신 순위일은 실시간보다 ${rankDays()}~${rankDays()+1}일 늦습니다. 리드타임별 점수는 모델마다 자기 최대 리드까지 그립니다. 강수 ETS는 6시간 누적 1 mm 기준입니다.</p>`+
 (updated?`<p>갱신: ${updated} KST</p>`:'');
 }
