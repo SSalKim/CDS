@@ -840,7 +840,8 @@ state.index=index;
 state.models=models.sort((a,b)=>(MODEL_ORDER.indexOf(a)+1||99)-(MODEL_ORDER.indexOf(b)+1||99));
 try{
 const stations=await state.store.json(index.stations||STATIONS_KEY,true);
-state.stations=(stations&&stations.stations||[]).filter(station=>C.insideBox(station.lat,station.lon,index.box));
+// panel:false는 검증용으로 더한 ASOS 지점(목록에는 사이드 패널 지점만 보인다).
+state.stations=(stations&&stations.stations||[]).filter(station=>station.panel!==false && C.insideBox(station.lat,station.lon,index.box));
 }
 catch(error){
 state.stations=[];
