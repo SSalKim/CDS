@@ -73,8 +73,8 @@ test('sample summary has every metric ranked and leads to each model\'s last lea
     assert.equal(models.length,metric.v.match(/850|500|700|250/)?7:8,metric.id);
   });
   const curve=core.leadCurve(sample.leads,'z500','rmse');
-  assert.equal(curve.ecmwf[curve.ecmwf.length-1].lead,360);
-  assert.equal(curve.cmc[curve.cmc.length-1].lead,240);
+  assert.equal(curve.ecmwf[curve.ecmwf.length-1].lead,240);
+  assert.equal(curve.icon[curve.icon.length-1].lead,180);
   assert.equal(sample.rules.day_leads[1],168);
   assert.equal(curve.ukmo[curve.ukmo.length-1].lead,168);
 });

@@ -216,8 +216,8 @@ let s=seed>>>0;
 return ()=>{s=(s*1664525+1013904223)>>>0;return s/4294967296;};
 }
 
-// Each model's last lead (matches public_charts/verify/upper.py MAX_LEAD and the meteogram ranges).
-const SAMPLE_MAX_LEAD={ecmwf:360,aifs:360,gfs:360,aigfs:360,kim:288,cmc:240,icon:180,ukmo:168};
+// Each model's last lead (public_charts/verify upper.py MAX_LEAD, capped at 240 h).
+const SAMPLE_MAX_LEAD={ecmwf:240,aifs:240,gfs:240,aigfs:240,kim:240,cmc:240,icon:180,ukmo:168};
 function buildSample(nowMs){
 const random=seeded(20261218);
 const models=MODEL_ORDER.slice();
