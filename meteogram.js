@@ -797,13 +797,13 @@ const speed=k<0?null:s.speed[k];
 const direction=k<0?null:s.direction[k];
 const lead=(time-C.cycleTime(s.cycle))/HOUR;
 const day=dailyOf(s).find(item=>item.start<=time && time<item.end);
-const extreme=day?`${day.max.value.toFixed(1)} / ${day.min.value.toFixed(1)}`:'-';
+const extreme=state.ext?`<td class="mg-ext">${day?day.min.value.toFixed(1):'-'}</td><td class="mg-ext">${day?day.max.value.toFixed(1):'-'}</td>`:'';
 return `<tr><th><i style="background:${s.info.color}"></i>${escapeHtml(s.info.name)}<small>+${lead}h</small></th>`+
-`<td>${fixed(pair.t,1)}</td>${state.ext?`<td class="mg-ext">${extreme}</td>`:''}<td>${fixed(pair.td,1)}</td>`+
+`<td>${fixed(pair.t,1)}</td><td>${fixed(pair.td,1)}</td>`+
 `<td>${speed===null?'-':`${compass(direction)} ${speed.toFixed(1)}`}</td>`+
-`<td>${bar&&bar.value!==null?bar.value.toFixed(1):'-'}</td><td>${fixed(get('mslp'),1)}</td></tr>`;
+`<td>${bar&&bar.value!==null?bar.value.toFixed(1):'-'}</td><td>${fixed(get('mslp'),1)}</td>${extreme}</tr>`;
 }).join('');
-ui.tooltip.innerHTML=`<div class="mg-tip-time">${formatKst(time)} KST</div><table><thead><tr><th></th><th>기온</th>${state.ext?'<th>일 최고/최저</th>':''}<th>이슬점</th><th>바람 m/s</th><th>강수</th><th>기압</th></tr></thead><tbody>${rows}</tbody></table>`;
+ui.tooltip.innerHTML=`<div class="mg-tip-time">${formatKst(time)} KST</div><table><thead><tr><th></th><th>기온</th><th>이슬점</th><th>바람 m/s</th><th>강수</th><th>기압</th>${state.ext?'<th>일 최저</th><th>일 최고</th>':''}</tr></thead><tbody>${rows}</tbody></table>`;
 ui.tooltip.hidden=false;
 const wrap=ui.tooltip.parentElement.getBoundingClientRect();
 const box=svg.getBoundingClientRect();
