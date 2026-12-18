@@ -70,7 +70,7 @@ test('sample summary has every metric ranked and leads to each model\'s last lea
     const history=core.rankHistory(sample.days,metric,true);
     assert.ok(history.length>80,metric.id);
     const models=Object.keys(history[0].ranks);
-    assert.equal(models.length,metric.v.match(/850|500|700|250/)?7:8,metric.id);
+    assert.equal(models.length,8,metric.id);
   });
   const curve=core.leadCurve(sample.leads,'z500','rmse');
   assert.equal(curve.ecmwf[curve.ecmwf.length-1].lead,240);

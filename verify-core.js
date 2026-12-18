@@ -1,19 +1,20 @@
-/* 수치모델 검증 페이지 계산 규칙(순수 함수). 브라우저(window.VerifyCore)와 node 테스트(module.exports)에서 함께 쓴다.
+/* 모델예측성능진단 페이지 계산 규칙(순수 함수). 브라우저(window.VerifyCore)와 node 테스트(module.exports)에서 함께 쓴다.
    자료: R2 verify/summary.json (생산 저장소 public_charts/verify/job.py write_summary).
    합계 칸 [n, Σe, Σe², Σ|e|] (벡터 바람은 e=|ΔV|), 강수 분할표 [적중, 오경보, 놓침, 정상 무강수]. */
 (function(global){
 'use strict';
 
-const MODEL_ORDER=['ecmwf','aifs','gfs','aigfs','cmc','ukmo','icon','kim'];
+// Fixed order (user 12-19, same as the weekly guidance page): KIM, UKUM, ECMWF, AIFS, GFS, AIGFS, CMC, ICON.
+const MODEL_ORDER=['kim','ukmo','ecmwf','aifs','gfs','aigfs','cmc','icon'];
 const MODEL_INFO={
 ecmwf:{name:'ECMWF',color:'#e11d2e'},
 aifs:{name:'AIFS',color:'#f472b6'},
 gfs:{name:'GFS',color:'#16a34a'},
 aigfs:{name:'AIGFS',color:'#84cc16'},
 cmc:{name:'CMC',color:'#0891b2'},
-ukmo:{name:'UKMO',color:'#ca8a04'},
+ukmo:{name:'UKUM',color:'#ca8a04'},
 icon:{name:'ICON',color:'#9333ea'},
-kim:{name:'KIM',color:'#f97316'}
+kim:{name:'KIM_GDAPS',color:'#f97316'}
 };
 // 생산 쪽 scores.VARIABLES와 같은 내용(요약 파일에 없을 때 쓴다).
 const VARIABLES={
@@ -221,7 +222,7 @@ const SAMPLE_MAX_LEAD={ecmwf:240,aifs:240,gfs:240,aigfs:240,kim:240,cmc:240,icon
 function buildSample(nowMs){
 const random=seeded(20261218);
 const models=MODEL_ORDER.slice();
-const upperModels=models.filter(model=>model!=='kim');
+const upperModels=models.slice();
 const skill={ecmwf:0.8,aifs:0.85,gfs:1.0,aigfs:0.95,cmc:1.05,ukmo:0.9,icon:1.0,kim:0.97};
 const base={t2m:1.6,t2m_raw:2.1,td2m:2.0,mslp:1.4,ws10:1.6,wind10:2.4,precip6:1.2,precip24:3.0,t850:1.1,z500:14,dd700:5,wind850:3.2,ws250:4.5};
 const bias={t2m:-0.3,t2m_raw:-0.8,td2m:0.4,mslp:0.1,ws10:0.6,precip6:0.1,precip24:0.3,t850:0.1,z500:2,dd700:-0.6,ws250:-0.8};
