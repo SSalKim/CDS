@@ -162,3 +162,19 @@ test('sample packs carry 2 m max/min except for AIFS',()=>{
     items.forEach(item=>assert.ok(item.max>=item.min));
   }
 });
+
+test('daily KST max/min come from windows whose midpoint is in the day, only for full days',()=>{
+  // 3 h windows from 2026-12-12 15 UTC (= 12-13 00 KST) for 27 h: one full KST day plus 3 h.
+  const leads=[],starts=[],tmax=[],tmin=[],t2m=[];
+  for(let lead=15;lead<=42;lead+=3){
+    leads.push(lead);starts.push(lead===15?null:lead-3);t2m.push(0);
+    tmax.push(lead===27?9:lead===42?20:1);tmin.push(lead===21?-7:-1);
+  }
+  const windows=core.extremeWindows('2026121200',leads,starts,tmax,tmin,t2m);
+  const days=core.dailyExtremes(windows);
+  assert.equal(days.length,1);
+  assert.equal(new Date(days[0].start).toISOString(),'2026-12-12T15:00:00.000Z');
+  assert.deepEqual([days[0].max.value,days[0].min.value],[9,-7]);
+  assert.equal(new Date(days[0].max.time).toISOString(),'2026-12-13T01:30:00.000Z');
+  assert.deepEqual(core.dailyExtremes([]),[]);
+});

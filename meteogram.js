@@ -206,10 +206,17 @@ function extremesOf(series){
 const shift=state.corr?correctionOf(series):null;
 const key=String(shift);
 if(!series.extremeCache || series.extremeCache.key!==key){
-series.extremeCache={key,items:C.extremeWindows(series.cycle,series.leads,series.extremeStart,
-series.values.tmax,series.values.tmin,series.values.t2m,shift)};
+const items=C.extremeWindows(series.cycle,series.leads,series.extremeStart,
+series.values.tmax,series.values.tmin,series.values.t2m,shift);
+series.extremeCache={key,items,days:C.dailyExtremes(items)};
 }
 return series.extremeCache.items;
+}
+
+/* 하루(KST) 최고·최저 목록 */
+function dailyOf(series){
+extremesOf(series);
+return series.extremeCache.days;
 }
 
 function pairAt(series,k){
@@ -310,7 +317,7 @@ el('div',{className:'mg-row'},[labelled('지점',ui.station),pointForm]),
 el('div',{className:'mg-row'},[
 labelled('기준 사이클',ui.cycle),labelled('기간',ui.days),labelled('강수',ui.pbin),labelled('바람깃',ui.barb),
 el('label',{className:'mg-check'},[ui.prev,el('span',{text:'직전 사이클 겹쳐 보기'})]),
-el('label',{className:'mg-check',title:'모델이 낸 구간 최고·최저기온을 기온 그래프에 가로 막대로 그립니다. 구간 길이는 모델마다 다릅니다(ECMWF 3·6시간, GFS 6시간 묶음, UKMO 1·3·6시간 등). AIFS·AIGFS는 자료가 없습니다.'},[ui.ext,el('span',{text:'최고·최저기온'})]),
+el('label',{className:'mg-check',title:'하루(KST) 최고기온을 ▲, 최저기온을 ▼로 기온 그래프에 찍습니다. 모델이 낸 구간 최고·최저에서 고릅니다. AIFS·AIGFS는 자료가 없습니다.'},[ui.ext,el('span',{text:'최고·최저기온'})]),
 el('label',{className:'mg-check',title:'모델 격자 고도와 지점 고도의 차이만큼 0.65 °C/100 m로 2 m 기온을 보정합니다. 이슬점은 보정한 기온을 넘지 않게만 맞추고, 바람·강수·기압은 그대로입니다.'},[ui.corr,el('span',{text:'기온 고도 보정'})])
 ]),
 ui.models
@@ -620,10 +627,12 @@ min=Math.min(min,value);
 max=Math.max(max,value);
 });
 if(panel.extremes && state.ext && s.role==='current'){
-extremesOf(s).forEach(item=>{
-if(item.end<=frame.start || item.start>=frame.end) return;
-min=Math.min(min,item.min);
-max=Math.max(max,item.max);
+dailyOf(s).forEach(day=>{
+[day.max,day.min].forEach(mark=>{
+if(mark.time<frame.start || mark.time>frame.end) return;
+min=Math.min(min,mark.value);
+max=Math.max(max,mark.value);
+});
 });
 }
 }
@@ -661,18 +670,6 @@ out+=`<rect x="${(x0+slot*w+0.4).toFixed(1)}" y="${top.toFixed(1)}" width="${Mat
 });
 }
 else{
-if(panel.extremes && state.ext){
-// 구간 최고(위)·최저(아래) 가로 막대: 모델 색, 선보다 연하게. 직전 사이클은 그리지 않는다.
-series.filter(s=>s.role==='current').slice().reverse().forEach(s=>{
-let d='';
-extremesOf(s).forEach(item=>{
-if(item.end<=frame.start || item.start>=frame.end) return;
-const x0=frame.x(item.start).toFixed(1),x1=frame.x(item.end).toFixed(1);
-d+=`M${x0} ${y(item.max).toFixed(1)}H${x1}M${x0} ${y(item.min).toFixed(1)}H${x1}`;
-});
-if(d) out+=`<path class="mg-extreme" d="${d}" stroke="${s.info.color}"/>`;
-});
-}
 series.slice().reverse().forEach(s=>{
 const dashed=s.role==='previous' || (panel.id==='td2m' && s.info.estimatedDew);
 let path='';
@@ -685,6 +682,24 @@ open=true;
 });
 if(path) out+=`<path class="mg-line${s.role==='previous'?' prev':''}" d="${path}" stroke="${s.info.color}"${dashed?' stroke-dasharray="5 3"':''}/>`;
 });
+if(panel.extremes && state.ext){
+// 하루(KST) 최고 ▲·최저 ▼: 그 값이 나온 구간 가운데에 모델 색으로. 직전 사이클은 그리지 않는다.
+const r=compact?3.6:4.2;
+series.filter(s=>s.role==='current').slice().reverse().forEach(s=>{
+let up='',down='';
+dailyOf(s).forEach(day=>{
+if(day.max.time>=frame.start && day.max.time<=frame.end){
+const x=frame.x(day.max.time),py=y(day.max.value);
+up+=`M${x.toFixed(1)} ${(py-r).toFixed(1)}L${(x+r).toFixed(1)} ${(py+r*0.8).toFixed(1)}L${(x-r).toFixed(1)} ${(py+r*0.8).toFixed(1)}Z`;
+}
+if(day.min.time>=frame.start && day.min.time<=frame.end){
+const x=frame.x(day.min.time),py=y(day.min.value);
+down+=`M${x.toFixed(1)} ${(py+r).toFixed(1)}L${(x+r).toFixed(1)} ${(py-r*0.8).toFixed(1)}L${(x-r).toFixed(1)} ${(py-r*0.8).toFixed(1)}Z`;
+}
+});
+if(up||down) out+=`<path class="mg-extreme" d="${up}${down}" fill="${s.info.color}"/>`;
+});
+}
 }
 if(panel.barbs && state.barb){
 const s=series.find(item=>item.model===state.barb && item.role==='current');
@@ -781,14 +796,14 @@ const pair=k<0?{t:null,td:null}:pairAt(s,k);
 const speed=k<0?null:s.speed[k];
 const direction=k<0?null:s.direction[k];
 const lead=(time-C.cycleTime(s.cycle))/HOUR;
-const span=extremesOf(s).find(item=>item.start<time && time<=item.end);
-const extreme=span?`${span.max.toFixed(1)} / ${span.min.toFixed(1)}<small>${span.startLead}–${span.endLead}h</small>`:'-';
+const day=dailyOf(s).find(item=>item.start<=time && time<item.end);
+const extreme=day?`${day.max.value.toFixed(1)} / ${day.min.value.toFixed(1)}`:'-';
 return `<tr><th><i style="background:${s.info.color}"></i>${escapeHtml(s.info.name)}<small>+${lead}h</small></th>`+
 `<td>${fixed(pair.t,1)}</td>${state.ext?`<td class="mg-ext">${extreme}</td>`:''}<td>${fixed(pair.td,1)}</td>`+
 `<td>${speed===null?'-':`${compass(direction)} ${speed.toFixed(1)}`}</td>`+
 `<td>${bar&&bar.value!==null?bar.value.toFixed(1):'-'}</td><td>${fixed(get('mslp'),1)}</td></tr>`;
 }).join('');
-ui.tooltip.innerHTML=`<div class="mg-tip-time">${formatKst(time)} KST</div><table><thead><tr><th></th><th>기온</th>${state.ext?'<th>최고/최저</th>':''}<th>이슬점</th><th>바람 m/s</th><th>강수</th><th>기압</th></tr></thead><tbody>${rows}</tbody></table>`;
+ui.tooltip.innerHTML=`<div class="mg-tip-time">${formatKst(time)} KST</div><table><thead><tr><th></th><th>기온</th>${state.ext?'<th>일 최고/최저</th>':''}<th>이슬점</th><th>바람 m/s</th><th>강수</th><th>기압</th></tr></thead><tbody>${rows}</tbody></table>`;
 ui.tooltip.hidden=false;
 const wrap=ui.tooltip.parentElement.getBoundingClientRect();
 const box=svg.getBoundingClientRect();
@@ -844,7 +859,7 @@ function renderFooter(){
 const notes=new Set();
 state.series.forEach(s=>{if(s.attribution) notes.add(s.attribution);});
 if(state.location&&state.location.type==='point'&&state.location.elevationSource==='dem'&&state.demAttribution) notes.add(state.demAttribution);
-ui.footer.innerHTML=`<p>격자 선택: 둘러싼 4개 격자 중 육지 격자에서 지점 고도와 차이가 가장 작은 격자(차이 ${C.DEFAULT_TIE_M} m 이내는 같다고 보고 가까운 격자), 모두 바다면 가장 가까운 격자. ${state.corr?`기온 고도 보정 켬: (격자 고도 − 지점 고도) × ${C.LAPSE_RATE*100} °C/100 m를 더하고, 이슬점은 보정한 기온을 넘지 않게 맞춤.`:'고도 보정 없음(원래 모델 값).'} 바람·강수·기압은 보정하지 않음. 강수는 직전 리드부터의 구간값.${state.ext?' 최고·최저기온은 모델이 낸 구간값(가로 막대, 구간 길이는 모델마다 다름: ECMWF 3시간·144시간 뒤 6시간, GFS 6시간 묶음, UKMO 1·3·6시간, CMC·ICON·KIM은 원자료 구간). 모델 진단 방식 차이로 끝 시각 기온보다 조금 낮게 나오면 그 기온까지 넓혀 그림. AIFS·AIGFS는 자료 없음.':''}</p>`+
+ui.footer.innerHTML=`<p>격자 선택: 둘러싼 4개 격자 중 육지 격자에서 지점 고도와 차이가 가장 작은 격자(차이 ${C.DEFAULT_TIE_M} m 이내는 같다고 보고 가까운 격자), 모두 바다면 가장 가까운 격자. ${state.corr?`기온 고도 보정 켬: (격자 고도 − 지점 고도) × ${C.LAPSE_RATE*100} °C/100 m를 더하고, 이슬점은 보정한 기온을 넘지 않게 맞춤.`:'고도 보정 없음(원래 모델 값).'} 바람·강수·기압은 보정하지 않음. 강수는 직전 리드부터의 구간값.${state.ext?' ▲▼는 하루(KST) 최고·최저기온: 모델이 낸 구간 최고·최저(ECMWF 3시간·144시간 뒤 6시간, GFS 6시간 묶음, UKMO 1·3·6시간, CMC·ICON·KIM은 원자료 구간) 중 그 날 가장 높은·낮은 값을 그 구간 가운데에 표시. 구간이 날 경계를 걸치면 가운데 시각이 든 날로 세고, 구간이 하루를 다 채운 날만 표시. 모델 진단 방식 차이로 구간 끝 기온보다 조금 낮게 나온 최고는 그 기온으로 올림. AIFS·AIGFS는 자료 없음.':''}</p>`+
 [...notes].map(note=>`<p>${escapeHtml(note)}</p>`).join('');
 }
 

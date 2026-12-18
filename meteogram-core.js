@@ -262,6 +262,27 @@ return items.filter(item=>!items.some(other=>other!==item && other.startLead<=it
 (other.endLead-other.startLead)>(item.endLead-item.startLead)));
 }
 
+/* 하루(KST) 최고·최저: 구간 가운데 시각이 그 날에 드는 구간끼리 묶어, 구간이 하루 24시간을 다 채운 날만 낸다.
+   time은 최고(최저) 구간의 가운데 시각(표시 위치). 구간이 날 경계를 걸치면 가운데 시각이 든 날로 센다(GFS 6시간 묶음). */
+const KST_MS=9*HOUR_MS;
+function dailyExtremes(windows){
+const days=new Map();
+(windows||[]).forEach(item=>{
+const mid=(item.start+item.end)/2;
+const day=Math.floor((mid+KST_MS)/(24*HOUR_MS))*24*HOUR_MS-KST_MS;
+let entry=days.get(day);
+if(!entry){
+entry={start:day,end:day+24*HOUR_MS,covered:0,max:null,min:null};
+days.set(day,entry);
+}
+entry.covered+=item.end-item.start;
+if(!entry.max || item.max>entry.max.value) entry.max={value:item.max,time:mid,startLead:item.startLead,endLead:item.endLead};
+if(!entry.min || item.min<entry.min.value) entry.min={value:item.min,time:mid,startLead:item.startLead,endLead:item.endLead};
+});
+return [...days.values()].filter(entry=>entry.covered>=24*HOUR_MS).sort((a,b)=>a.start-b.start)
+.map(({covered,...entry})=>entry);
+}
+
 /* 모델별 사용 사이클: target이 없으면 자료가 있는 최신 사이클, 있으면 target 이하 최신 사이클. */
 function chooseCycle(modelRecord,target){
 const cycles=Object.keys((modelRecord && modelRecord.cycles)||{})
@@ -492,7 +513,7 @@ return objects;
 
 const api={GRID_MAGIC,DEM_MAGIC,BOX,FIELDS,DEFAULT_TIE_M,HOUR_MS,LAPSE_RATE,heightCorrection,correctedPair,
 parseGridHeader,parseDemHeader,bisectRight,distanceKm,insideGrid,selectPoint,pointRange,decodePoint,
-demOffset,readInt16,insideBox,windSpeed,windDirection,cycleTime,cycleKey,previousLeads,precipBars,extremeWindows,chooseCycle,
+demOffset,readInt16,insideBox,windSpeed,windDirection,cycleTime,cycleKey,previousLeads,precipBars,extremeWindows,dailyExtremes,chooseCycle,
 niceScale,encodeGrid,buildSample,SAMPLE_STATIONS};
 
 if(typeof module!=='undefined' && module.exports) module.exports=api;
