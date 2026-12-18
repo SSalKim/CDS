@@ -178,3 +178,24 @@ test('daily KST max/min come from windows whose midpoint is in the day, only for
   assert.equal(new Date(days[0].max.time).toISOString(),'2026-12-13T01:30:00.000Z');
   assert.deepEqual(core.dailyExtremes([]),[]);
 });
+
+test('relative humidity from temperature and dew point',()=>{
+  assert.equal(core.relativeHumidity(10,10),100);
+  assert.ok(Math.abs(core.relativeHumidity(20,10)-52.5)<0.5);
+  assert.equal(core.relativeHumidity(5,8),100);
+  assert.equal(core.relativeHumidity(null,1),null);
+});
+
+test('zoom and pan windows stay inside the full range',()=>{
+  const H=core.HOUR_MS;
+  const full={start:0,end:360*H};
+  const half=core.zoomWindow(full,full,180*H,0.5,12*H);
+  assert.deepEqual(half,{start:90*H,end:270*H});
+  const tight=core.zoomWindow(half,full,100*H,0.01,12*H);
+  assert.equal(tight.end-tight.start,12*H);
+  const edge=core.zoomWindow({start:0,end:48*H},full,0,0.5,12*H);
+  assert.deepEqual(edge,{start:0,end:24*H});
+  assert.deepEqual(core.zoomWindow(half,full,180*H,10,12*H),full);
+  assert.deepEqual(core.panWindow({start:0,end:24*H},full,-5*H),{start:0,end:24*H});
+  assert.deepEqual(core.panWindow({start:300*H,end:348*H},full,20*H),{start:312*H,end:360*H});
+});
