@@ -28,3 +28,17 @@
   .vf-bump-wrap{flex-direction:column;}
   .vf-side{flex:none;width:100%;}
 }
+
+/* Shared pieces the meteogram page dropped in CDS #55 (model chips, section titles, tables). */
+.mg-models{display:flex;flex-wrap:wrap;gap:5px;}
+.mg-chip{display:inline-flex;align-items:center;gap:5px;height:26px;padding:0 10px;border:1px solid #cbd5e1;border-radius:13px;background:#fff;font:inherit;font-size:12px;font-weight:700;cursor:pointer;color:var(--mg-text);}
+.mg-chip i{width:14px;height:4px;border-radius:2px;display:inline-block;}
+.mg-chip[aria-pressed="false"]{opacity:.42;text-decoration:line-through;}
+.mg-grid-table td.on{color:#b45309;font-weight:700;}
+.mg-section-title{margin:16px 2px 6px;font-size:14px;font-weight:800;}
+.mg-grid-table{overflow-x:auto;background:#fff;border:1px solid var(--mg-line);border-radius:10px;}
+.mg-grid-table table{border-collapse:collapse;width:100%;font-size:12px;}
+.mg-grid-table th,.mg-grid-table td{padding:5px 8px;border-bottom:1px solid #f1f5f9;text-align:left;white-space:nowrap;}
+.mg-grid-table thead th{background:#f8fafc;color:#475569;font-weight:700;}
+.mg-grid-table td small{color:var(--mg-muted);margin-left:4px;}
+.mg-grid-table tr.off{opacity:.45;}
