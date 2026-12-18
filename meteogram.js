@@ -341,8 +341,15 @@ root.replaceChildren(header,ui.notice,controls,ui.title,ui.status,
 el('div',{className:'mg-chart-wrap'},[ui.axis,ui.charts,ui.tooltip]),
 el('p',{className:'mg-hint',text:'그래프 위에서 휠(휴대폰은 두 손가락)로 확대·축소, 끌어서 옮기기, 두 번 눌러 전체 보기.'}),ui.footer);
 bindZoom(ui.charts);
+// 창 크기뿐 아니라 세로 스크롤바가 생겨 폭이 줄 때도 다시 그린다(그래프가 가로로 넘치지 않게).
 let resizeTimer=null;
-window.addEventListener('resize',()=>{clearTimeout(resizeTimer);resizeTimer=setTimeout(renderCharts,120);});
+let lastWidth=0;
+const redraw=()=>{clearTimeout(resizeTimer);resizeTimer=setTimeout(()=>{
+const width=ui.charts.clientWidth;
+if(width && width!==lastWidth){lastWidth=width;renderCharts();}
+},120);};
+if(window.ResizeObserver) new ResizeObserver(redraw).observe(ui.charts);
+else window.addEventListener('resize',redraw);
 }
 
 function clearAutoElevation(){
@@ -969,7 +976,7 @@ const s=byModel.get(model);
 const lines=[`<div class="mg-card-name"><i style="background:${info.color}"></i>${escapeHtml(info.name)}</div>`];
 if(s){
 const lastPlanned=s.leads&&s.leads.length?s.leads[s.leads.length-1]:null;
-lines.push(`<div>${formatCycle(s.cycle)} (+${leadText(s.lastLead)}/${leadText(lastPlanned)}h)</div>`);
+lines.push(`<div>${formatCycle(s.cycle)}${s.missing?'':` (+${leadText(s.lastLead)}/${leadText(lastPlanned)}h)`}</div>`);
 if(s.missing) lines.push(`<div class="mg-card-note">${escapeHtml(s.missing)}</div>`);
 else{
 const g=s.grid||{};
