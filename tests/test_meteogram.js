@@ -73,7 +73,10 @@ test('precipitation intervals sum into 6 h bins only when fully covered',()=>{
 test('cycle choice uses the newest filled cycle at or before the target',()=>{
   const record={cycles:{'2026121300':{filled:10},'2026121306':{filled:4},'2026121312':{filled:0}}};
   assert.deepEqual(core.chooseCycle(record),{cycle:'2026121306',previous:'2026121300'});
-  assert.deepEqual(core.chooseCycle(record,'2026121303'),{cycle:'2026121300',previous:null});
+  // 기준 사이클을 정하면 정확히 그 사이클만(없으면 옛 사이클로 대신하지 않는다).
+  assert.deepEqual(core.chooseCycle(record,'2026121300'),{cycle:'2026121300',previous:null});
+  assert.deepEqual(core.chooseCycle(record,'2026121303'),{cycle:null,previous:null});
+  assert.deepEqual(core.previousCycles(record,'2026121306',4),['2026121300']);
   assert.deepEqual(core.chooseCycle(undefined),{cycle:null,previous:null});
 });
 
@@ -97,18 +100,6 @@ test('nice scale covers the data',()=>{
   const scale=core.niceScale(-3.2,7.9,5);
   assert.ok(scale.min<=-3.2 && scale.max>=7.9);
   assert.ok(core.niceScale(0,0.1,4,{zero:true,minSpan:2}).max>=2);
-});
-
-test('height correction uses the standard lapse rate and keeps dew point at or below temperature',()=>{
-  assert.equal(core.LAPSE_RATE,0.0065);
-  assert.ok(Math.abs(core.heightCorrection(869,269)-3.9)<1e-9);
-  assert.ok(Math.abs(core.heightCorrection(40,85.8)+0.2977)<1e-9);
-  assert.equal(core.heightCorrection(40,null),null);
-  assert.equal(core.heightCorrection(undefined,100),null);
-  assert.deepEqual(core.correctedPair(2,1,-1.5),{t:0.5,td:0.5});
-  assert.deepEqual(core.correctedPair(2,-3,1),{t:3,td:-3});
-  assert.deepEqual(core.correctedPair(null,-3,1),{t:null,td:-3});
-  assert.deepEqual(core.correctedPair(2,-3,null),{t:2,td:-3});
 });
 
 test('grid header carries the 2 m max/min window starts; pre-12-18 six-field files still parse',()=>{
@@ -163,22 +154,34 @@ test('sample packs carry 2 m max/min except for AIFS',()=>{
   }
 });
 
-test('daily KST max/min come from windows whose midpoint is in the day, only for full days',()=>{
-  // 3 h windows from 2026-12-12 15 UTC (= 12-13 00 KST) for 27 h: one full KST day plus 3 h.
-  const leads=[],starts=[],tmax=[],tmin=[],t2m=[];
-  for(let lead=15;lead<=42;lead+=3){
-    leads.push(lead);starts.push(lead===15?null:lead-3);t2m.push(lead===27?5:lead===21?-3:0);
-    tmax.push(lead===27?9:lead===42?20:1);tmin.push(lead===21?-7:-1);
+test('morning min (03:01-09:00 KST) and daytime max (09:01-18:00 KST) per KST day',()=>{
+  // Hourly t2m from 2026-12-12 15 UTC (= 12-13 00 KST) for 48 h. 12-13 KST: min 03:01-09:00 = UTC 18:00-00:00, max 09:01-18:00 = UTC 00:00-09:00.
+  const leads=[],t2m=[];
+  for(let lead=15;lead<=63;lead++){
+    leads.push(lead);
+    t2m.push(lead===22?-6:lead===28?9:lead===21?-3:lead===24?4:lead===36?-8:lead===31?7:0);
   }
-  const windows=core.extremeWindows('2026121200',leads,starts,tmax,tmin,t2m);
-  const days=core.dailyExtremes(windows);
-  assert.equal(days.length,1);
+  const days=core.periodExtremes('2026121200',leads,null,null,null,t2m);
   assert.equal(new Date(days[0].start).toISOString(),'2026-12-12T15:00:00.000Z');
-  assert.deepEqual([days[0].max.value,days[0].min.value],[9,-7]);
-  // ▲▼ sit at the hourly extreme inside the window (lead 27 = 03 UTC, lead 21 = 21 UTC), not the window middle.
-  assert.equal(new Date(days[0].max.time).toISOString(),'2026-12-13T03:00:00.000Z');
-  assert.equal(new Date(days[0].min.time).toISOString(),'2026-12-12T21:00:00.000Z');
-  assert.deepEqual(core.dailyExtremes([]),[]);
+  assert.deepEqual([days[0].min.value,days[0].max.value],[-6,9]);
+  assert.equal(new Date(days[0].min.time).toISOString(),'2026-12-12T22:00:00.000Z');
+  assert.equal(new Date(days[0].max.time).toISOString(),'2026-12-13T04:00:00.000Z');
+  // Next KST day: window ends need data to 12-14 18 KST = 12-14 09 UTC = lead 57; here to lead 63, so both exist; the -8 at lead 36 is in 12-13 KST evening (not a period).
+  assert.equal(days.length,2);
+  assert.ok(days[1].min && days[1].max);
+  // A forecast that stops before the end of a window gives no value for it; a window that begins before the cycle does not either.
+  const short=core.periodExtremes('2026121200',[15,16,17,18,19,20,21,22,23,24,25],null,null,null,[1,1,1,1,1,1,1,-1,1,1,1]);
+  assert.equal(short.length,1);
+  assert.equal(short[0].min.value,-1);
+  assert.equal(short[0].max,null);
+  assert.deepEqual(core.periodExtremes('2026121203',[0,1,2,3,4,5,6],null,null,null,[1,2,3,4,5,6,7]),[]);
+  // Model windows that lie fully inside a period are candidates too (3 h tmin 06-09 KST = 21-24 UTC lead 24).
+  const tmax=leads.map(()=>null),tmin=leads.map(()=>null),starts=leads.map(()=>null);
+  const k=leads.indexOf(24);
+  starts[k]=21;tmax[k]=2;tmin[k]=-7.5;
+  const withWindow=core.periodExtremes('2026121200',leads,starts,tmax,tmin,t2m);
+  assert.equal(withWindow[0].min.value,-7.5);
+  assert.deepEqual(core.periodExtremes('2026121200',[],null,null,null,[]),[]);
 });
 
 test('relative humidity from temperature and dew point',()=>{

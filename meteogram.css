@@ -12,8 +12,13 @@ body.meteogram-page-body{
   color:var(--mg-text);
   font-family:'Noto Sans KR',system-ui,-apple-system,'Segoe UI',sans-serif;
   font-size:13px;
+  height:100vh;height:100dvh;
+  overflow:hidden;
 }
-#meteogramApp{width:100%;margin:0;padding:10px 12px 24px;}
+/* 페이지 자체는 스크롤하지 않는다(12-19 사용자). 브라우저 창 크기에 고정하고, 그래프 창(.mg-scroll)만 스크롤한다. */
+#meteogramApp{width:100%;margin:0;padding:10px 12px 10px;height:100vh;height:100dvh;display:flex;flex-direction:column;overflow:hidden;}
+#meteogramApp>*{flex:none;}
+#meteogramApp>.mg-chart-wrap{flex:1 1 auto;}
 .mg-header{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;}
 .mg-brand{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;}
 .mg-brand h1{margin:0;font-size:18px;font-weight:800;}
@@ -21,7 +26,7 @@ body.meteogram-page-body{
 .mg-home{color:var(--mg-blue);text-decoration:none;font-weight:700;font-size:12px;border:1px solid #bfdbfe;border-radius:7px;padding:4px 9px;background:#eff6ff;}
 .mg-notice{margin:0 0 8px;padding:8px 10px;border:1px solid #fde68a;background:#fffbeb;border-radius:8px;color:#92400e;}
 .mg-notice a{color:#1d4ed8;font-weight:700;}
-.mg-controls{position:relative;background:#fff;border:1px solid var(--mg-line);border-radius:10px;padding:8px 10px;display:flex;flex-direction:column;gap:7px;}
+.mg-controls{position:relative;max-height:42vh;overflow-y:auto;background:#fff;border:1px solid var(--mg-line);border-radius:10px;padding:8px 10px;display:flex;flex-direction:column;gap:7px;}
 .mg-row{display:flex;flex-wrap:wrap;align-items:flex-end;gap:8px 12px;}
 .mg-field{display:flex;flex-direction:column;gap:2px;font-size:11px;color:var(--mg-muted);font-weight:600;}
 .mg-field select,.mg-field input{font:inherit;font-size:13px;color:var(--mg-text);height:30px;border:1px solid #cbd5e1;border-radius:7px;padding:0 7px;background:#fff;min-width:0;}
@@ -32,12 +37,13 @@ body.meteogram-page-body{
 .mg-button{height:30px;padding:0 12px;border:1px solid #cbd5e1;border-radius:7px;background:#fff;font:inherit;font-size:12px;font-weight:700;cursor:pointer;color:var(--mg-text);}
 .mg-button.primary{background:var(--mg-blue);border-color:var(--mg-blue);color:#fff;}
 .mg-check{display:flex;align-items:center;gap:5px;height:30px;font-size:12px;font-weight:600;cursor:pointer;}
-.mg-chart-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:-4px 0 4px;padding:7px 12px;background:#f1f5f9;border-bottom:1px solid var(--mg-line);border-radius:10px 10px 0 0;}
+.mg-chart-head{display:flex;align-items:baseline;justify-content:flex-start;gap:6px 14px;flex-wrap:wrap;margin:0;padding:7px 12px;background:#f1f5f9;border-bottom:1px solid var(--mg-line);border-radius:10px 10px 0 0;flex:none;}
 .mg-chart-title{margin:0;font-size:15px;font-weight:800;}
-.mg-place{margin-left:auto;text-align:right;font-size:12px;color:#64748b;font-weight:600;}
+.mg-place{text-align:left;font-size:12px;color:#64748b;font-weight:600;}
 .mg-status{min-height:18px;margin:0 2px 4px;color:var(--mg-muted);font-size:12px;}
 .mg-status.error{color:#b91c1c;}
-.mg-chart-wrap{position:relative;overflow-x:clip;background:#fff;border:1px solid var(--mg-line);border-radius:10px;padding:4px 0 6px;}
+.mg-chart-wrap{position:relative;min-height:0;display:flex;flex-direction:column;overflow:hidden;background:#fff;border:1px solid var(--mg-line);border-radius:10px;}
+.mg-scroll{position:relative;flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;scrollbar-gutter:stable;overscroll-behavior:contain;padding-bottom:6px;}
 .mg-axis{position:sticky;top:0;z-index:2;background:rgba(255,255,255,.96);border-bottom:1px solid var(--mg-line);}
 .mg-axis svg,.mg-charts svg{display:block;}
 .mg-charts{width:100%;}
@@ -49,7 +55,6 @@ body.meteogram-page-body{
 .mg-day-line{stroke:#94a3b8;stroke-width:1;}
 .mg-panel{border-top:1px solid #f1f5f9;touch-action:pan-y;}
 .mg-panel-title{font-size:11.5px;font-weight:800;fill:#1e293b;}
-.mg-corr{font-weight:700;fill:#b45309;font-size:10.5px;}
 .mg-unit{font-weight:500;fill:var(--mg-muted);}
 .mg-grid{stroke:#d3dbe6;stroke-width:1;}
 .mg-frame{fill:none;stroke:#b8c3d1;stroke-width:1;}
@@ -64,7 +69,13 @@ body.meteogram-page-body{
 .mg-elements .mg-check{height:24px;}
 .mg-barb-name{font-size:9.5px;font-weight:700;}
 .mg-hint{margin:4px 2px 0;color:var(--mg-muted);font-size:11px;}
-.mg-line.prev{stroke-width:1.1;opacity:.55;}
+.mg-line.prev{stroke-width:1.3;}
+.mg-check.disabled{opacity:.45;}
+.mg-extreme-value{font-size:10px;font-weight:800;paint-order:stroke;stroke:#fff;stroke-width:3px;stroke-linejoin:round;}
+.mg-card-row{display:flex;gap:6px;align-items:stretch;}
+.mg-all-buttons{display:flex;flex-direction:column;gap:4px;flex:none;}
+.mg-all{height:auto;flex:1 1 0;padding:1px 9px;white-space:pre-line;line-height:1.25;font-size:11.5px;}
+.mg-card-row .mg-grid-cards{flex:1 1 auto;min-width:0;}
 .mg-barb line{stroke-width:1.2;}
 .mg-cross{stroke:#0f172a;stroke-width:1;stroke-dasharray:2 2;pointer-events:none;}
 .mg-hit{fill:transparent;cursor:crosshair;}
@@ -87,11 +98,12 @@ body.meteogram-page-body{
 .mg-card-main{font-weight:700;color:var(--mg-text);}
 .mg-card-note{color:var(--mg-muted);}
 @media (max-width:640px){
-  #meteogramApp{padding:8px 6px 20px;}
+  #meteogramApp{padding:8px 6px 8px;}
+  .mg-controls{max-height:38vh;}
   .mg-brand h1{font-size:16px;}
   .mg-row{gap:6px 8px;}
   .mg-field select{max-width:150px;}
-  .mg-point input{width:84px;}
+  .mg-point input{width:98px;}
   .mg-point .mg-field:nth-child(3) input{width:64px;}
   .mg-chart-title{font-size:14px;}
   .mg-tooltip{font-size:10.5px;padding:5px 6px;}
