@@ -39,19 +39,22 @@ const WEEKDAYS=['일','월','화','수','목','금','토'];
 const DAY_OPTIONS=[3,5,7,10,15];
 // 표출 요소(12-19 사용자). on:true가 기본으로 보이는 것. 등압면은 수집기가 낸 모델만 그려진다.
 const ELEMENTS=[
-{id:'t2m',title:'지상기온',short:'기온',unit:'°C',on:true,minSpan:6,extremes:true,value:(s,k)=>pairAt(s,k).t},
-{id:'rh',title:'지상습도',short:'습도',unit:'%',on:true,fixed:[0,100],estimated:true,digits:0,value:(s,k)=>s.rh[k]},
-{id:'td2m',title:'지상 이슬점온도',short:'이슬점',unit:'°C',minSpan:6,estimated:true,value:(s,k)=>pairAt(s,k).td},
-{id:'wind10',title:'10 m 바람',short:'10m 바람',unit:'',on:true,barbsOnly:true,u:'u10',v:'v10'},
-{id:'mslp',title:'해면기압',short:'기압',unit:'hPa',on:true,minSpan:10,field:'mslp'},
-{id:'t925',title:'925 hPa 기온',short:'925T',unit:'°C',minSpan:6,field:'t925'},
-{id:'wind925',title:'925 hPa 바람',short:'925바람',unit:'',barbsOnly:true,u:'u925',v:'v925'},
-{id:'t850',title:'850 hPa 기온',short:'850T',unit:'°C',on:true,minSpan:6,field:'t850'},
-{id:'wind850',title:'850 hPa 바람',short:'850바람',unit:'',barbsOnly:true,u:'u850',v:'v850'},
-{id:'t700',title:'700 hPa 기온',short:'700T',unit:'°C',minSpan:6,field:'t700'},
-{id:'z500',title:'500 hPa 고도',short:'500Z',unit:'gpm',minSpan:60,digits:0,field:'z500'},
-{id:'precip',title:'강수 6H',short:'강수',unit:'mm/6h',on:true,bars:true,zero:true,minSpan:2}
+{id:'t2m',title:'지상기온',short:'기온',tip:'℃',unit:'°C',on:true,minSpan:6,extremes:true,value:(s,k)=>pairAt(s,k).t},
+{id:'rh',title:'지상습도',short:'습도',tip:'%',unit:'%',on:true,fixed:[0,100],estimated:true,digits:0,value:(s,k)=>s.rh[k]},
+{id:'td2m',title:'지상 이슬점온도',short:'이슬점',tip:'℃',unit:'°C',minSpan:6,estimated:true,value:(s,k)=>pairAt(s,k).td},
+{id:'wind10',title:'10 m 바람',short:'바람',tip:'m/s',unit:'',on:true,barbsOnly:true,u:'u10',v:'v10'},
+{id:'mslp',title:'해면기압',short:'기압',tip:'hPa',unit:'hPa',on:true,minSpan:10,field:'mslp'},
+{id:'t925',title:'925 hPa 기온',short:'T925',tip:'℃',unit:'°C',minSpan:6,field:'t925'},
+{id:'wind925',title:'925 hPa 바람',short:'U925',tip:'knots',knots:true,unit:'',barbsOnly:true,u:'u925',v:'v925'},
+{id:'t850',title:'850 hPa 기온',short:'T850',tip:'℃',unit:'°C',on:true,minSpan:6,field:'t850'},
+{id:'wind850',title:'850 hPa 바람',short:'U850',tip:'knots',knots:true,unit:'',barbsOnly:true,u:'u850',v:'v850'},
+{id:'t700',title:'700 hPa 기온',short:'T700',tip:'℃',unit:'°C',minSpan:6,field:'t700'},
+{id:'z500',title:'500 hPa 고도',short:'Z500',tip:'gpm',unit:'gpm',minSpan:60,digits:0,field:'z500'},
+{id:'precip',title:'강수 6H',short:'6H강수',tip:'mm',unit:'mm/6h',on:true,bars:true,zero:true,minSpan:2}
 ];
+
+// 값 표(툴팁) 열 순서(12-19 사용자): 지상 요소, 6H강수, 등압면 요소.
+const TIP_ORDER=['t2m','rh','td2m','wind10','mslp','precip','t925','wind925','t850','wind850','t700','z500'];
 
 function initialShow(){
 const known=new Set(ELEMENTS.map(element=>element.id));
@@ -91,6 +94,7 @@ show:null,
 yView:{},
 scales:{},
 ext:params.get('ext')!=='0',
+extModel:params.get('extm')||'auto',
 zoom:null,
 location:null,
 series:[],
@@ -355,8 +359,16 @@ el('button',{type:'submit',className:'mg-button primary',text:'보기'}),
 navigator.geolocation?el('button',{type:'button',className:'mg-button',text:'내 위치',onclick:useMyLocation}):null
 ]);
 ui.cycle=el('select',{'aria-label':'기준 사이클',onchange:()=>{state.target=ui.cycle.value;reload();}});
-ui.days=el('select',{'aria-label':'표시 기간',onchange:()=>{state.days=Number(ui.days.value);state.zoom=null;syncUrl();renderCharts();}},
-DAY_OPTIONS.map(day=>el('option',{value:day,text:day===15?'15일(전체)':`${day}일`,selected:day===state.days})));
+// 표시 기간(시간축): 라디오 버튼으로 고른다(12-19 사용자, 휠 시간축 확대를 대신함).
+ui.days=el('div',{className:'mg-radios',role:'radiogroup','aria-label':'표시 기간'},DAY_OPTIONS.map(day=>{
+const input=el('input',{type:'radio',name:'mgDays',value:day,checked:day===state.days,onchange:()=>{
+if(!input.checked) return;
+state.days=day;
+syncUrl();
+renderCharts();
+}});
+return el('label',{className:'mg-check mg-radio'},[input,el('span',{text:day===15?'15일(전체)':`${day}일`})]);
+}));
 ui.elements=el('div',{className:'mg-elements',role:'group','aria-label':'표출 요소'},ELEMENTS.map(element=>{
 const box=el('input',{type:'checkbox',checked:state.show.has(element.id),onchange:()=>{
 if(box.checked) state.show.add(element.id); else state.show.delete(element.id);
@@ -369,7 +381,9 @@ return el('label',{className:'mg-check'},[box,el('span',{text:element.title})]);
 ui.prev=el('input',{type:'checkbox',checked:state.prev,onchange:()=>{state.prev=ui.prev.checked;reload();}});
 ui.prevLabel=el('label',{className:'mg-check',title:'모델을 하나만 켠 상태에서 그 모델의 앞선 사이클 예보를 겹쳐 보입니다. 오래된 사이클일수록 연하게 그립니다.'},[ui.prev,el('span',{text:'직전 사이클 겹쳐 보기'})]);
 ui.ext=el('input',{type:'checkbox',checked:state.ext,onchange:()=>{state.ext=ui.ext.checked;syncUrl();renderAll();}});
-ui.zoomReset=el('button',{type:'button',className:'mg-button',text:'전체 보기',hidden:true,onclick:resetZoom});
+ui.extModel=el('select',{'aria-label':'극값 표시 모델',onchange:()=>{state.extModel=ui.extModel.value;syncUrl();renderCharts();}});
+ui.extModelField=labelled('극값 표시',ui.extModel);
+ui.zoomReset=el('button',{type:'button',className:'mg-button',text:'세로 확대 해제',hidden:true,onclick:resetZoom});
 // 모델 카드: 모델 켜고 끄기 버튼이면서 그 모델의 사이클·선택 격자를 보여 준다.
 ui.gridCards=el('div',{className:'mg-grid-cards',role:'group','aria-label':'모델',onclick:event=>{
 const card=event.target.closest('[data-model]');
@@ -395,16 +409,17 @@ el('a',{className:'mg-home',href:'index.html',text:'일기도로'})
 const controls=el('section',{className:'mg-controls'},[
 el('div',{className:'mg-row'},[labelled('지점',ui.station),pointForm]),
 el('div',{className:'mg-row'},[
-labelled('기준 사이클',ui.cycle),labelled('기간',ui.days),
+labelled('기준 사이클',ui.cycle),el('div',{className:'mg-field'},[el('span',{text:'기간'}),ui.days]),
 ui.prevLabel,
 el('label',{className:'mg-check',title:'하루(KST)마다 아침 최저기온(03:01~09:00)을 ▼, 낮 최고기온(09:01~18:00)을 ▲로 기온 그래프에 찍습니다. 모델을 하나만 켜면 값도 적습니다. AIFS·AIGFS는 구간 극값이 없어 시간별 값에서만 고릅니다.'},[ui.ext,el('span',{text:'아침최저·낮최고'})]),
+ui.extModelField,
 ui.zoomReset
 ]),
 el('div',{className:'mg-row mg-element-row'},[el('span',{className:'mg-row-label',text:'표출 요소'}),ui.elements]),
 el('div',{className:'mg-card-row'},[el('div',{className:'mg-all-buttons'},[ui.allOn,ui.allOff]),ui.gridCards])
 ]);
 ui.scroller=el('div',{className:'mg-scroll'},[ui.axis,ui.charts,ui.tooltip,
-el('p',{className:'mg-hint',text:'휠(휴대폰은 두 손가락): 모든 그래프 시간축 확대·축소. Shift+휠: 그 그래프의 세로축만 확대·축소. 끌기: 옮기기. 두 번 누르기: 전체 보기. 그래프 왼쪽 눈금 위에서 휠을 돌리면 그래프 창이 위아래로 움직입니다.'}),ui.footer]);
+el('p',{className:'mg-hint',text:'시간 범위는 위 「기간」 버튼으로 고릅니다. 휠: 그래프 창 위아래 이동. Shift+휠: 그 그래프의 세로축만 확대·축소(두 번 누르면 해제).'}),ui.footer]);
 root.replaceChildren(header,ui.notice,controls,ui.status,
 el('div',{className:'mg-chart-wrap'},[el('div',{className:'mg-chart-head'},[ui.title,ui.place]),ui.scroller]));
 bindZoom(ui.charts);
@@ -536,6 +551,7 @@ const shown=ELEMENTS.filter(element=>state.show.has(element.id)).map(element=>el
 if(shown!==defaults) next.set('show',shown);
 if(state.prev) next.set('prev','1');
 if(!state.ext) next.set('ext','0');
+if(state.extModel!=='auto') next.set('extm',state.extModel);
 const query=next.toString();
 history.replaceState(null,'',location.pathname+(query?'?'+query:''));
 }
@@ -603,10 +619,28 @@ showStatus(failed,Boolean(failed));
 renderAll();
 }
 
+/* 극값(▲▼ 와 값)을 보일 모델. 하나만 켜면 그 모델, 여러 개면 고른 모델(자동은 ECMWF, 없으면 맨 앞 모델), 「전체」는 모두 값 없이. */
+function extremeTarget(list){
+const models=list.filter(s=>!s.obs && s.role==='current');
+if(models.length===1) return {models:new Set([models[0].model]),labels:true};
+if(state.extModel==='all') return {models:new Set(models.map(s=>s.model)),labels:false};
+const chosen=models.find(s=>s.model===state.extModel)||(state.extModel==='auto'?models.find(s=>s.model==='ecmwf')||models[0]:null);
+return {models:new Set(chosen?[chosen.model]:[]),labels:true};
+}
+
+function fillExtModel(){
+const models=orderSeries(visibleSeries()).filter(s=>!s.obs && s.role==='current').map(s=>s.model);
+ui.extModelField.hidden=models.length<2;
+const options=[['auto','자동(ECMWF)'],['all','전체(값 없이)'],...models.map(model=>[model,infoOf(model).name])];
+if(state.extModel!=='auto' && state.extModel!=='all' && !models.includes(state.extModel)) state.extModel='auto';
+ui.extModel.replaceChildren(...options.map(([value,text])=>el('option',{value,text,selected:value===state.extModel})));
+}
+
 function renderAll(){
 const one=state.models.filter(model=>!state.off.has(model)).length===1;
 ui.prev.disabled=!one;
 ui.prevLabel.classList.toggle('disabled',!one);
+fillExtModel();
 renderTitle();
 renderCharts();
 renderGridCards();
@@ -650,8 +684,7 @@ function renderCharts(){
 const list=orderSeries(visibleSeries());
 hideTooltip();
 const domain=timeDomain(list);
-const solo=list.filter(s=>!s.obs && s.role==='current');
-state.solo=solo.length===1?solo[0]:null;
+state.extTarget=extremeTarget(list);
 const shown=ELEMENTS.filter(element=>state.show.has(element.id));
 if(!domain || !shown.length){
 ui.axis.replaceChildren();
@@ -661,10 +694,8 @@ return;
 const width=Math.max(320,ui.charts.clientWidth||document.documentElement.clientWidth-24);
 const compact=width<640;
 state.full=domain;
-if(state.zoom) state.zoom=C.panWindow(state.zoom,domain,0);
-if(state.zoom && state.zoom.start<=domain.start && state.zoom.end>=domain.end) state.zoom=null;
-const view=state.zoom||domain;
-ui.zoomReset.hidden=!state.zoom && !Object.keys(state.yView).length;
+const view=domain;
+ui.zoomReset.hidden=!Object.keys(state.yView).length;
 const frame={width,left:compact?40:50,right:compact?8:14,start:view.start,end:view.end};
 frame.x=time=>frame.left+(time-frame.start)/(frame.end-frame.start)*(frame.width-frame.left-frame.right);
 frame.time=x=>frame.start+(x-frame.left)/(frame.width-frame.left-frame.right)*(frame.end-frame.start);
@@ -796,7 +827,7 @@ if(value===null || time<frame.start || time>frame.end) return;
 min=Math.min(min,value);
 max=Math.max(max,value);
 });
-if(element.extremes && state.ext && s.role==='current' && !s.obs){
+if(element.extremes && state.ext && s.role==='current' && !s.obs && state.extTarget.models.has(s.model)){
 periodsOf(s).forEach(day=>{
 [day.max,day.min].forEach(mark=>{
 if(!mark || mark.time<frame.start || mark.time>frame.end) return;
@@ -869,18 +900,18 @@ if(dots) out+=`<path class="mg-dot" d="${dots}" fill="${s.info.color}"/>`;
 if(element.extremes && state.ext){
 // 아침 최저 ▼·낮 최고 ▲: 값이 나온 시각에 모델 색으로. 직전 사이클·관측은 그리지 않는다. 모델이 하나일 때는 값도 적는다.
 const r=compact?3.6:4.2;
-series.filter(s=>s.role==='current' && !s.obs).slice().reverse().forEach(s=>{
+series.filter(s=>s.role==='current' && !s.obs && state.extTarget.models.has(s.model)).slice().reverse().forEach(s=>{
 let up='',down='';
 periodsOf(s).forEach(day=>{
 if(day.max && day.max.time>=frame.start && day.max.time<=frame.end){
 const x=frame.x(day.max.time),py=y(day.max.value);
 up+=`M${x.toFixed(1)} ${(py-r).toFixed(1)}L${(x+r).toFixed(1)} ${(py+r*0.8).toFixed(1)}L${(x-r).toFixed(1)} ${(py+r*0.8).toFixed(1)}Z`;
-if(state.solo===s) labels.push({x,y:py-r-3,text:fixed(day.max.value,1),color:s.info.color});
+if(state.extTarget.labels) labels.push({x,y:py-r-3,text:fixed(day.max.value,1),color:s.info.color});
 }
 if(day.min && day.min.time>=frame.start && day.min.time<=frame.end){
 const x=frame.x(day.min.time),py=y(day.min.value);
 down+=`M${x.toFixed(1)} ${(py+r).toFixed(1)}L${(x+r).toFixed(1)} ${(py-r*0.8).toFixed(1)}L${(x-r).toFixed(1)} ${(py-r*0.8).toFixed(1)}Z`;
-if(state.solo===s) labels.push({x,y:py+r+11,text:fixed(day.min.value,1),color:s.info.color});
+if(state.extTarget.labels) labels.push({x,y:py+r+11,text:fixed(day.min.value,1),color:s.info.color});
 }
 });
 if(up||down) out+=`<path class="mg-extreme" d="${up}${down}" fill="${s.info.color}"/>`;
@@ -943,24 +974,13 @@ out+=`<line x1="${a.x.toFixed(1)}" y1="${a.y.toFixed(1)}" x2="${(a.x+px*feather/
 return out+'</g>';
 }
 
-/* ---------- 확대·축소와 끌어 옮기기 ----------
-   휠(두 손가락): 모든 그래프의 시간축을 함께 확대. Shift+휠: 마우스가 올라간 그래프의 세로축만 확대.
-   끌기: 확대한 시간축 옮기기. 두 번 누르기 또는 「전체 보기」: 모두 처음으로. */
+/* ---------- 세로축 확대 ----------
+   시간축(기간)은 위의 라디오 버튼으로 고른다(12-19 사용자: 휠 시간축 확대 삭제).
+   Shift+휠: 마우스가 올라간 그래프의 세로축만 확대·축소. 두 번 누르기 또는 「세로 확대 해제」: 처음으로. 휠만 돌리면 그래프 창이 위아래로 움직인다. */
 
-const drag={active:false,pointers:new Map(),startX:0,startView:null,pinch:null};
-const MIN_ZOOM_SPAN=12*HOUR;
-
-function currentView(){
-return state.zoom||state.full;
-}
-
-function setView(view){
-state.zoom=view;
-renderCharts();
-}
+const drag={active:false};
 
 function resetZoom(){
-state.zoom=null;
 state.yView={};
 renderCharts();
 }
@@ -996,62 +1016,12 @@ return true;
 function bindZoom(target){
 target.addEventListener('wheel',event=>{
 const frame=state.frame;
-if(!frame || !state.full) return;
+if(!frame || !event.shiftKey) return;
 const x=plotX(event.clientX);
 if(x<frame.left || x>frame.width-frame.right) return;
-if(event.shiftKey){
 if(zoomPanelY(event)) event.preventDefault();
-return;
-}
-// 그래프 안에서는 휠이 확대·축소만 한다(그래프 창이 움직이지 않게). 위아래로 움직이려면 왼쪽 눈금 위에서 돌린다.
-event.preventDefault();
-setView(C.zoomWindow(currentView(),state.full,frame.time(x),wheelFactor(event),MIN_ZOOM_SPAN));
 },{passive:false});
-target.addEventListener('pointerdown',event=>{
-if(!state.frame || (event.pointerType==='mouse' && event.button!==0)) return;
-drag.pointers.set(event.pointerId,event.clientX);
-if(drag.pointers.size===2){
-const [a,b]=[...drag.pointers.values()];
-drag.pinch={distance:Math.abs(a-b)||1,center:state.frame.time(plotX((a+b)/2)),view:currentView()};
-drag.active=true;
-}
-else if(drag.pointers.size===1){
-drag.startX=event.clientX;
-drag.startView=currentView();
-drag.moved=false;
-}
-});
-target.addEventListener('pointermove',event=>{
-if(!drag.pointers.has(event.pointerId) || !state.frame) return;
-drag.pointers.set(event.pointerId,event.clientX);
-const frame=state.frame;
-const msPerPx=(frame.end-frame.start)/(frame.width-frame.left-frame.right);
-if(drag.pinch && drag.pointers.size===2){
-const [a,b]=[...drag.pointers.values()];
-const factor=drag.pinch.distance/(Math.abs(a-b)||1);
-setView(C.zoomWindow(drag.pinch.view,state.full,drag.pinch.center,factor,MIN_ZOOM_SPAN));
-return;
-}
-// 확대한 상태에서만 옆으로 끌어 옮긴다(세로 끌기는 브라우저가 페이지 스크롤로 가져간다).
-if(!state.zoom || !drag.startView) return;
-const dx=event.clientX-drag.startX;
-if(!drag.moved && Math.abs(dx)<4) return;
-drag.moved=true;
-drag.active=true;
-target.setPointerCapture && target.setPointerCapture(event.pointerId);
-setView(C.panWindow(drag.startView,state.full,-dx*msPerPx));
-});
-const end=event=>{
-drag.pointers.delete(event.pointerId);
-if(drag.pointers.size<2) drag.pinch=null;
-if(!drag.pointers.size){
-drag.startView=null;
-setTimeout(()=>{drag.active=false;},0);
-}
-};
-target.addEventListener('pointerup',end);
-target.addEventListener('pointercancel',end);
-target.addEventListener('dblclick',()=>{if(state.zoom || Object.keys(state.yView).length) resetZoom();});
+target.addEventListener('dblclick',()=>{if(Object.keys(state.yView).length) resetZoom();});
 }
 
 /* ---------- 값 읽기(마우스·터치) ---------- */
@@ -1067,10 +1037,20 @@ if(drag.active){hideTooltip();return;}
 const raw=frame.time(x);
 // 커서에서 가장 가까운 모델 리드 시각에 맞춘다(초반 1시간, 뒤로 3·6시간 간격이 섞여 있다).
 let time=null;
+let firstModel=Infinity;
 state.visible.forEach(s=>{
 if(s.obs || s.role!=='current') return;
+firstModel=Math.min(firstModel,s.times[0]);
 s.times.forEach(t=>{if(time===null || Math.abs(t-raw)<Math.abs(time-raw)) time=t;});
 });
+// 예보 시작 전(과거 12시간)은 관측 시각에 맞춘다.
+if(raw<firstModel){
+time=null;
+state.visible.forEach(s=>{
+if(!s.obs) return;
+s.times.forEach(t=>{if(t<=firstModel && (time===null || Math.abs(t-raw)<Math.abs(time-raw))) time=t;});
+});
+}
 if(time===null) time=Math.round(raw/HOUR)*HOUR;
 if(time<frame.start || time>frame.end){hideTooltip();return;}
 const px=frame.x(time).toFixed(1);
@@ -1095,13 +1075,15 @@ return bar&&bar.value!==null?fixed(bar.value,1):'-';
 if(k<0) return '-';
 if(element.barbsOnly){
 const wind=windAt(s,element,k);
-return wind.speed===null?'-':`${compass(wind.direction)} ${fixed(wind.speed,1)}`;
+if(wind.speed===null) return '-';
+// 지상 바람은 방위와 m/s, 등압면 바람은 knots(12-19 사용자).
+return element.knots?fixed(wind.speed*1.943844,0):`${compass(wind.direction)} ${fixed(wind.speed,1)}`;
 }
 return fixed(valueOf(element,s,k),element.digits??1);
 }
 
 function showTooltip(time,event,svg){
-const shown=ELEMENTS.filter(element=>state.show.has(element.id));
+const shown=TIP_ORDER.map(id=>ELEMENTS.find(element=>element.id===id)).filter(element=>state.show.has(element.id));
 const rows=state.visible.filter(s=>s.role==='current').map(s=>{
 const k=valueAt(s,time);
 const lead=s.obs?'':`<small>+${(time-C.cycleTime(s.cycle))/HOUR}h</small>`;
@@ -1110,8 +1092,10 @@ const extreme=state.ext&&state.show.has('t2m')?`<td class="mg-ext">${day&&day.mi
 return `<tr><th><i style="background:${s.info.color}"></i>${escapeHtml(s.info.name)}${lead}</th>`+
 shown.map(element=>`<td>${tooltipCell(element,s,k,time)}</td>`).join('')+extreme+'</tr>';
 }).join('');
-const head=shown.map(element=>`<th>${element.short}</th>`).join('')+(state.ext&&state.show.has('t2m')?'<th>아침최저</th><th>낮최고</th>':'');
-ui.tooltip.innerHTML=`<div class="mg-tip-time">${formatKst(time)}</div><table><thead><tr><th></th>${head}</tr></thead><tbody>${rows}</tbody></table>`;
+const extra=state.ext&&state.show.has('t2m');
+const head=shown.map(element=>`<th>${element.short}</th>`).join('')+(extra?'<th>아침최저</th><th>낮최고</th>':'');
+const units=shown.map(element=>`<th class="mg-tip-unit">${element.tip||''}</th>`).join('')+(extra?'<th class="mg-tip-unit">℃</th><th class="mg-tip-unit">℃</th>':'');
+ui.tooltip.innerHTML=`<div class="mg-tip-time">${formatKst(time)}</div><table><thead><tr><th></th>${head}</tr><tr><th></th>${units}</tr></thead><tbody>${rows}</tbody></table>`;
 ui.tooltip.hidden=false;
 // 툴팁은 스크롤하는 그래프 창 안에 있으므로 스크롤한 만큼 더해 위치를 잡는다.
 const scroller=ui.scroller;
@@ -1185,7 +1169,7 @@ const lines=[
 '바람은 바람깃(kt, 반깃 5·깃 10·삼각기 50). 강수는 UTC 00·06·12·18시로 끝나는 6시간 합(구간이 다 차야 표시).',
 'OBS는 기상청 ASOS 매시 관측(해면기압 PS, 강수는 매시 또는 겨울철 3시간 합을 6시간으로 합침). 검증 자료를 모을 때 함께 받으므로 최근 몇 시간은 늦게 보일 수 있음.',
 'AIGFS 지상습도·이슬점은 모델이 2 m 습도를 내지 않아 1000·925·850 hPa 습도로 추정한 값(점선).',
-state.ext&&state.show.has('t2m')?'▼▲는 KST 하루마다 아침 최저기온(03:01~09:00)·낮 최고기온(09:01~18:00): 그 구간의 시간별 기온과, 구간에 통째로 들어가는 모델 극값 구간(ECMWF 3시간·144시간 뒤 6시간, GFS 6시간 묶음, UKMO 1·3·6시간, CMC·ICON·KIM 원자료 구간) 중 가장 낮은·높은 값을 그 값이 나온 시각에 표시. 구간 끝까지 예보가 있는 날만 표시. 모델을 하나만 켜면 값도 적음. AIFS·AIGFS는 시간별 값에서만 고름(6시간 간격).':'',
+state.ext&&state.show.has('t2m')?'▼▲는 KST 하루마다 아침 최저기온(03:01~09:00)·낮 최고기온(09:01~18:00): 그 구간의 시간별 기온과, 구간에 통째로 들어가는 모델 극값 구간(ECMWF 3시간·144시간 뒤 6시간, GFS 6시간 묶음, UKMO 1·3·6시간, CMC·ICON·KIM 원자료 구간) 중 가장 낮은·높은 값을 그 값이 나온 시각에 표시. 구간 끝까지 예보가 있는 날만 표시. 표시 모델은 「극값 표시」에서 고름(모델이 하나면 그 모델, 값도 적음). 모든 모델의 값은 마우스를 올리면 나오는 표의 아침최저·낮최고 열에서 봄. AIFS·AIGFS는 시간별 값에서만 고름(6시간 간격).':'',
 '직전 사이클 겹쳐 보기: 모델 하나만 켠 상태에서 앞선 사이클 최대 '+PREV_CYCLES+'개를 오래될수록 연하게 그림. 기준 사이클을 고르면 그 사이클이 없는 모델은 옛 사이클로 대신하지 않고 「없음」으로 둠.'
 ].filter(Boolean);
 ui.footer.innerHTML=lines.map(text=>`<p>${escapeHtml(text)}</p>`).join('')+[...notes].map(note=>`<p>${escapeHtml(note)}</p>`).join('');
