@@ -34,7 +34,6 @@ const FIELDS=[
 const LEGACY_FIELD_COUNT=6;
 const HOUR_MS=3600*1000;
 // 표준대기 기온감률(K/m). 고도 보정 켜기에서만 쓴다(기본 표출은 보정 없음).
-const LAPSE_RATE=0.0065;
 
 function bytesOf(buffer){
 if(buffer instanceof Uint8Array) return buffer;
@@ -189,22 +188,6 @@ const b=box||BOX;
 return Number.isFinite(lat) && Number.isFinite(lon) && b.south<=lat && lat<=b.north && b.west<=lon && lon<=b.east;
 }
 
-/* 2 m 기온 고도 보정값(°C): 모델 격자가 지점보다 높으면 +. 고도를 모르면 null. */
-function heightCorrection(terrainM,elevationM){
-if(terrainM===null || terrainM===undefined || elevationM===null || elevationM===undefined || elevationM==='') return null;
-const terrain=Number(terrainM),elevation=Number(elevationM);
-if(!Number.isFinite(terrain) || !Number.isFinite(elevation)) return null;
-return (terrain-elevation)*LAPSE_RATE;
-}
-
-/* 보정한 기온과, 보정한 기온을 넘지 않게 한 이슬점. 원래 값이 없으면 null. */
-function correctedPair(t,td,correction){
-const shift=correction||0;
-const temp=t===null || t===undefined?null:t+shift;
-const dew=td===null || td===undefined?null:(temp===null?td:Math.min(td,temp));
-return {t:temp,td:dew};
-}
-
 /* 기온·이슬점(°C)으로 상대습도(%, 물 위 포화, Magnus 식 Alduchov-Eskridge 계수). 100 %를 넘지 않게 자른다. */
 function relativeHumidity(t,td){
 if(t===null || td===null || t===undefined || td===undefined || !Number.isFinite(t) || !Number.isFinite(td)) return null;
@@ -314,36 +297,61 @@ return items.filter(item=>!items.some(other=>other!==item && other.startLead<=it
 (other.endLead-other.startLead)>(item.endLead-item.startLead)));
 }
 
-/* 하루(KST) 최고·최저: 구간 가운데 시각이 그 날에 드는 구간끼리 묶어, 구간이 하루 24시간을 다 채운 날만 낸다.
-   time은 그 구간 안에서 시간별 기온이 가장 높은(낮은) 시각(표시 위치, 없으면 구간 가운데). 구간이 날 경계를 걸치면 가운데 시각이 든 날로 센다(GFS 6시간 묶음). */
+/* 아침 최저·낮 최고(12-19 사용자): KST 하루마다 아침 최저기온은 03:01~09:00, 낮 최고기온은 09:01~18:00 사이 값이다.
+   후보는 그 구간 안 시간별(리드) 기온과, 구간에 통째로 들어가는 모델 극값 구간(tmax/tmin)이다. 모델이 그 구간 끝(18시·09시)까지
+   오지 않았거나 구간 시작이 사이클 시작보다 앞서면 그 날 그 값은 내지 않는다. time은 값이 나온 시각(표시 위치). */
 const KST_MS=9*HOUR_MS;
-function dailyExtremes(windows){
-const days=new Map();
-(windows||[]).forEach(item=>{
-const mid=(item.start+item.end)/2;
-const day=Math.floor((mid+KST_MS)/(24*HOUR_MS))*24*HOUR_MS-KST_MS;
-let entry=days.get(day);
-if(!entry){
-entry={start:day,end:day+24*HOUR_MS,covered:0,max:null,min:null};
-days.set(day,entry);
-}
-entry.covered+=item.end-item.start;
-if(!entry.max || item.max>entry.max.value) entry.max={value:item.max,time:item.maxTime??mid,startLead:item.startLead,endLead:item.endLead};
-if(!entry.min || item.min<entry.min.value) entry.min={value:item.min,time:item.minTime??mid,startLead:item.startLead,endLead:item.endLead};
+const DAY_MS=24*HOUR_MS;
+const PERIODS={min:[3,9],max:[9,18]};
+function periodExtremes(cycle,leads,starts,tmax,tmin,t2m){
+const base=cycleTime(cycle);
+if(!t2m) return [];
+let last=null;
+leads.forEach((lead,k)=>{if(t2m[k]!==null && t2m[k]!==undefined) last=base+lead*HOUR_MS;});
+if(last===null) return [];
+const windows=extremeWindows(cycle,leads,starts,tmax,tmin,t2m);
+const days=[];
+for(let day=Math.floor((base+KST_MS)/DAY_MS)*DAY_MS-KST_MS;day<=last;day+=DAY_MS){
+const entry={start:day,min:null,max:null};
+['min','max'].forEach(kind=>{
+const from=day+PERIODS[kind][0]*HOUR_MS,to=day+PERIODS[kind][1]*HOUR_MS;
+if(from<base || to>last) return;
+const better=kind==='min'?(a,b)=>a<b:(a,b)=>a>b;
+let best=null;
+leads.forEach((lead,k)=>{
+const time=base+lead*HOUR_MS,value=t2m[k];
+if(time<=from || time>to || value===null || value===undefined) return;
+if(!best || better(value,best.value)) best={value,time};
 });
-return [...days.values()].filter(entry=>entry.covered>=24*HOUR_MS).sort((a,b)=>a.start-b.start)
-.map(({covered,...entry})=>entry);
+windows.forEach(item=>{
+if(item.start<from || item.end>to) return;
+const value=item[kind],time=item[kind+'Time'];
+if(!best || better(value,best.value)) best={value,time};
+});
+entry[kind]=best;
+});
+if(entry.min || entry.max) days.push(entry);
+}
+return days;
 }
 
-/* 모델별 사용 사이클: target이 없으면 자료가 있는 최신 사이클, 있으면 target 이하 최신 사이클. */
+/* 모델별 사용 사이클: target이 없으면 자료가 있는 최신 사이클. 있으면 정확히 그 사이클만(없으면 null, 12-19 사용자: 옛 사이클로 대신하지 않는다).
+   previous는 그 바로 앞 사이클. */
 function chooseCycle(modelRecord,target){
 const cycles=Object.keys((modelRecord && modelRecord.cycles)||{})
 .filter(cycle=>Number(modelRecord.cycles[cycle].filled)>0)
 .sort();
-const usable=target?cycles.filter(cycle=>cycle<=target):cycles;
-if(!usable.length) return {cycle:null,previous:null};
-const cycle=usable[usable.length-1];
-return {cycle,previous:usable.length>1?usable[usable.length-2]:null};
+const cycle=target?(cycles.includes(target)?target:null):(cycles[cycles.length-1]||null);
+if(!cycle) return {cycle:null,previous:null};
+const earlier=cycles.filter(other=>other<cycle);
+return {cycle,previous:earlier.length?earlier[earlier.length-1]:null};
+}
+
+/* 겹쳐 볼 앞선 사이클: cycle보다 이른 사이클을 가까운 것부터 count개. */
+function previousCycles(modelRecord,cycle,count){
+return Object.keys((modelRecord && modelRecord.cycles)||{})
+.filter(other=>Number(modelRecord.cycles[other].filled)>0 && other<cycle)
+.sort().reverse().slice(0,count);
 }
 
 function niceStep(span,count){
@@ -650,9 +658,9 @@ objects.set('meteogram/index.json',index);
 return objects;
 }
 
-const api={GRID_MAGIC,DEM_MAGIC,BOX,FIELDS,DEFAULT_TIE_M,HOUR_MS,LAPSE_RATE,heightCorrection,correctedPair,relativeHumidity,zoomWindow,panWindow,
+const api={GRID_MAGIC,DEM_MAGIC,BOX,FIELDS,DEFAULT_TIE_M,HOUR_MS,relativeHumidity,zoomWindow,panWindow,
 parseGridHeader,parseDemHeader,bisectRight,distanceKm,insideGrid,selectPoint,pointRange,decodePoint,
-demOffset,readInt16,insideBox,windSpeed,windDirection,cycleTime,cycleKey,previousLeads,precipBars,extremeWindows,dailyExtremes,chooseCycle,
+demOffset,readInt16,insideBox,windSpeed,windDirection,cycleTime,cycleKey,previousLeads,precipBars,extremeWindows,periodExtremes,chooseCycle,previousCycles,
 niceScale,rangeTicks,zoomRange,obsSeries,obsPrecipBins,encodeGrid,buildSample,SAMPLE_STATIONS};
 
 if(typeof module!=='undefined' && module.exports) module.exports=api;
