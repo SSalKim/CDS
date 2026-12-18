@@ -110,3 +110,71 @@ test('height correction uses the standard lapse rate and keeps dew point at or b
   assert.deepEqual(core.correctedPair(null,-3,1),{t:null,td:-3});
   assert.deepEqual(core.correctedPair(2,-3,null),{t:2,td:-3});
 });
+
+test('grid header carries the 2 m max/min window starts; pre-12-18 six-field files still parse',()=>{
+  const {header}=core.parseGridHeader(gridBlob);
+  assert.deepEqual(header.fields.map(f=>f.name),['t2m','td2m','u10','v10','mslp','precip','tmax','tmin']);
+  assert.deepEqual(header.extreme_start,[null,0,3,null]);
+  const legacy={format:1,model:'gfs',cycle:'2026121300',lat:[34],lon:[126],leads:[0],fields:core.FIELDS.slice(0,6),point_bytes:12};
+  const text=new TextEncoder().encode(JSON.stringify(legacy));
+  const blob=new Uint8Array(12+text.length);
+  blob.set(new TextEncoder().encode(core.GRID_MAGIC));
+  new DataView(blob.buffer).setUint32(8,text.length,true);
+  blob.set(text,12);
+  assert.equal(core.parseGridHeader(blob).header.model,'gfs');
+  const changed={...legacy,fields:[...core.FIELDS.slice(0,5),{name:'gust',unit:'m/s',scale:0.01}]};
+  const other=new TextEncoder().encode(JSON.stringify(changed));
+  const bad=new Uint8Array(12+other.length);
+  bad.set(new TextEncoder().encode(core.GRID_MAGIC));
+  new DataView(bad.buffer).setUint32(8,other.length,true);
+  bad.set(other,12);
+  assert.throws(()=>core.parseGridHeader(bad),/요소가 바뀌었습니다/);
+});
+
+test('2 m max/min windows: nested GFS bucket values drop, ends widen the bar, shift applies',()=>{
+  // GFS: hourly leads inside the 18-24 h bucket (18-19, 18-20, 18-24) and the next bucket's first hour.
+  const leads=[18,19,20,24,25];
+  const starts=[12,18,18,18,24];
+  const t2m=[5,6,7,4,3];
+  const tmax=[8,6.5,7.5,7.9,3.4];
+  const tmin=[1,5.5,5.5,3.8,2.9];
+  const items=core.extremeWindows('2026121300',leads,starts,tmax,tmin,t2m);
+  assert.deepEqual(items.map(i=>[i.startLead,i.endLead]),[[12,18],[18,24],[24,25]]);
+  // 18-24 h: min 3.8 widened by nothing, max 7.9; 24-25 h: min 2.9; start lead 24 has t2m 4 -> max 4.
+  assert.deepEqual(items.map(i=>[i.max,i.min]),[[8,1],[7.9,3.8],[4,2.9]]);
+  assert.equal(new Date(items[1].start).toISOString(),'2026-12-13T18:00:00.000Z');
+  const shifted=core.extremeWindows('2026121300',leads,starts,tmax,tmin,t2m,-0.5);
+  assert.deepEqual(shifted.map(i=>i.max),[7.5,7.4,3.5]);
+  // Leads without a window, and old files without extreme_start, draw nothing.
+  assert.deepEqual(core.extremeWindows('2026121300',leads,null,tmax,tmin,t2m),[]);
+  assert.deepEqual(core.extremeWindows('2026121300',[0,3],[null,0],[null,null],[null,null],[1,2]),[]);
+});
+
+test('sample packs carry 2 m max/min except for AIFS',()=>{
+  const objects=core.buildSample(Date.UTC(2026,11,13,12));
+  const index=objects.get('meteogram/index.json');
+  for(const [model,record] of Object.entries(index.models)){
+    const entry=Object.values(record.cycles)[0];
+    const pack=objects.get(entry.stations);
+    const station=Object.values(pack.stations)[0];
+    const items=core.extremeWindows(pack.cycle,pack.leads,pack.extreme_start,station.tmax,station.tmin,station.t2m);
+    assert.equal(items.length>0,model!=='aifs',model);
+    items.forEach(item=>assert.ok(item.max>=item.min));
+  }
+});
+
+test('daily KST max/min come from windows whose midpoint is in the day, only for full days',()=>{
+  // 3 h windows from 2026-12-12 15 UTC (= 12-13 00 KST) for 27 h: one full KST day plus 3 h.
+  const leads=[],starts=[],tmax=[],tmin=[],t2m=[];
+  for(let lead=15;lead<=42;lead+=3){
+    leads.push(lead);starts.push(lead===15?null:lead-3);t2m.push(0);
+    tmax.push(lead===27?9:lead===42?20:1);tmin.push(lead===21?-7:-1);
+  }
+  const windows=core.extremeWindows('2026121200',leads,starts,tmax,tmin,t2m);
+  const days=core.dailyExtremes(windows);
+  assert.equal(days.length,1);
+  assert.equal(new Date(days[0].start).toISOString(),'2026-12-12T15:00:00.000Z');
+  assert.deepEqual([days[0].max.value,days[0].min.value],[9,-7]);
+  assert.equal(new Date(days[0].max.time).toISOString(),'2026-12-13T01:30:00.000Z');
+  assert.deepEqual(core.dailyExtremes([]),[]);
+});

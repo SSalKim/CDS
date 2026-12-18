@@ -16,8 +16,13 @@ const FIELDS=[
 {name:'u10',unit:'m/s',scale:0.01},
 {name:'v10',unit:'m/s',scale:0.01},
 {name:'mslp',unit:'hPa',scale:0.1},
-{name:'precip',unit:'mm',scale:0.01}
+{name:'precip',unit:'mm',scale:0.01},
+// 2 m 최고·최저기온(12-18): 리드에서 끝나고 헤더 extreme_start[리드]에서 시작하는 모델 자체 구간값. 없을 수 있다.
+{name:'tmax',unit:'degC',scale:0.01,optional:true},
+{name:'tmin',unit:'degC',scale:0.01,optional:true}
 ];
+// 12-18 이전 격자 파일은 앞의 6개 요소만 있다(최고·최저 없음).
+const LEGACY_FIELD_COUNT=6;
 const HOUR_MS=3600*1000;
 // 표준대기 기온감률(K/m). 고도 보정 켜기에서만 쓴다(기본 표출은 보정 없음).
 const LAPSE_RATE=0.0065;
@@ -51,7 +56,8 @@ const result=parseFileHeader(prefix,GRID_MAGIC);
 if(result.header){
 if(result.header.format!==GRID_FORMAT) throw new Error('지원하지 않는 격자 파일 형식');
 const names=(result.header.fields||[]).map(field=>field.name).join(',');
-if(names!==FIELDS.map(field=>field.name).join(',')) throw new Error('격자 파일 요소가 바뀌었습니다');
+const known=[FIELDS,FIELDS.slice(0,LEGACY_FIELD_COUNT)].map(list=>list.map(field=>field.name).join(','));
+if(!known.includes(names)) throw new Error('격자 파일 요소가 바뀌었습니다');
 }
 return result;
 }
@@ -236,6 +242,47 @@ value:bin.missing || bin.covered!==size?null:round(bin.value,2)
 }));
 }
 
+/* 최고·최저기온 구간 목록 {start,end,max,min}(ms, °C). starts[k]는 리드 k 구간의 시작 리드(시간).
+   다른 구간에 들어 있는 구간(GFS 6시간 묶음의 중간값 18-19h, 18-20h …)은 뺀다.
+   모델 진단 방식 차이로 최고가 구간 양 끝 기온보다 조금 낮을 수 있어, 표시값은 끝 기온을 포함하게 넓힌다. */
+function extremeWindows(cycle,leads,starts,tmax,tmin,t2m,shift){
+const base=cycleTime(cycle);
+const add=shift||0;
+const at=new Map(leads.map((lead,k)=>[lead,k]));
+const items=[];
+leads.forEach((lead,k)=>{
+const start=starts&&starts[k];
+const high=tmax&&tmax[k],low=tmin&&tmin[k];
+if(start===null || start===undefined || high===null || high===undefined || low===null || low===undefined) return;
+const ends=[k,at.get(start)].map(i=>i===undefined?null:t2m&&t2m[i]).filter(v=>v!==null && v!==undefined);
+items.push({startLead:start,endLead:lead,start:base+start*HOUR_MS,end:base+lead*HOUR_MS,
+max:round(Math.max(high,...ends)+add,2),min:round(Math.min(low,...ends)+add,2)});
+});
+return items.filter(item=>!items.some(other=>other!==item && other.startLead<=item.startLead && other.endLead>=item.endLead &&
+(other.endLead-other.startLead)>(item.endLead-item.startLead)));
+}
+
+/* 하루(KST) 최고·최저: 구간 가운데 시각이 그 날에 드는 구간끼리 묶어, 구간이 하루 24시간을 다 채운 날만 낸다.
+   time은 최고(최저) 구간의 가운데 시각(표시 위치). 구간이 날 경계를 걸치면 가운데 시각이 든 날로 센다(GFS 6시간 묶음). */
+const KST_MS=9*HOUR_MS;
+function dailyExtremes(windows){
+const days=new Map();
+(windows||[]).forEach(item=>{
+const mid=(item.start+item.end)/2;
+const day=Math.floor((mid+KST_MS)/(24*HOUR_MS))*24*HOUR_MS-KST_MS;
+let entry=days.get(day);
+if(!entry){
+entry={start:day,end:day+24*HOUR_MS,covered:0,max:null,min:null};
+days.set(day,entry);
+}
+entry.covered+=item.end-item.start;
+if(!entry.max || item.max>entry.max.value) entry.max={value:item.max,time:mid,startLead:item.startLead,endLead:item.endLead};
+if(!entry.min || item.min<entry.min.value) entry.min={value:item.min,time:mid,startLead:item.startLead,endLead:item.endLead};
+});
+return [...days.values()].filter(entry=>entry.covered>=24*HOUR_MS).sort((a,b)=>a.start-b.start)
+.map(({covered,...entry})=>entry);
+}
+
 /* 모델별 사용 사이클: target이 없으면 자료가 있는 최신 사이클, 있으면 target 이하 최신 사이클. */
 function chooseCycle(modelRecord,target){
 const cycles=Object.keys((modelRecord && modelRecord.cycles)||{})
@@ -418,16 +465,23 @@ if(k===0) return 0;
 const wet=Math.max(0,Math.sin(lead/18+phase*2)+Math.sin(lead/7+mIndex)*0.4-0.55);
 return round(wet*wet*(lead-leads[k-1])*1.6,2);
 }
+case 6:case 7:{
+if(!header.extreme_start[k]&&header.extreme_start[k]!==0) return NaN;
+const t=values(0,k,j,i),before=values(0,leads.indexOf(header.extreme_start[k]),j,i);
+return f===6?Math.max(t,before)+0.6:Math.min(t,before)-0.6;
+}
 }
 return NaN;
 };
+// 샘플: 3시간 배수 리드마다 직전 3시간 구간(실제 ECMWF·UKMO 3시간 구간과 같은 모양). AIFS는 실제처럼 없음.
+header.extreme_start=leads.map((lead,k)=>model!=='aifs' && k<filledCount && lead>=3 && lead%3===0 && leads.includes(lead-3)?lead-3:null);
 const blob=encodeGrid(header,values);
 const rev=('000000000000'+(Math.floor(time/HOUR_MS)*31+mIndex).toString(16)).slice(-12);
 const gridKey=`meteogram/grid/${model}/${cycle}.${rev}.bin`;
 const packKey=`meteogram/station/${model}/${cycle}.${rev}.json`;
 objects.set(gridKey,blob);
 const parsed=parseGridHeader(blob);
-const pack={format:1,model,cycle,leads,filled:header.filled,fields:FIELDS.map(({name,unit})=>({name,unit})),
+const pack={format:1,model,cycle,leads,filled:header.filled,fields:FIELDS.map(({name,unit})=>({name,unit})),extreme_start:header.extreme_start,
 tie_tolerance_m:DEFAULT_TIE_M,attribution:header.attribution,stations:{}};
 SAMPLE_STATIONS.forEach(station=>{
 if(!insideGrid(parsed.header,station.lat,station.lon)) return;
@@ -459,7 +513,7 @@ return objects;
 
 const api={GRID_MAGIC,DEM_MAGIC,BOX,FIELDS,DEFAULT_TIE_M,HOUR_MS,LAPSE_RATE,heightCorrection,correctedPair,
 parseGridHeader,parseDemHeader,bisectRight,distanceKm,insideGrid,selectPoint,pointRange,decodePoint,
-demOffset,readInt16,insideBox,windSpeed,windDirection,cycleTime,cycleKey,previousLeads,precipBars,chooseCycle,
+demOffset,readInt16,insideBox,windSpeed,windDirection,cycleTime,cycleKey,previousLeads,precipBars,extremeWindows,dailyExtremes,chooseCycle,
 niceScale,encodeGrid,buildSample,SAMPLE_STATIONS};
 
 if(typeof module!=='undefined' && module.exports) module.exports=api;

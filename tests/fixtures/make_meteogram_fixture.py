@@ -4,7 +4,7 @@ from pathlib import Path
 OUT = Path(__file__).resolve().parent
 import numpy as np
 sys.path.insert(0, os.environ['CDS_PUBLIC_CHARTS'])
-from public_charts.meteogram.grid import GridSeries, select_point, FIELD_NAMES
+from public_charts.meteogram.grid import GridSeries, select_point, FIELD_NAMES, REQUIRED_NAMES
 from public_charts.meteogram import dem
 rng = np.random.default_rng(7)
 lat = np.round(np.arange(34.0, 35.01, 0.25), 5)
@@ -16,7 +16,10 @@ leads = [0, 3, 6, 12]
 g = GridSeries('gfs', '2026121300', lat, lon, leads, terrain, land, meta={'tie_tolerance_m': 50.0})
 for k, lead in enumerate(leads):
     if lead == 12: break
-    g.set_lead(lead, {n: rng.normal(5, 10, size=terrain.shape) for n in FIELD_NAMES})
+    fields = {n: rng.normal(5, 10, size=terrain.shape) for n in REQUIRED_NAMES}
+    if lead:  # 2 m max/min over the interval since the previous lead (none at lead 0)
+        fields.update(tmax=fields['t2m'] + 1.5, tmin=fields['t2m'] - 1.5, extreme_start=leads[k - 1])
+    g.set_lead(lead, fields)
 blob = g.encode()
 open(OUT / 'meteogram_grid.bin', 'wb').write(blob)
 r = random.Random(3)
