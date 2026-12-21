@@ -123,25 +123,5 @@ body.meteogram-page-body{
 .mg-ens-band.max{fill:#ef4444;fill-opacity:.3;}
 .mg-ens-band.min{fill:#3b82f6;fill-opacity:.3;}
 .mg-label-backdrop{fill:#fff;fill-opacity:.78;}
-/* 이 지점에서 최근 잘 맞은 모델(12-22) */
-.mg-fit{flex:none;display:flex;align-items:baseline;gap:2px 14px;padding:5px 12px;border-bottom:1px solid var(--mg-line);background:#fff;font-size:12px;}
-.mg-fit[hidden]{display:none;}
-.mg-fit b{font-weight:800;white-space:nowrap;}
-.mg-fit small,.mg-fit-wait{color:var(--mg-muted);font-size:11px;font-weight:500;}
-.mg-fit-rows{flex:1 1 0;min-width:0;}
-.mg-fit-row{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 16px;}
-.mg-fit-row+.mg-fit-row{margin-top:3px;}
-.mg-fit em{font-style:normal;font-weight:700;color:var(--mg-muted);white-space:nowrap;}
-.mg-fit-item{display:inline-flex;align-items:baseline;gap:5px;white-space:nowrap;}
-.mg-fit-model{font-weight:700;}
-.mg-fit-model i{display:inline-block;width:10px;height:4px;border-radius:2px;margin-right:4px;vertical-align:middle;}
-.mg-fit-model sup{margin-left:1px;color:var(--mg-muted);font-size:10px;line-height:0;}
-.mg-fit-key{margin-left:auto;white-space:nowrap;}
-@media (max-width:640px){
-  .mg-fit{flex-wrap:wrap;padding:5px 8px;}
-  .mg-fit-rows{order:3;flex:0 0 100%;}
-  .mg-fit-row{gap:2px 0;}
-  .mg-fit-row em,.mg-fit-row>.mg-fit-wait{flex:0 0 100%;}
-  .mg-fit-item{flex:0 0 58%;}
-  .mg-fit-item:nth-of-type(odd){flex-basis:42%;}
-}
+/* 그래프 제목 줄 오른쪽 끝: 이 지점에서 최근 예측력이 높은 모델(12-22) */
+.mg-fit{font-size:11px;font-weight:700;fill:#1e293b;}

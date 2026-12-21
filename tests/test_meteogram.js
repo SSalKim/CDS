@@ -235,8 +235,8 @@ test('station fit: no order before enough dates, the best model and those as goo
   const file=objects.get('verify/stations.json');
   const [near,middle,far]=core.stationFit(file,'47108');
   assert.deepEqual([near.label,middle.label,far.label],['1~3일','4~7일','8~10일']);
-  assert.deepEqual(near.elements.t2m,{best:'aifs',close:['ecmwf']});
-  assert.deepEqual(near.elements.wind,{best:'gfs',close:['aifs','ecmwf','cmc']});
+  assert.deepEqual(near.elements.t2m,{best:'aifs',second:'ecmwf'});
+  assert.deepEqual(near.elements.wind,{best:'gfs',second:'aifs'});
   assert.deepEqual(middle.elements.rain,{periods:3});
   assert.equal(far.ready,false);
   assert.deepEqual([far.days,far.need,far.readyOn],[8,14,'20261228']);

@@ -593,7 +593,7 @@ return [...bins.values()].sort((a,b)=>a.end-b.end)
 
 /* 지점별 최근 잘 맞은 모델(12-22 사용자): R2 verify/stations.json(생산 저장소 verify/station_scores.py)에서 한 지점만
    화면에 쓸 모양으로 바꾼다. 예보 기간(1~3일·4~7일·8~10일)마다 자료가 min_days일 찰 때까지는 순위 없이 지금 일수와
-   예상 날짜(KST YYYYMMDD)만 낸다. best는 1위, close는 1위와 차이가 뚜렷하지 않은 다른 모델이다.
+   예상 날짜(KST YYYYMMDD)만 낸다. best는 1위, second는 1위와 차이가 뚜렷하지 않을 때의 2위다.
    corrected면 기온 요소는 고도 보정한 값의 순위(*_corrected)를 쓴다. */
 function stationFit(file,id,corrected){
 if(!file || file.format!==1 || !file.groups) return null;
@@ -610,7 +610,7 @@ if(!item.order){
 out.elements[name]={periods:item.periods};
 return;
 }
-out.elements[name]={best:item.order[0],close:item.order.filter((model,k)=>k>0 && item.near[k])};
+out.elements[name]={best:item.order[0],second:item.near[1]?item.order[1]:null};
 });
 return out;
 });
