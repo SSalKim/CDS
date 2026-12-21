@@ -53,9 +53,9 @@ const ELEMENTS=[
 {id:'wind850',title:'850 hPa 바람',short:'U850',tip:'knots',knots:true,unit:'',barbsOnly:true,u:'u850',v:'v850'},
 {id:'t700',title:'700 hPa 기온',short:'T700',tip:'℃',unit:'°C',minSpan:6,field:'t700'},
 {id:'z500',title:'500 hPa 고도',short:'Z500',tip:'gpm',unit:'gpm',minSpan:60,digits:0,field:'z500'},
-{id:'precip',title:'강수 6H·누적',short:'6H강수(누적)',tip:'mm',unit:'막대 mm/6h, 선 누적 mm',on:true,bars:'rain',acc:true,zero:true,minSpan:2},
+{id:'precip',title:'강수 6H·누적',short:'6H강수',accShort:'누적강수',tip:'mm',unit:'막대 mm/6h, 선 누적 mm',on:true,bars:'rain',acc:true,zero:true,minSpan:2},
 // 적설(12-21 사용자): 일기도와 같은 매뉴얼 SR 식으로 강수·기온·습도·850 hPa 기온에서 계산(meteogram-core snowWindows). OBS는 3시간 신적설.
-{id:'snow',title:'적설 6H·누적',short:'6H적설(누적)',tip:'cm',unit:'막대 cm/6h, 선 누적 cm',bars:'snow',acc:true,zero:true,minSpan:1}
+{id:'snow',title:'적설 6H·누적',short:'6H적설',accShort:'누적적설',tip:'cm',unit:'막대 cm/6h, 선 누적 cm',bars:'snow',acc:true,zero:true,minSpan:1}
 ];
 
 // 값 표(툴팁) 열 순서(12-19 사용자): 지상 요소, 6H강수, 등압면 요소.
@@ -1249,12 +1249,16 @@ const k=series.times.indexOf(time);
 return k<0?-1:k;
 }
 
-function tooltipCell(element,s,k,time){
+function tooltipCell(element,s,k,time,part){
 if(element.bars){
 const bar=barsFor(element,s).find(item=>item.start<time && time<=item.end);
-if(!bar || bar.value===null) return '-';
-const total=element.acc?accFor(element,s).find(point=>point.time===bar.end):null;
-return total&&total.value!==null?`${fixed(bar.value,1)} (${fixed(total.value,1)})`:fixed(bar.value,1);
+if(!bar) return '-';
+// 6시간 합과 누적은 칸을 나눠 적는다(12-21 사용자). 누적은 그 6시간 구간이 끝난 시각의 값.
+if(part==='acc'){
+const total=accFor(element,s).find(point=>point.time===bar.end);
+return total&&total.value!==null?fixed(total.value,1):'-';
+}
+return bar.value===null?'-':fixed(bar.value,1);
 }
 if(k<0) return '-';
 if(element.barbsOnly){
@@ -1268,17 +1272,20 @@ return fixed(valueOf(element,s,k),element.digits??1);
 
 function showTooltip(time,event,svg){
 const shown=TIP_ORDER.map(id=>ELEMENTS.find(element=>element.id===id)).filter(element=>state.show.has(element.id));
+// 강수·적설은 6H와 누적을 따로 한 칸씩.
+const columns=shown.flatMap(element=>element.acc?[{element,part:'bar',head:element.short},{element,part:'acc',head:element.accShort}]
+:[{element,head:element.short}]);
 const rows=state.visible.filter(s=>s.role==='current').map(s=>{
 const k=valueAt(s,time);
 const lead=s.obs?'':`<small>+${(time-C.cycleTime(s.cycle))/HOUR}h</small>`;
 const day=state.ext&&state.show.has('t2m')?periodsOf(s).find(item=>item.start<=time && time<item.start+24*HOUR):null;
 const extreme=state.ext&&state.show.has('t2m')?`<td class="mg-ext mg-ext-min">${day&&day.min?fixed(day.min.value,1):'-'}</td><td class="mg-ext mg-ext-max">${day&&day.max?fixed(day.max.value,1):'-'}</td>`:'';
 return `<tr><th><i style="background:${s.info.color}"></i>${escapeHtml(s.info.name)}${lead}</th>`+
-shown.map(element=>`<td>${tooltipCell(element,s,k,time)}</td>`).join('')+extreme+'</tr>';
+columns.map(column=>`<td>${tooltipCell(column.element,s,k,time,column.part)}</td>`).join('')+extreme+'</tr>';
 }).join('');
 const extra=state.ext&&state.show.has('t2m');
-const head=shown.map(element=>`<th>${element.short}</th>`).join('')+(extra?'<th class="mg-ext-min">아침최저</th><th class="mg-ext-max">낮최고</th>':'');
-const units=shown.map(element=>`<th class="mg-tip-unit">${element.tip||''}</th>`).join('')+(extra?'<th class="mg-tip-unit">℃</th><th class="mg-tip-unit">℃</th>':'');
+const head=columns.map(column=>`<th>${column.head}</th>`).join('')+(extra?'<th class="mg-ext-min">아침최저</th><th class="mg-ext-max">낮최고</th>':'');
+const units=columns.map(column=>`<th class="mg-tip-unit">${column.element.tip||''}</th>`).join('')+(extra?'<th class="mg-tip-unit">℃</th><th class="mg-tip-unit">℃</th>':'');
 ui.tooltip.innerHTML=`<div class="mg-tip-time">${formatKst(time)}</div><table><thead><tr><th></th>${head}</tr><tr><th></th>${units}</tr></thead><tbody>${rows}</tbody></table>`;
 ui.tooltip.hidden=false;
 // 툴팁은 스크롤하는 그래프 창 안에 있으므로 스크롤한 만큼 더해 위치를 잡는다.
