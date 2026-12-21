@@ -1,0 +1,32 @@
+name: Publish probe (temporary, never merged)
+on:
+  push:
+    branches: [typhoon-push-checked]
+permissions:
+  contents: write
+  checks: write
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with: {path: tool, sparse-checkout: publish_data.py, sparse-checkout-cone-mode: false, persist-credentials: false}
+      - uses: actions/checkout@v4
+        with: {path: work, ref: ci-probe, sparse-checkout: /README*, sparse-checkout-cone-mode: false}
+      - working-directory: work
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          mkdir -p data; echo "{\"run\": $GITHUB_RUN_ID}" > data/ci_probe.json
+          git add --sparse data/ci_probe.json; git commit -qm "Probe data commit"
+          if git push origin HEAD:ci-probe; then echo "RESULT plain push accepted (bad)"; exit 1; else echo "RESULT plain push refused"; fi
+          python -B ../tool/publish_data.py --branch ci-probe
+          sha=$(git rev-parse HEAD)
+          gh api "repos/$GITHUB_REPOSITORY/commits/$sha/check-runs" --jq '.check_runs[]|"RESULT "+.name+" "+.conclusion+" app="+(.app.id|tostring)'
+          echo "RESULT remote $(git ls-remote origin refs/heads/ci-probe | cut -c1-7) local ${sha:0:7}"
+          echo "RESULT leftovers $(git ls-remote origin 'refs/heads/bot-data/*' | wc -l)"
+          echo "x" > README_probe.md; git add --sparse README_probe.md; git commit -qm "Probe code commit"
+          if python -B ../tool/publish_data.py --branch ci-probe; then echo "RESULT code accepted (bad)"; exit 1; else echo "RESULT code refused"; fi
