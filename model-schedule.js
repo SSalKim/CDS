@@ -1,9 +1,11 @@
 (function(global){
 'use strict';
 
-// UTC 기준 예상 공개 시간대. KMA와 R2 이미지 시각(2026-11-20..23)에서 구했다:
+// UTC 기준 예상 공개 시간대의 기본값. KMA와 R2 이미지 시각(2026-11-20..23)에서 구했다:
 // 시작 = 첫 리드 시각의 중앙값, 끝 = 마지막 리드의 가장 늦은 시각. 둘 다 5분 단위로 올려
 // 예상이 이르기보다 늦게 틀리도록 한다.
+// 생산 쪽이 최근 2일 실측(R2의 status/schedule.json: 시작·끝 모두 중앙값, 5분 단위 올림)을
+// 올리면 그 값이 이 기본값을 대신한다(12-21).
 // 각 런은 실제 자료로 확인한다: R2 런은 뷰어가 가진 스냅숏(과 HEAD 요청으로 얻은
 // 업로드 시각)으로, KMA 런은 첫 리드나 마지막 리드 이미지를 불러와서 확인한다.
 const KMA_BASE='https://dmdw.kma.go.kr/map/data/CHT';
@@ -71,6 +73,20 @@ const leadRange=leads=>leads.split('~').map(Number);
 const dayMinute=ms=>Math.floor((ms%86400000)/MINUTE);
 const nowMs=()=>global.CDSPublicCharts?.clockNow?.()??Date.now();
 
+// 생산 쪽이 기록한 최근 2일 실측 시간대: {'ecmwf|00|252~360|self':{start:'08:05',end:'08:20',samples:4}}.
+// 표본이 MEASURED_MIN_SAMPLES 이상인 행만 기본값을 바꾼다.
+const SCHEDULE_KEY='status/schedule.json';
+const SCHEDULE_STALE=2*DAY*MINUTE;
+const MEASURED_MIN_SAMPLES=1;
+let measured=null;
+function measuredWindow(name,cycle,leads,source){
+const entry=measured?.[`${name}|${pad(cycle)}|${leads}|${source}`];
+if(!entry || !(entry.samples>=MEASURED_MIN_SAMPLES) || !/^\d\d:\d\d$/.test(entry.start||'') || !/^\d\d:\d\d$/.test(entry.end||'')) return null;
+return [entry.start,entry.end];
+}
+function setMeasured(windows){measured=windows&&typeof windows==='object'?windows:null;}
+function measuredActive(){return Boolean(measured&&Object.values(measured).some(entry=>entry?.samples>=MEASURED_MIN_SAMPLES));}
+
 function windows(){
 const rows=[];
 for(const entry of SCHEDULE){
@@ -80,10 +96,11 @@ start:hour*60+entry.hourly.start,end:hour*60+entry.hourly.end,hourly:true});
 continue;
 }
 for(const [cycle,leads,source,start,end,checks={}] of entry.runs){
-let from=minutes(start),to=minutes(end);
+const real=measuredWindow(source==='kma'?entry.status:entry.id,cycle,leads,source);
+let from=minutes(real?real[0]:start),to=minutes(real?real[1]:end);
 if(to<from) to+=DAY;
 const kind=source==='self'?'public':'kma';
-rows.push({model:entry.model,id:entry.id,kma:entry.kma,status:source==='kma'?entry.status:undefined,cycle,leads,source,start:from,end:to,
+rows.push({model:entry.model,id:entry.id,kma:entry.kma,status:source==='kma'?entry.status:undefined,cycle,leads,source,start:from,end:to,measured:Boolean(real),
 firstCheck:checks.first||kind,lastCheck:checks.last||kind,after:checks.after==='kma'?entry.status:undefined});
 }
 }
@@ -161,6 +178,19 @@ const status=await response.json();
 const at=Date.parse(status?.generated_at);
 if(status?.schema!==1 || !Number.isFinite(at) || now-at>RELEASE_STALE || typeof status.runs!=='object') return null;
 return status.runs;
+}catch{return null;}
+}
+
+async function loadSchedule(now){
+const origin=global.CDSPublicCharts?.getR2Base?.();
+if(!origin) return null;
+try{
+const response=await fetch(origin+SCHEDULE_KEY,{cache:'no-store',credentials:'omit'});
+if(!response.ok) return null;
+const status=await response.json();
+const at=Date.parse(status?.generated_at);
+if(status?.schema!==1 || !Number.isFinite(at) || now-at>SCHEDULE_STALE || typeof status.windows!=='object') return null;
+return status.windows;
 }catch{return null;}
 }
 
@@ -276,7 +306,9 @@ return {...estimate,state:now<run.startMs?'next':now<run.endMs?'live':'done'};
 async function resolveStates(now){
 const store=global.CDSPublicCharts;
 const ctx={publicFresh:false,releases:null,window:LATE_WINDOW};
-const [loaded,releases]=await Promise.all([Promise.resolve(store?.load?.()).catch(()=>null),loadReleases(now)]);
+const [loaded,releases,schedule]=await Promise.all([Promise.resolve(store?.load?.()).catch(()=>null),loadReleases(now),
+loadSchedule(now)]);
+setMeasured(schedule);
 ctx.publicFresh=loaded?.ok===true && store.getSource?.()==='r2';
 ctx.releases=releases;
 // 생산 쪽 기록이 있으면 KMA 이미지를 불러올 필요가 없으므로 지연을 더 오래 지켜본다.
@@ -613,7 +645,8 @@ sources.append(element('i','schedule-key is-kma'),document.createTextNode('기�
 element('i','schedule-key is-self'),document.createTextNode('자체생산'));
 const cycles=element('span','schedule-legend-group');
 for(const cycle of [0,6,12,18]) cycles.append(element('mark','schedule-mark c'+pad(cycle),pad(cycle)+'Z'));
-legend.append(sources,cycles,element('span','schedule-legend-note','최근 4일 실측 기준'));
+const legendNote=element('span','schedule-legend-note','');
+legend.append(sources,cycles,legendNote);
 
 dialog.append(header,filterBar,boardWrap,tabs,timelinePanel,tableWrap,legend);
 
@@ -630,6 +663,7 @@ detail.textContent=row.hourly
 
 function render(){
 const now=nowMs();
+legendNote.textContent=measuredActive()?'최근 2일 실측 기준':'기본 시간표(11월 실측)';
 modeButtons.forEach(button=>button.setAttribute('aria-pressed',String(button.textContent===mode)));
 for(const [value,button] of Object.entries(tabButtons)) button.setAttribute('aria-selected',String(value===tab));
 cycleButtons.forEach(({value,button})=>button.setAttribute('aria-pressed',String(value===filters.cycle)));
@@ -676,5 +710,5 @@ node.onclick=open;
 return node;
 }
 
-global.CDSModelSchedule={button,open,windows,occurrences,resolveStates,boardRows,SCHEDULE};
+global.CDSModelSchedule={button,open,windows,occurrences,resolveStates,boardRows,SCHEDULE,setMeasured,measuredActive};
 })(window);
