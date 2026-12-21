@@ -930,10 +930,11 @@ max=Math.max(max,mark.max);
 }));
 }
 const ensembleLabels=element.extremes && state.ext && state.extTarget.ensemble && state.extTarget.ensemble.length && max>min;
-if(ensembleLabels){
-// 종합 값 글자가 그래프 안에 들어오도록 글자 높이만큼 위아래 여백을 둔다(세 줄이면 그래프도 키운다).
-const room=state.extLayout==='stack'?36:14;
-plot+=state.extLayout==='stack'?56:0;
+if(element.extremes && state.ext && max>min){
+// ▲▼ 값 글자가 그래프 안에 들어오도록 글자 높이만큼 위아래 여백을 둔다(종합 세 줄이면 그래프도 키운다).
+const stack=ensembleLabels && state.extLayout==='stack';
+const room=stack?36:14;
+plot+=stack?56:0;
 const pad=(max-min)*room/(plot-2*room);
 max+=pad;
 min-=pad;
@@ -941,7 +942,8 @@ min-=pad;
 const height=top+plot+6;
 const empty=min===Infinity;
 // 그래프를 키운 경우(종합 값 세 줄) 눈금을 늘려 자료 범위에 더 가깝게 맞춘다.
-const auto=element.fixed?fixedScale(element.fixed,compact?3:5):C.niceScale(min,max,compact?3:(plot>140?6:4),{zero:element.zero,minSpan:element.minSpan,fallbackMin:0,fallbackMax:element.minSpan||1});
+const auto=element.fixed?fixedScale(element.fixed,compact?3:5):element.extremes&&!empty?tightScale(min,max,element.minSpan,compact?3:(plot>140?6:4))
+:C.niceScale(min,max,compact?3:(plot>140?6:4),{zero:element.zero,minSpan:element.minSpan,fallbackMin:0,fallbackMax:element.minSpan||1});
 // Shift+휠로 확대한 y 범위(자동 범위보다 넓어지면 자동으로 돌아간다)
 let scale=auto;
 const zoomed=state.yView[element.id];
@@ -1099,6 +1101,14 @@ if(bars) out+=`<path class="mg-ens-bar" d="${bars}"/>`;
 if(up) out+=`<path class="mg-extreme mg-ens" d="${up}" fill="#c81e1e"/>`;
 if(down) out+=`<path class="mg-extreme mg-ens" d="${down}" fill="#2357d6"/>`;
 return out;
+}
+
+/* 지상기온 세로축(12-21 사용자): 눈금 단위로 바깥까지 넓히지 않고 보이는 자료 범위(극값 글자 자리 포함)에 4%만 더한다. */
+function tightScale(min,max,minSpan,count){
+let lo=min,hi=max;
+if(minSpan && hi-lo<minSpan){const mid=(lo+hi)/2;lo=mid-minSpan/2;hi=mid+minSpan/2;}
+const pad=(hi-lo)*0.04;
+return C.rangeTicks(lo-pad,hi+pad,count);
 }
 
 function fixedScale([min,max],count){
