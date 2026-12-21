@@ -12,7 +12,7 @@ aifs:{name:'AIFS',color:'#f472b6'},
 gfs:{name:'GFS',color:'#16a34a'},
 aigfs:{name:'AIGFS',color:'#84cc16'},
 cmc:{name:'CMC',color:'#0891b2'},
-ukmo:{name:'UKUM',color:'#ca8a04'},
+ukmo:{name:'UKUM',color:'#2563eb'},
 icon:{name:'ICON',color:'#9333ea'},
 kim:{name:'KIM_GDAPS',color:'#f97316'}
 };

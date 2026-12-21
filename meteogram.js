@@ -16,7 +16,7 @@ const MODEL_ORDER=['obs','kim','ukmo','ecmwf','aifs','gfs','aigfs','cmc','icon']
 const MODEL_INFO={
 obs:{name:'OBS',short:'OBS',color:'#111827'},
 kim:{name:'KIM_GDAPS',short:'KIM',color:'#f97316'},
-ukmo:{name:'UKUM',short:'UKUM',color:'#ca8a04'},
+ukmo:{name:'UKUM',short:'UKUM',color:'#2563eb'},
 ecmwf:{name:'ECMWF',short:'ECMWF',color:'#e11d2e'},
 aifs:{name:'AIFS',short:'AIFS',color:'#f472b6'},
 gfs:{name:'GFS',short:'GFS',color:'#16a34a'},
@@ -28,6 +28,7 @@ function infoOf(model){
 return MODEL_INFO[model]||{name:model.toUpperCase(),short:model.toUpperCase().slice(0,5),color:'#475569'};
 }
 const OBS_KEY=day=>`verify/obs/asos/${day}.json.gz`;
+const TASTAT_KEY=day=>`verify/obs/tastat/${day}.json.gz`;
 const PRECIP_HOURS=6;
 const SHOW_STORE='cdsMeteogramShow';
 const RULE_TEXT={
@@ -42,6 +43,8 @@ const ELEMENTS=[
 {id:'t2m',title:'지상기온',short:'기온',tip:'℃',unit:'°C',on:true,minSpan:6,extremes:true,value:(s,k)=>pairAt(s,k).t},
 {id:'rh',title:'지상습도',short:'습도',tip:'%',unit:'%',on:true,fixed:[0,100],estimated:true,digits:0,value:(s,k)=>s.rh[k]},
 {id:'td2m',title:'지상 이슬점온도',short:'이슬점',tip:'℃',unit:'°C',minSpan:6,estimated:true,value:(s,k)=>pairAt(s,k).td},
+// 습구온도(12-21 사용자): 기온·이슬점과 지점 기압(해면기압을 격자·지점 고도로 환산)으로 계산.
+{id:'tw',title:'지상 습구온도',short:'습구',tip:'℃',unit:'°C',minSpan:6,estimated:true,value:(s,k)=>s.tw?s.tw[k]:null},
 {id:'wind10',title:'10 m 바람',short:'바람',tip:'m/s',unit:'',on:true,barbsOnly:true,u:'u10',v:'v10'},
 {id:'mslp',title:'해면기압',short:'기압',tip:'hPa',unit:'hPa',on:true,minSpan:10,field:'mslp'},
 {id:'t925',title:'925 hPa 기온',short:'T925',tip:'℃',unit:'°C',minSpan:6,field:'t925'},
@@ -50,11 +53,13 @@ const ELEMENTS=[
 {id:'wind850',title:'850 hPa 바람',short:'U850',tip:'knots',knots:true,unit:'',barbsOnly:true,u:'u850',v:'v850'},
 {id:'t700',title:'700 hPa 기온',short:'T700',tip:'℃',unit:'°C',minSpan:6,field:'t700'},
 {id:'z500',title:'500 hPa 고도',short:'Z500',tip:'gpm',unit:'gpm',minSpan:60,digits:0,field:'z500'},
-{id:'precip',title:'강수 6H',short:'6H강수',tip:'mm',unit:'mm/6h',on:true,bars:true,zero:true,minSpan:2}
+{id:'precip',title:'강수 6H·누적',short:'6H강수(누적)',tip:'mm',unit:'막대 mm/6h, 선 누적 mm',on:true,bars:'rain',acc:true,zero:true,minSpan:2},
+// 적설(12-21 사용자): 일기도와 같은 매뉴얼 SR 식으로 강수·기온·습도·850 hPa 기온에서 계산(meteogram-core snowWindows). OBS는 3시간 신적설.
+{id:'snow',title:'적설 6H·누적',short:'6H적설(누적)',tip:'cm',unit:'막대 cm/6h, 선 누적 cm',bars:'snow',acc:true,zero:true,minSpan:1}
 ];
 
 // 값 표(툴팁) 열 순서(12-19 사용자): 지상 요소, 6H강수, 등압면 요소.
-const TIP_ORDER=['t2m','rh','td2m','wind10','mslp','precip','t925','wind925','t850','wind850','t700','z500'];
+const TIP_ORDER=['t2m','rh','td2m','tw','wind10','mslp','precip','snow','t925','wind925','t850','wind850','t700','z500'];
 
 function initialShow(){
 const known=new Set(ELEMENTS.map(element=>element.id));
@@ -94,7 +99,10 @@ show:null,
 yView:{},
 scales:{},
 ext:params.get('ext')!=='0',
-extModel:params.get('extm')||'auto',
+// 극값 표시: ens(모델 종합 최고·평균·최저, 12-21 사용자), all(전체 값 없이) 또는 모델 하나. 옛 주소의 auto는 ens로.
+extModel:!params.get('extm')||params.get('extm')==='auto'?'ens':params.get('extm'),
+// 종합 값 글자 배치(12-21 사용자: 세 줄 쌓기). extl=line이면 「최고 / 평균 / 최저」 한 줄.
+extLayout:params.get('extl')==='line'?'line':'stack',
 zoom:null,
 location:null,
 series:[],
@@ -246,10 +254,35 @@ for(let day=Math.floor(start/(24*HOUR))*24*HOUR;day<=end;day+=24*HOUR) days.push
 const files=await Promise.all(days.map(day=>cached(state.caches.obs,day,()=>state.store.gzJson(OBS_KEY(day)).catch(()=>null))));
 const obs=C.obsSeries(files,station.stn);
 if(!obs.times.length) return {...base,missing:'관측 자료 없음'};
-const series={...base,times:obs.times,rn:obs.rn,values:{t2m:obs.t2m,td2m:obs.td2m,mslp:obs.mslp,u10:obs.u10,v10:obs.v10}};
+const series={...base,times:obs.times,rn:obs.rn,sd3:obs.sd3,from:start,values:{t2m:obs.t2m,td2m:obs.td2m,mslp:obs.mslp,u10:obs.u10,v10:obs.v10}};
 series.rh=series.times.map((time,k)=>C.relativeHumidity(obs.t2m[k],obs.td2m[k]));
+const z=Number(station.elevation_m);
+series.tw=series.times.map((time,k)=>C.wetBulb(obs.t2m[k],obs.td2m[k],C.stationPressure(obs.mslp[k],obs.t2m[k],Number.isFinite(z)?z:null)));
 series.lastTime=obs.times[obs.times.length-1];
+series.obsPeriods=await loadObsPeriods(station,start);
 return series;
+}
+
+/* 관측 아침최저·낮최고(12-21 사용자): 기상청 일 기온 통계(sts_ta, KST 날짜 파일)의 MRNG_TMN·DYTM_TMX와 발생 시각.
+   끝난 날만 있다. periodExtremes와 같은 모양 [{start,min:{value,time},max:{value,time}}]. */
+async function loadObsPeriods(station,start){
+const days=[];
+for(let day=Math.floor((start+KST)/(24*HOUR))*24*HOUR;day<=Date.now()+KST;day+=24*HOUR) days.push(C.cycleKey(day).slice(0,8));
+const files=await Promise.all(days.map(day=>cached(state.caches.obs,'tastat'+day,()=>state.store.gzJson(TASTAT_KEY(day)).catch(()=>null))));
+const key=String(Number(station.stn));
+const periods=[];
+files.forEach((record,n)=>{
+const row=record&&record.stations&&record.stations[key];
+if(!row) return;
+const columns=record.columns||[];
+const get=name=>row[columns.indexOf(name)];
+const dayStart=Date.UTC(Number(days[n].slice(0,4)),Number(days[n].slice(4,6))-1,Number(days[n].slice(6,8)))-KST;
+const at=hhmm=>typeof hhmm==='string'&&/^\d{4}$/.test(hhmm)?dayStart+(Number(hhmm.slice(0,2))*60+Number(hhmm.slice(2)))*60000:null;
+const mark=(value,time)=>Number.isFinite(value)&&time!==null?{value,time}:null;
+const entry={start:dayStart,min:mark(get('mrng_tmn'),at(get('mrng_time'))),max:mark(get('dytm_tmx'),at(get('dytm_time')))};
+if(entry.min||entry.max) periods.push(entry);
+});
+return periods;
 }
 
 function finish(series){
@@ -259,6 +292,12 @@ series.speed=series.leads.map((lead,k)=>C.windSpeed(series.values.u10[k],series.
 series.direction=series.leads.map((lead,k)=>C.windDirection(series.values.u10[k],series.values.v10[k]));
 // 상대습도는 모델 격자의 기온·이슬점 그대로로 계산한다(고도 보정은 기온에만 하므로 습도에 섞지 않는다).
 series.rh=series.leads.map((lead,k)=>C.relativeHumidity(series.values.t2m[k],series.values.td2m[k]));
+const z=series.grid&&Number.isFinite(series.grid.terrain_m)?series.grid.terrain_m:null;
+series.tw=series.leads.map((lead,k)=>{
+const t=series.values.t2m[k];
+return C.wetBulb(t,series.values.td2m[k],C.stationPressure(series.values.mslp[k],t,z));
+});
+series.snow=C.snowWindows(series.leads,series.values.precip,series.values.t2m,series.values.td2m,series.values.t850);
 let last=null;
 series.leads.forEach((lead,k)=>{if(series.values.t2m[k]!==null && series.values.t2m[k]!==undefined) last=lead;});
 series.lastLead=last;
@@ -269,7 +308,7 @@ return series;
 
 /* KST 하루마다 아침 최저(03:01~09:00)·낮 최고(09:01~18:00). 자료가 없으면 빈 목록. */
 function periodsOf(series){
-if(series.obs) return [];
+if(series.obs) return series.obsPeriods||[];
 if(!series.periodCache){
 series.periodCache=C.periodExtremes(series.cycle,series.leads,series.extremeStart,
 series.values.tmax,series.values.tmin,series.values.t2m);
@@ -551,7 +590,8 @@ const shown=ELEMENTS.filter(element=>state.show.has(element.id)).map(element=>el
 if(shown!==defaults) next.set('show',shown);
 if(state.prev) next.set('prev','1');
 if(!state.ext) next.set('ext','0');
-if(state.extModel!=='auto') next.set('extm',state.extModel);
+if(state.extModel!=='ens') next.set('extm',state.extModel);
+if(state.extLayout!=='stack') next.set('extl',state.extLayout);
 const query=next.toString();
 history.replaceState(null,'',location.pathname+(query?'?'+query:''));
 }
@@ -619,20 +659,24 @@ showStatus(failed,Boolean(failed));
 renderAll();
 }
 
-/* 극값(▲▼ 와 값)을 보일 모델. 하나만 켜면 그 모델, 여러 개면 고른 모델(자동은 ECMWF, 없으면 맨 앞 모델), 「전체」는 모두 값 없이. */
+/* 극값(▲▼ 와 값)을 보일 모델. 하나만 켜면 그 모델, 여러 개면 「모델 종합」(켜진 모델들의 날별 최고·평균·최저,
+   12-21 사용자)이 기본이고, 「전체」는 모두 값 없이, 모델을 고르면 그 모델만. */
 function extremeTarget(list){
 const models=list.filter(s=>!s.obs && s.role==='current');
 if(models.length===1) return {models:new Set([models[0].model]),labels:true};
 if(state.extModel==='all') return {models:new Set(models.map(s=>s.model)),labels:false};
-const chosen=models.find(s=>s.model===state.extModel)||(state.extModel==='auto'?models.find(s=>s.model==='ecmwf')||models[0]:null);
+if(state.extModel==='ens'){
+return {models:new Set(),labels:true,ensemble:C.ensembleExtremes(models.map(s=>periodsOf(s)))};
+}
+const chosen=models.find(s=>s.model===state.extModel);
 return {models:new Set(chosen?[chosen.model]:[]),labels:true};
 }
 
 function fillExtModel(){
 const models=orderSeries(visibleSeries()).filter(s=>!s.obs && s.role==='current').map(s=>s.model);
 ui.extModelField.hidden=models.length<2;
-const options=[['auto','자동(ECMWF)'],['all','전체(값 없이)'],...models.map(model=>[model,infoOf(model).name])];
-if(state.extModel!=='auto' && state.extModel!=='all' && !models.includes(state.extModel)) state.extModel='auto';
+const options=[['ens','모델 종합(최고·평균·최저)'],['all','전체(값 없이)'],...models.map(model=>[model,infoOf(model).name])];
+if(state.extModel!=='ens' && state.extModel!=='all' && !models.includes(state.extModel)) state.extModel='ens';
 ui.extModel.replaceChildren(...options.map(([value,text])=>el('option',{value,text,selected:value===state.extModel})));
 }
 
@@ -672,7 +716,13 @@ return list.sort((a,b)=>rank(a.model)-rank(b.model) || (a.age||0)-(b.age||0));
 
 function timeDomain(list){
 const current=list.filter(series=>series.role==='current' && !series.obs);
-if(!current.length) return null;
+if(!current.length){
+// OBS만 켠 경우(12-21 사용자): 마지막 관측에서 「기간」만큼 거슬러 올라가 보인다.
+const obs=list.find(series=>series.obs && series.times && series.times.length);
+if(!obs) return null;
+const end=obs.times[obs.times.length-1];
+return {start:end-state.days*24*HOUR,end,obsOnly:true};
+}
 const start=Math.min(...current.map(series=>series.times[0]));
 const latest=Math.max(...current.map(series=>series.times[series.times.length-1]));
 // 관측이 있으면 예보 시작 전 12시간쯤을 함께 보인다(12-19 사용자).
@@ -680,7 +730,24 @@ const past=list.some(series=>series.obs && series.times && series.times.length)?
 return {start:start-past,end:Math.min(latest,start+state.days*24*HOUR)};
 }
 
+/* OBS만 켠 경우 「기간」만큼의 관측이 없으면 더 앞의 관측 파일을 읽어 다시 그린다(12-21 사용자). */
+function widenObs(){
+if(state.widening || !state.location || state.off.has('obs')) return;
+if(visibleSeries().some(s=>!s.obs && s.role==='current')) return;
+const obs=state.series.find(s=>s.obs && !s.missing);
+const want=Date.now()-state.days*24*HOUR-HOUR;
+if(!obs || obs.from<=want) return;
+state.widening=true;
+const seq=state.loadSeq;
+loadObs(state.location,want).then(next=>{
+if(seq!==state.loadSeq || next.missing) return;
+state.series=state.series.map(s=>s===obs?next:s);
+renderAll();
+}).catch(()=>{}).finally(()=>{state.widening=false;});
+}
+
 function renderCharts(){
+widenObs();
 const list=orderSeries(visibleSeries());
 hideTooltip();
 const domain=timeDomain(list);
@@ -696,7 +763,9 @@ const compact=width<640;
 state.full=domain;
 const view=domain;
 ui.zoomReset.hidden=!Object.keys(state.yView).length;
-const frame={width,left:compact?40:50,right:compact?8:14,start:view.start,end:view.end};
+// 누적 꺾은선(강수·적설)의 오른쪽 세로축 자리
+const rightAxis=shown.some(element=>element.acc);
+const frame={width,left:compact?40:50,right:rightAxis?(compact?30:40):(compact?8:14),start:view.start,end:view.end};
 frame.x=time=>frame.left+(time-frame.start)/(frame.end-frame.start)*(frame.width-frame.left-frame.right);
 frame.time=x=>frame.start+(x-frame.left)/(frame.width-frame.left-frame.right)*(frame.end-frame.start);
 state.frame=frame;
@@ -747,13 +816,29 @@ out+=`<text class="mg-hour" x="${frame.x(time).toFixed(1)}" y="${height-5}" text
 return out+'</svg>';
 }
 
-function precipFor(series){
-if(series.obs) return C.obsPrecipBins(series.times,series.rn,PRECIP_HOURS);
-return C.precipBars(series.cycle,series.leads,series.values.precip,PRECIP_HOURS);
+/* 6시간 막대(강수 mm 또는 적설 cm). 시리즈마다 한 번만 계산한다. */
+function barsFor(element,series){
+const kind=element.bars===true?'rain':element.bars;
+series.barCache=series.barCache||{};
+if(!series.barCache[kind]){
+if(kind==='snow') series.barCache[kind]=series.obs?C.obsSnowBins(series.times,series.sd3||[],PRECIP_HOURS)
+:C.precipBars(series.cycle,series.snow.leads,series.snow.values,PRECIP_HOURS);
+else series.barCache[kind]=series.obs?C.obsPrecipBins(series.times,series.rn,PRECIP_HOURS)
+:C.precipBars(series.cycle,series.leads,series.values.precip,PRECIP_HOURS);
+}
+return series.barCache[kind];
+}
+
+/* 누적 꺾은선 점(모델은 예보 시작부터, 관측은 읽은 첫 구간부터) */
+function accFor(element,series){
+const kind=(element.bars===true?'rain':element.bars)+'Acc';
+series.barCache=series.barCache||{};
+if(!series.barCache[kind]) series.barCache[kind]=C.accumulate(barsFor(element,series));
+return series.barCache[kind];
 }
 
 function hasData(element,s,frame){
-if(element.bars) return precipFor(s).some(item=>item.value!==null && item.end>frame.start && item.start<frame.end);
+if(element.bars) return barsFor(element,s).some(item=>item.value!==null && item.end>frame.start && item.start<frame.end);
 if(element.barbsOnly) return s.times.some((time,k)=>time>=frame.start && time<=frame.end && windAt(s,element,k).speed!==null);
 return s.times.some((time,k)=>time>=frame.start && time<=frame.end && valueOf(element,s,k)!==null);
 }
@@ -808,15 +893,15 @@ return out+'</svg>';
 }
 
 function panelSvg(element,list,frame,compact){
-const top=18,plot=compact?92:118;
-const height=top+plot+6;
+const top=18;
+let plot=compact?92:118;
 const series=element.bars?list.filter(s=>s.role==='current'):list;
 let min=Infinity,max=-Infinity;
 const bars=new Map();
 const labels=[];
 series.forEach(s=>{
 if(element.bars){
-const items=precipFor(s);
+const items=barsFor(element,s);
 bars.set(s,items);
 items.forEach(item=>{if(item.value!==null && item.end>frame.start && item.start<frame.end){max=Math.max(max,item.value);min=Math.min(min,item.value);}});
 return;
@@ -827,7 +912,7 @@ if(value===null || time<frame.start || time>frame.end) return;
 min=Math.min(min,value);
 max=Math.max(max,value);
 });
-if(element.extremes && state.ext && s.role==='current' && !s.obs && state.extTarget.models.has(s.model)){
+if(element.extremes && state.ext && s.role==='current' && (s.obs || state.extTarget.models.has(s.model))){
 periodsOf(s).forEach(day=>{
 [day.max,day.min].forEach(mark=>{
 if(!mark || mark.time<frame.start || mark.time>frame.end) return;
@@ -837,8 +922,26 @@ max=Math.max(max,mark.value);
 });
 }
 });
+if(element.extremes && state.ext && state.extTarget.ensemble){
+state.extTarget.ensemble.forEach(day=>[day.max,day.min].forEach(mark=>{
+if(!mark || mark.time<frame.start || mark.time>frame.end) return;
+min=Math.min(min,mark.min);
+max=Math.max(max,mark.max);
+}));
+}
+const ensembleLabels=element.extremes && state.ext && state.extTarget.ensemble && state.extTarget.ensemble.length && max>min;
+if(ensembleLabels){
+// 종합 값 글자가 그래프 안에 들어오도록 글자 높이만큼 위아래 여백을 둔다(세 줄이면 그래프도 키운다).
+const room=state.extLayout==='stack'?36:14;
+plot+=state.extLayout==='stack'?56:0;
+const pad=(max-min)*room/(plot-2*room);
+max+=pad;
+min-=pad;
+}
+const height=top+plot+6;
 const empty=min===Infinity;
-const auto=element.fixed?fixedScale(element.fixed,compact?3:5):C.niceScale(min,max,compact?3:4,{zero:element.zero,minSpan:element.minSpan,fallbackMin:0,fallbackMax:element.minSpan||1});
+// 그래프를 키운 경우(종합 값 세 줄) 눈금을 늘려 자료 범위에 더 가깝게 맞춘다.
+const auto=element.fixed?fixedScale(element.fixed,compact?3:5):C.niceScale(min,max,compact?3:(plot>140?6:4),{zero:element.zero,minSpan:element.minSpan,fallbackMin:0,fallbackMax:element.minSpan||1});
 // Shift+휠로 확대한 y 범위(자동 범위보다 넓어지면 자동으로 돌아간다)
 let scale=auto;
 const zoomed=state.yView[element.id];
@@ -849,6 +952,15 @@ else scale=C.rangeTicks(zoomed.min,zoomed.max,compact?3:4);
 state.scales[element.id]={min:scale.min,max:scale.max,top,plot,bars:Boolean(element.bars)};
 const y=value=>top+plot-(value-scale.min)/(scale.max-scale.min)*plot;
 const right=frame.width-frame.right;
+let acc=null;
+if(element.acc){
+let accMax=0;
+series.forEach(s=>accFor(element,s).forEach(point=>{
+if(point.value!==null && point.time>=frame.start && point.time<=frame.end+6*HOUR) accMax=Math.max(accMax,point.value);
+}));
+const accScale=C.niceScale(0,accMax,compact?3:4,{zero:true,minSpan:element.minSpan*2,fallbackMin:0,fallbackMax:element.minSpan*2});
+acc={scale:accScale,y:value=>top+plot-(value-accScale.min)/(accScale.max-accScale.min)*plot};
+}
 let out=`<svg class="mg-panel" data-panel="${element.id}" width="${frame.width}" height="${height}" role="img" aria-label="${element.title}">`;
 out+=`<defs><clipPath id="mgClip-${element.id}"><rect x="${frame.left}" y="${top}" width="${right-frame.left}" height="${plot}"/></clipPath></defs>`;
 out+=panelTitle(element,frame,empty?' <tspan class="mg-unit">자료 없음</tspan>':'');
@@ -858,6 +970,10 @@ if(value<scale.min-1e-9 || value>scale.max+1e-9) return;
 const py=y(value).toFixed(1);
 out+=`<line class="mg-grid" x1="${frame.left}" x2="${right}" y1="${py}" y2="${py}"/>`;
 out+=`<text class="mg-ytick" x="${frame.left-4}" y="${(Number(py)+3.5).toFixed(1)}" text-anchor="end">${formatTick(value,scale.step)}</text>`;
+});
+if(acc) acc.scale.ticks.forEach(value=>{
+if(value<acc.scale.min-1e-9 || value>acc.scale.max+1e-9) return;
+out+=`<text class="mg-ytick mg-acc-tick" x="${right+4}" y="${(acc.y(value)+3.5).toFixed(1)}" text-anchor="start">${formatTick(value,acc.scale.step)}</text>`;
 });
 out+=`<rect class="mg-frame" x="${frame.left}" y="${top}" width="${right-frame.left}" height="${plot}"/>`;
 out+=`<g clip-path="url(#mgClip-${element.id})">`;
@@ -869,9 +985,21 @@ if(item.value===null || item.value<=0 || item.end<=frame.start || item.start>=fr
 const x0=frame.x(item.start),x1=frame.x(item.end);
 const w=(x1-x0)/n;
 const barTop=y(item.value);
-out+=`<rect x="${(x0+slot*w+0.4).toFixed(1)}" y="${barTop.toFixed(1)}" width="${Math.max(0.8,w-0.8).toFixed(1)}" height="${(y(0)-barTop).toFixed(1)}" fill="${s.info.color}"/>`;
+out+=`<rect x="${(x0+slot*w+0.4).toFixed(1)}" y="${barTop.toFixed(1)}" width="${Math.max(0.8,w-0.8).toFixed(1)}" height="${(y(0)-barTop).toFixed(1)}" fill="${s.info.color}"${element.acc?' fill-opacity="0.75"':''}/>`;
 });
 });
+if(acc){
+// 누적은 막대 위에 꺾은선으로(오른쪽 축). 관측이 맨 위.
+series.slice().reverse().forEach(s=>{
+let path='',open=false;
+accFor(element,s).forEach(point=>{
+if(point.value===null){open=false;return;}
+path+=`${open?'L':'M'}${frame.x(point.time).toFixed(1)} ${acc.y(point.value).toFixed(1)}`;
+open=true;
+});
+if(path) out+=`<path class="mg-line mg-acc${s.obs?' obs':''}" d="${path}" stroke="${s.info.color}"/>`;
+});
+}
 }
 else{
 // 관측이 맨 위에 오도록 모델 순서의 거꾸로 그린다.
@@ -882,9 +1010,9 @@ let path='',dots='',open=false,lastDot=-Infinity,lastTime=null;
 const r=compact?1.5:1.8;
 s.times.forEach((time,k)=>{
 const value=valueOf(element,s,k);
-// 관측은 3시간 넘게 비면 선을 끊는다.
-if(value===null || (s.obs && lastTime!==null && time-lastTime>3*HOUR)){open=false;}
+// 빈 리드는 건너뛰어 잇고(등압면은 CMC·ICON 6시간, KIM·UKUM 3시간 간격, 12-21), 관측은 3시간·모델은 12시간 넘게 비면 끊는다.
 if(value===null) return;
+if(lastTime!==null && time-lastTime>(s.obs?3:12)*HOUR) open=false;
 const px=frame.x(time),py=y(value);
 path+=`${open?'L':'M'}${px.toFixed(1)} ${py.toFixed(1)}`;
 open=true;
@@ -900,33 +1028,77 @@ if(dots) out+=`<path class="mg-dot" d="${dots}" fill="${s.info.color}"/>`;
 if(element.extremes && state.ext){
 // 아침 최저 ▼·낮 최고 ▲: 값이 나온 시각에 모델 색으로. 직전 사이클·관측은 그리지 않는다. 모델이 하나일 때는 값도 적는다.
 const r=compact?3.6:4.2;
-series.filter(s=>s.role==='current' && !s.obs && state.extTarget.models.has(s.model)).slice().reverse().forEach(s=>{
+// 관측(OBS)도 기상청 일 기온 통계의 아침최저·낮최고를 ▲▼와 값으로 찍는다(12-21 사용자).
+series.filter(s=>s.role==='current' && (s.obs || state.extTarget.models.has(s.model))).slice().reverse().forEach(s=>{
+const withLabels=state.extTarget.labels || s.obs;
 let up='',down='';
 periodsOf(s).forEach(day=>{
 if(day.max && day.max.time>=frame.start && day.max.time<=frame.end){
 const x=frame.x(day.max.time),py=y(day.max.value);
 up+=`M${x.toFixed(1)} ${(py-r).toFixed(1)}L${(x+r).toFixed(1)} ${(py+r*0.8).toFixed(1)}L${(x-r).toFixed(1)} ${(py+r*0.8).toFixed(1)}Z`;
-if(state.extTarget.labels) labels.push({x,y:py-r-3,text:fixed(day.max.value,1),color:s.info.color});
+if(withLabels) labels.push({x,y:py-r-3,text:fixed(day.max.value,1),color:s.info.color});
 }
 if(day.min && day.min.time>=frame.start && day.min.time<=frame.end){
 const x=frame.x(day.min.time),py=y(day.min.value);
 down+=`M${x.toFixed(1)} ${(py+r).toFixed(1)}L${(x+r).toFixed(1)} ${(py-r*0.8).toFixed(1)}L${(x-r).toFixed(1)} ${(py-r*0.8).toFixed(1)}Z`;
-if(state.extTarget.labels) labels.push({x,y:py+r+11,text:fixed(day.min.value,1),color:s.info.color});
+if(withLabels) labels.push({x,y:py+r+11,text:fixed(day.min.value,1),color:s.info.color});
 }
 });
 if(up||down) out+=`<path class="mg-extreme" d="${up}${down}" fill="${s.info.color}"/>`;
 });
+if(state.extTarget.ensemble) out+=ensembleMarks(state.extTarget.ensemble,frame,y,r,labels);
 }
 }
 out+='</g>';
 // 값 글자는 그래프 안쪽 가장자리를 조금 넘어도 보이게 클립 밖에 그린다.
+labels.filter(label=>label.backdrop).forEach(box=>{
+if(box.x+box.width/2<frame.left+8 || box.x+box.width/2>right-8) return;
+out+=`<rect class="mg-label-backdrop" x="${box.x.toFixed(1)}" y="${box.y.toFixed(1)}" width="${box.width.toFixed(1)}" height="${box.height.toFixed(1)}" rx="3"/>`;
+});
 labels.forEach(label=>{
-if(label.x<frame.left+8 || label.x>right-8 || label.y<top-2 || label.y>top+plot+10) return;
-out+=`<text class="mg-extreme-value" x="${label.x.toFixed(1)}" y="${label.y.toFixed(1)}" text-anchor="middle" fill="${label.color}">${label.text}</text>`;
+if(label.backdrop) return;
+if(label.x<frame.left+8 || label.x>right-8 || label.y<top+3 || label.y>top+plot+10) return;
+out+=`<text class="mg-extreme-value" x="${label.x.toFixed(1)}" y="${label.y.toFixed(1)}" text-anchor="${label.anchor||'middle'}" fill="${label.color}"${label.weight?` font-weight="${label.weight}"`:''}${label.size?` style="font-size:${label.size}px"`:''}>${label.text}</text>`;
 });
 out+=`<line class="mg-cross" x1="0" x2="0" y1="${top}" y2="${top+plot}" visibility="hidden"/>`;
 out+=`<rect class="mg-hit" x="${frame.left}" y="0" width="${right-frame.left}" height="${height}"/>`;
 return out+'</svg>';
+}
+
+/* 모델 종합 ▲▼: 평균 위치에 표시, 세로 막대는 최저~최고. 값은 「최고 / 평균 / 최저」 한 줄 또는 세 줄(state.extLayout).
+   ▲(낮최고)는 막대 위, ▼(아침최저)는 막대 아래에 적는다. */
+function ensembleMarks(days,frame,y,r,labels){
+let bands='',bars='',up='',down='';
+days.forEach(day=>{
+[['max',day.max],['min',day.min]].forEach(([kind,mark])=>{
+if(!mark || mark.time<frame.start || mark.time>frame.end) return;
+const x=frame.x(mark.time),py=y(mark.mean),top=y(mark.max),bottom=y(mark.min);
+// 최저~최고 퍼짐을 옅은 띠로 칠하고 가운데 막대를 긋는다(12-21 사용자: 퍼진 날이 바로 보이게).
+bands+=`<rect class="mg-ens-band ${kind}" x="${(x-6).toFixed(1)}" y="${top.toFixed(1)}" width="12" height="${Math.max(1,bottom-top).toFixed(1)}" rx="2"/>`;
+bars+=`M${x.toFixed(1)} ${top.toFixed(1)}V${bottom.toFixed(1)}M${(x-5).toFixed(1)} ${top.toFixed(1)}h10M${(x-5).toFixed(1)} ${bottom.toFixed(1)}h10`;
+if(kind==='max') up+=`M${x.toFixed(1)} ${(py-r).toFixed(1)}L${(x+r).toFixed(1)} ${(py+r*0.8).toFixed(1)}L${(x-r).toFixed(1)} ${(py+r*0.8).toFixed(1)}Z`;
+else down+=`M${x.toFixed(1)} ${(py+r).toFixed(1)}L${(x+r).toFixed(1)} ${(py-r*0.8).toFixed(1)}L${(x-r).toFixed(1)} ${(py-r*0.8).toFixed(1)}Z`;
+const values=[fixed(mark.max,1),fixed(mark.mean,1),fixed(mark.min,1)];
+// 낮최고는 붉은 계열, 아침최저는 푸른 계열. 평균은 진하고 굵게, 최고·최저는 같은 옅은 색, 세 줄 모두 11px(12-21 사용자).
+const shades=kind==='max'?['#e88a8a','#a31515','#e88a8a']:['#82aef0','#1742b8','#82aef0'];
+const color=shades[1];
+if(state.extLayout==='stack'){
+// 표시 오른쪽에 위에서부터 최고·평균·최저(평균 줄이 ▲▼ 높이).
+// 위에서부터 최고·평균·최저. 낮최고는 막대 위, 아침최저는 막대 아래.
+const first=kind==='max'?top-4-2*11:bottom+11;
+// 세 줄 뒤에 반투명 흰 바탕을 깔아 모델 선과 겹쳐도 읽히게 한다.
+const wide=Math.max(...values.map(text=>text.length))*6.4+6;
+labels.push({backdrop:true,x:x-wide/2,y:first-10,width:wide,height:3*11+3});
+values.forEach((text,n)=>labels.push({x,y:first+n*11,text,color:shades[n],weight:n===1?800:600,size:11}));
+}
+else labels.push({x,y:kind==='max'?top-4:bottom+11,text:values.join(' / '),color});
+});
+});
+let out=bands;
+if(bars) out+=`<path class="mg-ens-bar" d="${bars}"/>`;
+if(up) out+=`<path class="mg-extreme mg-ens" d="${up}" fill="#c81e1e"/>`;
+if(down) out+=`<path class="mg-extreme mg-ens" d="${down}" fill="#2357d6"/>`;
+return out;
 }
 
 function fixedScale([min,max],count){
@@ -1069,8 +1241,10 @@ return k<0?-1:k;
 
 function tooltipCell(element,s,k,time){
 if(element.bars){
-const bar=precipFor(s).find(item=>item.start<time && time<=item.end);
-return bar&&bar.value!==null?fixed(bar.value,1):'-';
+const bar=barsFor(element,s).find(item=>item.start<time && time<=item.end);
+if(!bar || bar.value===null) return '-';
+const total=element.acc?accFor(element,s).find(point=>point.time===bar.end):null;
+return total&&total.value!==null?`${fixed(bar.value,1)} (${fixed(total.value,1)})`:fixed(bar.value,1);
 }
 if(k<0) return '-';
 if(element.barbsOnly){
@@ -1087,13 +1261,13 @@ const shown=TIP_ORDER.map(id=>ELEMENTS.find(element=>element.id===id)).filter(el
 const rows=state.visible.filter(s=>s.role==='current').map(s=>{
 const k=valueAt(s,time);
 const lead=s.obs?'':`<small>+${(time-C.cycleTime(s.cycle))/HOUR}h</small>`;
-const day=state.ext&&state.show.has('t2m')&&!s.obs?periodsOf(s).find(item=>item.start<=time && time<item.start+24*HOUR):null;
-const extreme=state.ext&&state.show.has('t2m')?`<td class="mg-ext">${day&&day.min?fixed(day.min.value,1):'-'}</td><td class="mg-ext">${day&&day.max?fixed(day.max.value,1):'-'}</td>`:'';
+const day=state.ext&&state.show.has('t2m')?periodsOf(s).find(item=>item.start<=time && time<item.start+24*HOUR):null;
+const extreme=state.ext&&state.show.has('t2m')?`<td class="mg-ext mg-ext-min">${day&&day.min?fixed(day.min.value,1):'-'}</td><td class="mg-ext mg-ext-max">${day&&day.max?fixed(day.max.value,1):'-'}</td>`:'';
 return `<tr><th><i style="background:${s.info.color}"></i>${escapeHtml(s.info.name)}${lead}</th>`+
 shown.map(element=>`<td>${tooltipCell(element,s,k,time)}</td>`).join('')+extreme+'</tr>';
 }).join('');
 const extra=state.ext&&state.show.has('t2m');
-const head=shown.map(element=>`<th>${element.short}</th>`).join('')+(extra?'<th>아침최저</th><th>낮최고</th>':'');
+const head=shown.map(element=>`<th>${element.short}</th>`).join('')+(extra?'<th class="mg-ext-min">아침최저</th><th class="mg-ext-max">낮최고</th>':'');
 const units=shown.map(element=>`<th class="mg-tip-unit">${element.tip||''}</th>`).join('')+(extra?'<th class="mg-tip-unit">℃</th><th class="mg-tip-unit">℃</th>':'');
 ui.tooltip.innerHTML=`<div class="mg-tip-time">${formatKst(time)}</div><table><thead><tr><th></th>${head}</tr><tr><th></th>${units}</tr></thead><tbody>${rows}</tbody></table>`;
 ui.tooltip.hidden=false;
@@ -1166,10 +1340,12 @@ if(state.location&&state.location.type==='point'&&state.location.elevationSource
 const lines=[
 `격자 선택: 둘러싼 4개 격자 중 육지 격자에서 지점 고도와 차이가 가장 작은 격자(차이 ${C.DEFAULT_TIE_M} m 이내는 같다고 보고 가까운 격자), 모두 바다면 가장 가까운 격자.`,
 '기온은 모델 격자 값 그대로(고도 보정 없음). 모델 격자 고도는 모델 카드에서 확인. 지상습도는 모델 격자의 기온·이슬점으로 계산.',
-'바람은 바람깃(kt, 반깃 5·깃 10·삼각기 50). 강수는 UTC 00·06·12·18시로 끝나는 6시간 합(구간이 다 차야 표시).',
-'OBS는 기상청 ASOS 매시 관측(해면기압 PS, 강수는 매시 또는 겨울철 3시간 합을 6시간으로 합침). 검증 자료를 모을 때 함께 받으므로 최근 몇 시간은 늦게 보일 수 있음.',
+'바람은 바람깃(kt, 반깃 5·깃 10·삼각기 50). 강수·적설 막대는 UTC 00·06·12·18시로 끝나는 6시간 합(구간이 다 차야 표시), 꺾은선은 예보 시작(관측은 읽은 첫 구간)부터의 누적(오른쪽 축).',
+'습구온도는 기온·이슬점과 지점 기압(해면기압을 모델 격자·관측 지점 고도로 환산)으로 건습계 식을 풀어 계산.',
+'모델 적설은 일기도와 같은 기상청 매뉴얼 적설비(SR) 식: 3시간 창(리드 간격이 6시간이면 6시간 창)의 강수에 창 끝 기온·습도·850 hPa 기온으로 정한 SR을 곱함(3시간 환산 강도). 850 hPa 기온이 없는 모델·리드는 비움.',
+'OBS는 기상청 ASOS 매시 관측(해면기압 PS, 강수는 매시 또는 겨울철 3시간 합을 6시간으로 합침, 적설은 3시간 신적설 합). 아침최저·낮최고는 기상청 일 기온 통계(끝난 날만). 검증 자료를 모을 때 함께 받으므로 최근 몇 시간은 늦게 보일 수 있음.',
 'AIGFS 지상습도·이슬점은 모델이 2 m 습도를 내지 않아 1000·925·850 hPa 습도로 추정한 값(점선).',
-state.ext&&state.show.has('t2m')?'▼▲는 KST 하루마다 아침 최저기온(03:01~09:00)·낮 최고기온(09:01~18:00): 그 구간의 시간별 기온과, 구간에 통째로 들어가는 모델 극값 구간(ECMWF 3시간·144시간 뒤 6시간, GFS 6시간 묶음, UKMO 1·3·6시간, CMC·ICON·KIM 원자료 구간) 중 가장 낮은·높은 값을 그 값이 나온 시각에 표시. 구간 끝까지 예보가 있는 날만 표시. 표시 모델은 「극값 표시」에서 고름(모델이 하나면 그 모델, 값도 적음). 모든 모델의 값은 마우스를 올리면 나오는 표의 아침최저·낮최고 열에서 봄. AIFS·AIGFS는 시간별 값에서만 고름(6시간 간격).':'',
+state.ext&&state.show.has('t2m')?'▼▲는 KST 하루마다 아침 최저기온(03:01~09:00)·낮 최고기온(09:01~18:00): 그 구간의 시간별 기온과, 구간에 통째로 들어가는 모델 극값 구간(ECMWF 3시간·144시간 뒤 6시간, GFS 6시간 묶음, UKMO 1·3·6시간, CMC·ICON·KIM 원자료 구간) 중 가장 낮은·높은 값을 그 값이 나온 시각에 표시. 구간 끝까지 예보가 있는 날만 표시. 여러 모델을 켜면 기본은 「모델 종합」: 날마다 켜진 모델들의 평균에 ▲▼, 세로 막대는 최저~최고, 값은 위부터 최고·평균·최저. 「극값 표시」에서 한 모델이나 전체(값 없이)로 바꿀 수 있음(모델이 하나면 그 모델, 값도 적음). 모든 모델의 값은 마우스를 올리면 나오는 표의 아침최저·낮최고 열에서 봄. AIFS·AIGFS는 시간별 값에서만 고름(6시간 간격).':'',
 '직전 사이클 겹쳐 보기: 모델 하나만 켠 상태에서 앞선 사이클 최대 '+PREV_CYCLES+'개를 오래될수록 연하게 그림. 기준 사이클을 고르면 그 사이클이 없는 모델은 옛 사이클로 대신하지 않고 「없음」으로 둠.'
 ].filter(Boolean);
 ui.footer.innerHTML=lines.map(text=>`<p>${escapeHtml(text)}</p>`).join('')+[...notes].map(note=>`<p>${escapeHtml(note)}</p>`).join('');

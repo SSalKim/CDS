@@ -195,6 +195,108 @@ const es=x=>Math.exp(17.625*x/(x+243.04));
 return Math.max(0,Math.min(100,100*es(td)/es(t)));
 }
 
+/* 지상 습구온도(°C, 12-21 사용자): 건구 t·이슬점 td(°C)와 지점 기압 p(hPa)로 건습계 식
+   e(td) = es(tw) - 6.6e-4·(1+1.15e-3·tw)·p·(t-tw)를 이분법으로 푼다(Magnus 포화수증기압). */
+function wetBulb(t,td,p){
+if(![t,td,p].every(Number.isFinite)) return null;
+const es=x=>6.112*Math.exp(17.67*x/(x+243.5));
+const dew=Math.min(td,t);
+const e=es(dew);
+const f=tw=>es(tw)-6.6e-4*(1+1.15e-3*tw)*p*(t-tw)-e;
+let lo=dew-0.5,hi=t;
+if(f(lo)>0) return round(dew,2);
+for(let n=0;n<40;n++){
+const mid=(lo+hi)/2;
+if(f(mid)>0) hi=mid; else lo=mid;
+}
+return (lo+hi)/2;
+}
+
+/* 해면기압(hPa)·기온(°C)·고도(m)로 지점 기압(hPa): 표준 감률 0.0065 K/m의 정역학 식. 고도를 모르면 해면기압 그대로. */
+function stationPressure(mslp,t,z){
+if(!Number.isFinite(mslp)) return null;
+if(!Number.isFinite(z) || !Number.isFinite(t)) return mslp;
+return mslp*Math.pow(1-0.0065*z/(t+0.0065*z+273.15),5.257);
+}
+
+/* 적설(cm) 창 목록(12-21 사용자: 6H적설·누적적설). 일기도와 같은 기상청 매뉴얼 SR 식(생산 저장소
+   public_charts/diagnostics.py snow_ratio, 3시간 환산 강도, 자연로그)을 3시간 창에 쓴다(리드 간격이 6시간이면 6시간 창).
+   창의 강수는 창 안 리드 강수의 합, 기온·습도·850 hPa 기온은 창 끝 값(850 hPa는 리드 사이 시간 선형 보간).
+   일기도의 SR 계산 방식이 바뀌면(기상청 답변 대기, 12-21) 여기도 함께 바꾼다.
+   반환 {leads:[0, 창 끝 리드...], values:[0, 창 적설 cm...]} — precipBars(cycle,leads,values,6)로 6시간 합을 낸다. */
+function snowWindows(leads,precip,t2m,td2m,t850){
+const value=(list,k)=>list && Number.isFinite(list[k])?list[k]:null;
+const known=leads.map((lead,k)=>value(t850,k)===null?null:{lead,value:t850[k]}).filter(Boolean);
+const t850At=lead=>{
+const exact=known.find(item=>item.lead===lead);
+if(exact) return exact.value;
+let before=null,after=null;
+known.forEach(item=>{if(item.lead<lead) before=item; else if(after===null && item.lead>lead) after=item;});
+if(!before || !after || after.lead-before.lead>12) return null;
+return before.value+(after.value-before.value)*(lead-before.lead)/(after.lead-before.lead);
+};
+const out={leads:[leads[0]],values:[0]};
+let windowStart=leads[0],rain=0,missing=false;
+for(let k=1;k<leads.length;k++){
+const step=leads[k]-leads[k-1];
+const size=step>=6?6:3;
+const r=value(precip,k);
+if(r===null) missing=true; else rain+=r;
+if(leads[k]%size!==0 && k<leads.length-1) continue;
+const hours=leads[k]-windowStart;
+const t=value(t2m,k),rh=relativeHumidity(value(t2m,k),value(td2m,k)),tu=t850At(leads[k]);
+let depth=null;
+if(!missing && t!==null && rh!==null && tu!==null) depth=snowDepth(rain,t,rh,tu,hours);
+out.leads.push(leads[k]);
+out.values.push(depth);
+windowStart=leads[k];
+rain=0;
+missing=false;
+}
+return out;
+}
+
+/* diagnostics.surface_snow_possible + snow_ratio (매뉴얼 p88): 깊이 cm = 강수 mm × SR / 10. */
+function snowDepth(rain,t,rh,t850,hours){
+if(!(rain>0)) return 0;
+const possible=(rh>=75 && t<=0.9 && rh<(-100/13)*t+102.5) || (t>0.9 && rh<(-100/13)*t+89.5) || (t<=0.9 && rh<75);
+if(!possible) return 0;
+const a=t850>-8?(t>0?-2.912:-3.688):(t>0?-3.235:-3.738);
+const b=t850>-8?(t>0?9.4944:14.914):(t>0?11.203:20.784);
+const ratio=Math.max(a*Math.log(Math.max(rain*3/Math.max(1,hours),1e-12))+b,0);
+return rain*ratio/10;
+}
+
+/* 6시간 막대 목록 → 누적 꺾은선 점 [{time,value}]: 첫 막대 시작에서 0, 막대 끝마다 합. 빈 막대에서 끊는다(null). */
+function accumulate(bars){
+const points=[];
+let total=0,open=false;
+bars.forEach(bar=>{
+if(bar.value===null){
+if(open) points.push({time:bar.end,value:null});
+open=false;
+return;
+}
+if(!open && !points.length) points.push({time:bar.start,value:0});
+total+=bar.value;
+points.push({time:bar.end,value:round(total,2)});
+open=true;
+});
+return points;
+}
+
+/* 관측 3시간 신적설(sd3, cm, 3·6·9… KST 시각)을 UTC binHours 구간으로 합친다. 구간에 관측 시각이 하나도 없으면 null. */
+function obsSnowBins(times,sd3,binHours){
+const size=binHours*HOUR_MS;
+const bins=new Map();
+times.forEach((time,k)=>{
+const end=Math.ceil(time/size)*size;
+if(!bins.has(end)) bins.set(end,{start:end-size,end,sum:0,count:0});
+if(sd3[k]!==null && sd3[k]!==undefined){bins.get(end).sum+=sd3[k];bins.get(end).count+=1;}
+});
+return [...bins.values()].sort((a,b)=>a.end-b.end).map(bin=>({start:bin.start,end:bin.end,value:bin.count?round(bin.sum,2):null}));
+}
+
 /* 시간 창 확대·축소: center를 고정점으로 factor배(>1 축소, <1 확대). 전체 범위와 최소 폭 안으로 맞춘다. */
 function zoomWindow(view,full,center,factor,minSpan){
 const span=Math.min(full.end-full.start,Math.max(minSpan||0,(view.end-view.start)*factor));
@@ -335,6 +437,30 @@ if(entry.min || entry.max) days.push(entry);
 return days;
 }
 
+/* 여러 모델의 아침최저·낮최고 종합(12-21 사용자: 극값 표시 [최고-평균-최저]).
+   lists: 모델마다 periodExtremes 결과. KST 날짜(start)마다 kind별 {max,mean,min,time,count}.
+   두 모델 이상이 그 날 값을 낼 때만 낸다. time은 모델 발생 시각의 평균(정시로 반올림). */
+function ensembleExtremes(lists){
+const byDay=new Map();
+lists.forEach(list=>(list||[]).forEach(day=>{
+if(!byDay.has(day.start)) byDay.set(day.start,{min:[],max:[]});
+const slot=byDay.get(day.start);
+['min','max'].forEach(kind=>{if(day[kind] && Number.isFinite(day[kind].value)) slot[kind].push(day[kind]);});
+}));
+return [...byDay.entries()].sort((a,b)=>a[0]-b[0]).map(([start,slot])=>{
+const entry={start,min:null,max:null};
+['min','max'].forEach(kind=>{
+const items=slot[kind];
+if(items.length<2) return;
+const values=items.map(item=>item.value);
+const mean=values.reduce((a,b)=>a+b,0)/values.length;
+const time=Math.round(items.reduce((a,item)=>a+item.time,0)/items.length/HOUR_MS)*HOUR_MS;
+entry[kind]={max:Math.max(...values),mean,min:Math.min(...values),time,count:items.length,value:mean};
+});
+return entry;
+}).filter(entry=>entry.min || entry.max);
+}
+
 /* 모델별 사용 사이클: target이 없으면 자료가 있는 최신 사이클. 있으면 정확히 그 사이클만(없으면 null, 12-19 사용자: 옛 사이클로 대신하지 않는다).
    previous는 그 바로 앞 사이클. */
 function chooseCycle(modelRecord,target){
@@ -421,7 +547,7 @@ const ws=get('ws'),wd=get('wd');
 const rad=Math.PI/180;
 return {
 times:rows.map(row=>row.time),
-t2m:get('ta'),td2m:get('td'),mslp:get('ps'),rn:get('rn'),
+t2m:get('ta'),td2m:get('td'),mslp:get('ps'),rn:get('rn'),sd3:get('sd3'),
 u10:ws.map((speed,k)=>speed===null||wd[k]===null?null:-speed*Math.sin(wd[k]*rad)),
 v10:ws.map((speed,k)=>speed===null||wd[k]===null?null:-speed*Math.cos(wd[k]*rad))
 };
@@ -660,8 +786,8 @@ return objects;
 
 const api={GRID_MAGIC,DEM_MAGIC,BOX,FIELDS,DEFAULT_TIE_M,HOUR_MS,relativeHumidity,zoomWindow,panWindow,
 parseGridHeader,parseDemHeader,bisectRight,distanceKm,insideGrid,selectPoint,pointRange,decodePoint,
-demOffset,readInt16,insideBox,windSpeed,windDirection,cycleTime,cycleKey,previousLeads,precipBars,extremeWindows,periodExtremes,chooseCycle,previousCycles,
-niceScale,rangeTicks,zoomRange,obsSeries,obsPrecipBins,encodeGrid,buildSample,SAMPLE_STATIONS};
+demOffset,readInt16,insideBox,windSpeed,windDirection,cycleTime,cycleKey,previousLeads,precipBars,extremeWindows,periodExtremes,ensembleExtremes,chooseCycle,previousCycles,
+niceScale,rangeTicks,zoomRange,obsSeries,obsPrecipBins,obsSnowBins,wetBulb,stationPressure,snowWindows,snowDepth,accumulate,encodeGrid,buildSample,SAMPLE_STATIONS};
 
 if(typeof module!=='undefined' && module.exports) module.exports=api;
 else global.MeteogramCore=api;
