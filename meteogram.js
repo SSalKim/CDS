@@ -1,7 +1,8 @@
 /* 주간예보가이던스(Meteogram) 단독 페이지: 지점(사이드 패널 지점 묶음) 또는 사용자 위경도(격자 파일 Range 읽기)의
    모델별 시계열과 ASOS 관측을 SVG로 그린다. 계산 규칙은 meteogram-core.js에 있다.
    주소 인자: stn=47108 | lat=..&lon=..[&elev=..], cycle=YYYYMMDDHH, off=aifs,cmc,obs, days=15,
-   show=t2m,rh,...(표출 요소), corr=0, prev=1, ext=0, sample=1(샘플 자료), base=https://.../(자료 주소 바꾸기) */
+   show=t2m,rh,...(표출 요소), corr=0, prev=1, ext=0, sample=1(샘플 자료), base=https://.../(자료 주소 바꾸기),
+   wn3=1|0(이 브라우저에서 WeatherNext 3 켜기·끄기, 공개 전에만 쓴다) */
 (function(){
 'use strict';
 
@@ -11,8 +12,8 @@ const INDEX_KEY='meteogram/index.json';
 const STATIONS_KEY='meteogram/stations.json';
 const HOUR=C.HOUR_MS;
 const KST=9*HOUR;
-// 카드·그래프·말풍선의 모델 순서(12-19 사용자 고정): 관측, KIM_GDAPS, UKUM, ECMWF, AIFS, GFS, AIGFS, CMC, ICON
-const MODEL_ORDER=['obs','kim','ukmo','ecmwf','aifs','gfs','aigfs','cmc','icon'];
+// 카드·그래프·말풍선의 모델 순서(12-19 사용자 고정): 관측, KIM_GDAPS, UKUM, ECMWF, AIFS, GFS, AIGFS, CMC, ICON. WeatherNext 3은 맨 뒤(12-22)
+const MODEL_ORDER=['obs','kim','ukmo','ecmwf','aifs','gfs','aigfs','cmc','icon','weathernext'];
 const MODEL_INFO={
 obs:{name:'OBS',short:'OBS',color:'#111827'},
 kim:{name:'KIM_GDAPS',short:'KIM',color:'#f97316'},
@@ -22,11 +23,16 @@ aifs:{name:'AIFS',short:'AIFS',color:'#f472b6'},
 gfs:{name:'GFS',short:'GFS',color:'#16a34a'},
 aigfs:{name:'AIGFS',short:'AIGFS',color:'#84cc16',estimatedDew:true},
 cmc:{name:'CMC',short:'CMC',color:'#0891b2'},
-icon:{name:'ICON',short:'ICON',color:'#9333ea'}
+icon:{name:'ICON',short:'ICON',color:'#9333ea'},
+weathernext:{name:'WeatherNext 3',short:'WN3',color:'#92400e'}
 };
 function infoOf(model){
 return MODEL_INFO[model]||{name:model.toUpperCase(),short:model.toUpperCase().slice(0,5),color:'#475569'};
 }
+// WeatherNext 3을 모두에게 보일지. 다른 사람에게 보여도 된다는 확인을 받은 뒤 true로 바꾼다. false인 동안에는 주소에 wn3=1을 한 번 넣은 브라우저에서만 보인다. 그 브라우저가 Open-Meteo에서 바로 읽고, CDS는 저장하지 않는다.
+const WN3_PUBLIC=false;
+const WN3='weathernext';
+const WN3_STORE='cdsMeteogramWn3';
 const OBS_KEY=day=>`verify/obs/asos/${day}.json.gz`;
 const FIT_KEY='verify/stations.json';
 const TASTAT_KEY=day=>`verify/obs/tastat/${day}.json.gz`;
@@ -87,6 +93,16 @@ return {speed:C.windSpeed(u,v),direction:C.windDirection(u,v)};
 }
 
 const params=new URLSearchParams(location.search);
+
+function wn3Enabled(){
+try{
+if(params.get('wn3')==='1') localStorage.setItem(WN3_STORE,'1');
+if(params.get('wn3')==='0') localStorage.removeItem(WN3_STORE);
+return WN3_PUBLIC || localStorage.getItem(WN3_STORE)==='1';
+}
+catch(error){return WN3_PUBLIC || params.get('wn3')==='1';}
+}
+
 function defaultDays(){
 return window.matchMedia && window.matchMedia('(max-width:640px)').matches?7:15;
 }
@@ -229,7 +245,35 @@ if(offset===null) return null;
 return {elevation:C.readInt16(await state.store.range(entry.key,offset,offset+1)),attribution:header.attribution||header.source||''};
 }
 
+/* 다른 곳(Open-Meteo)의 서버라 늦거나 멈춰도 화면이 기다리지 않게 시간을 제한한다. */
+async function remoteJson(url,milliseconds){
+const control=new AbortController();
+const timer=setTimeout(()=>control.abort(),milliseconds);
+try{
+const response=await fetch(url,{signal:control.signal});
+if(!response.ok) throw new Error(`Open-Meteo HTTP ${response.status}`);
+return await response.json();
+}
+finally{clearTimeout(timer);}
+}
+
+/* WeatherNext 3 한 지점. 읽지 못해도 다른 모델은 그대로 그린다. */
+async function loadWeatherNext(cycle,location,role){
+const base={model:WN3,cycle,role,info:infoOf(WN3)};
+const place=location.type==='station'?state.stationById.get(location.id):location;
+if(!place) return {...base,missing:'이 지점 자료 없음'};
+try{
+const json=await cached(state.caches.point,`${WN3}/${cycle}#${place.lat},${place.lon}`,()=>remoteJson(C.openMeteoUrl(place.lat,place.lon,cycle),15000));
+return finish({...base,...C.openMeteoSeries(json,cycle),elevationHint:locationElevation(),note:'앙상블 평균 · Open-Meteo',
+attribution:'WeatherNext 3: Weather data by Open-Meteo.com, 원자료 Google WeatherNext 3(앙상블 64개 평균). 습도·습구온도·6시간 강수·누적은 CDS가 계산. 강수는 평균이라 약한 비가 넓고 강한 비가 약하게 나올 수 있음. 등압면 자료가 없어 850 hPa 요소와 적설은 비움. 격자 고도를 주지 않으면 기온 고도 보정을 하지 않음.'});
+}
+catch(error){
+return {...base,missing:'Open-Meteo를 읽지 못함'};
+}
+}
+
 async function loadSeries(model,cycle,location,role){
+if(model===WN3) return loadWeatherNext(cycle,location,role);
 const entry=state.index.models[model].cycles[cycle];
 const base={model,cycle,role,info:infoOf(model)};
 if(location.type==='station'){
@@ -300,7 +344,9 @@ series.speed=series.leads.map((lead,k)=>C.windSpeed(series.values.u10[k],series.
 series.direction=series.leads.map((lead,k)=>C.windDirection(series.values.u10[k],series.values.v10[k]));
 // 상대습도는 모델 격자의 기온·이슬점 그대로로 계산한다(고도 보정은 기온에만 하므로 습도에 섞지 않는다).
 series.rh=series.leads.map((lead,k)=>C.relativeHumidity(series.values.t2m[k],series.values.td2m[k]));
-const z=series.grid&&Number.isFinite(series.grid.terrain_m)?series.grid.terrain_m:null;
+// 격자 고도를 모르는 모델(WeatherNext 3)은 기압 환산에만 지점 고도를 쓴다.
+const hint=series.elevationHint===null || series.elevationHint===undefined || series.elevationHint===''?NaN:Number(series.elevationHint);
+const z=series.grid&&Number.isFinite(series.grid.terrain_m)?series.grid.terrain_m:Number.isFinite(hint)?hint:null;
 series.tw=series.leads.map((lead,k)=>{
 const t=series.values.t2m[k];
 return C.wetBulb(t,series.values.td2m[k],C.stationPressure(series.values.mslp[k],t,z));
@@ -468,6 +514,9 @@ ui.charts=el('div',{className:'mg-charts'});
 ui.tooltip=el('div',{className:'mg-tooltip',hidden:true});
 ui.footer=el('footer',{className:'mg-footer'});
 ui.notice=el('div',{className:'mg-notice',hidden:true});
+// WeatherNext 3을 켠 동안 그래프 바로 위에 붙어 있는 안내(12-22 사용자: 재배포·공유 금지). Open-Meteo 링크는 그 약관이 요구한다.
+ui.wn3Notice=el('div',{className:'mg-notice mg-wn3-notice',role:'note',hidden:true});
+ui.wn3Notice.innerHTML='<b>WeatherNext 3 재배포·공유 절대 금지</b> 이 모델의 값과 그래프를 다른 사람에게 보내거나 다른 곳에 올리지 마세요. 구글의 실험용 AI 예보로, 공식 예보가 아니니 위험기상은 기상청 발표를 확인하세요. <a href="https://open-meteo.com/" target="_blank" rel="noopener">Weather data by Open-Meteo.com</a>';
 const header=el('header',{className:'mg-header'},[
 el('div',{className:'mg-brand'},[el('h1',{text:'주간예보가이던스'}),el('span',{className:'mg-sub',text:'Meteogram · 시각은 KST'})]),
 el('a',{className:'mg-home',href:'index.html',text:'일기도로'})
@@ -487,7 +536,7 @@ el('div',{className:'mg-card-row'},[el('div',{className:'mg-all-buttons'},[ui.al
 ]);
 ui.scroller=el('div',{className:'mg-scroll'},[ui.axis,ui.charts,ui.tooltip,
 el('p',{className:'mg-hint',text:'시간 범위는 위 「기간」 버튼으로 고릅니다. 휠: 그래프 창 위아래 이동. Shift+휠: 그 그래프의 세로축만 확대·축소(두 번 누르면 해제).'}),ui.footer]);
-root.replaceChildren(header,ui.notice,controls,ui.status,
+root.replaceChildren(header,ui.notice,controls,ui.status,ui.wn3Notice,
 el('div',{className:'mg-chart-wrap'},[el('div',{className:'mg-chart-head'},[ui.title,ui.place]),ui.scroller]));
 bindZoom(ui.charts);
 // 창 크기뿐 아니라 세로 스크롤바가 생겨 폭이 줄 때도 다시 그린다(그래프가 가로로 넘치지 않게).
@@ -654,6 +703,7 @@ const choice=C.chooseCycle(record,state.target);
 if(!choice.cycle){
 // 기준 사이클을 정했는데 이 모델에 그 사이클이 없으면 옛 사이클로 대신하지 않는다.
 if(state.target) missingCycle.push({model,role:'current',info:infoOf(model),missing:`${formatCycle(state.target)} 없음`});
+else if(model===WN3) missingCycle.push({model,role:'current',info:infoOf(model),missing:'Open-Meteo를 읽지 못함'});
 return;
 }
 jobs.push(loadSeries(model,choice.cycle,loc,'current'));
@@ -767,6 +817,7 @@ ui.prev.disabled=!one;
 ui.prevLabel.classList.toggle('disabled',!one);
 fillExtModel();
 renderTitle();
+ui.wn3Notice.hidden=!visibleSeries().some(series=>series.model===WN3);
 renderCharts();
 renderGridCards();
 renderFooter();
@@ -1482,6 +1533,8 @@ if(state.store.sample){
 ui.notice.hidden=false;
 ui.notice.innerHTML='<b>샘플 자료</b> 화면 확인용으로 만든 가짜 예보입니다. 실제 자료는 <a href="meteogram.html">여기</a>.';
 }
+// 최신 발표 시각은 색인과 함께 읽어 둔다. 실패하면 모델 카드에만 알린다.
+const wn3=!state.store.sample && wn3Enabled()?remoteJson(C.openMeteoMetaUrl(),5000).then(C.openMeteoCycle).catch(()=>''):null;
 showStatus('색인을 읽는 중…');
 let index=null;
 try{
@@ -1498,6 +1551,11 @@ if(!ui.status.classList.contains('error')) showStatus('');
 return;
 }
 state.index=index;
+if(wn3){
+const cycle=await wn3;
+index.models[WN3]={cycles:cycle?{[cycle]:{filled:1}}:{}};
+models.push(WN3);
+}
 state.models=models.sort((a,b)=>(MODEL_ORDER.indexOf(a)+1||99)-(MODEL_ORDER.indexOf(b)+1||99));
 try{
 const stations=await state.store.json(index.stations||STATIONS_KEY,true);
