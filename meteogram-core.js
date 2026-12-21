@@ -567,6 +567,29 @@ return [...bins.values()].sort((a,b)=>a.end-b.end)
 .map(bin=>({start:bin.start,end:bin.end,value:!bin.missing&&bin.count===binHours?round(bin.sum,2):null}));
 }
 
+/* 지점별 최근 잘 맞은 모델(12-22 사용자): R2 verify/stations.json(생산 저장소 verify/station_scores.py)에서 한 지점만
+   화면에 쓸 모양으로 바꾼다. 예보 기간(1~3일·4~7일·8~10일)마다 자료가 min_days일 찰 때까지는 순위 없이 지금 일수와
+   예상 날짜(KST YYYYMMDD)만 낸다. near는 1위와 차이가 뚜렷하지 않은 모델(1위 포함), rest는 그 밖의 모델이다. */
+function stationFit(file,id){
+if(!file || file.format!==1 || !file.groups) return null;
+const station=(file.stations||{})[id]||{};
+return Object.entries(file.groups).map(([key,group])=>{
+const [low,high]=group.leads;
+const out={key,label:`${Math.ceil(low/24)}~${high/24}일`,ready:Boolean(group.ready),days:group.days,need:file.min_days,
+readyOn:group.ready_on||null,from:group.from||null,to:group.to||null,models:group.models||[],elements:{}};
+if(!out.ready) return out;
+Object.entries(station[key]||{}).forEach(([name,item])=>{
+if(!item.order){
+out.elements[name]={periods:item.periods};
+return;
+}
+const rows=item.order.map((model,k)=>({model,score:item.score[k],bias:item.bias?item.bias[k]:null,near:Boolean(item.near[k])}));
+out.elements[name]={near:rows.filter(row=>row.near),rest:rows.filter(row=>!row.near)};
+});
+return out;
+});
+}
+
 /* ---- 샘플 자료: 실제 R2 자료가 없을 때 같은 형식의 파일을 메모리에서 만들어 전체 경로를 시험한다. ---- */
 
 function encodeFile(magic,header,body){
@@ -653,6 +676,34 @@ function cycleKey(time){
 const d=new Date(time);
 const pad=n=>String(n).padStart(2,'0');
 return `${d.getUTCFullYear()}${pad(d.getUTCMonth()+1)}${pad(d.getUTCDate())}${pad(d.getUTCHours())}`;
+}
+
+/* 지점별 잘 맞은 모델 샘플: 1~3일·4~7일은 찼고 8~10일은 모으는 중. */
+function sampleStationFit(now){
+const day=offset=>cycleKey(now+offset*24*HOUR_MS).slice(0,8);
+const rank=(order,score,near,extra)=>({order,score,near,...extra});
+const near4=[1,1,0,0];
+const stations={};
+SAMPLE_STATIONS.forEach((station,n)=>{
+const order=n%2?['ecmwf','aifs','gfs','cmc']:['aifs','ecmwf','gfs','cmc'];
+stations[station.id]={
+d1_3:{t2m:rank(order,[0.92,0.98,1.31,2.12],near4,{bias:[0.1,-0.3,0.6,-1.8]}),
+extremes:rank(order,[1.05,1.12,1.44,2.3],near4,{bias:[0.3,-0.2,0.9,-1.9]}),
+wind:rank(['gfs','aifs','ecmwf','cmc'],[0.81,0.84,0.88,0.95],[1,1,1,1],{bias:[0.1,0.2,0.3,0.4]}),
+rain:rank(order,[0.71,0.62,0.44,0.4],near4,{periods:9})},
+d4_7:{t2m:rank(order,[1.52,1.66,1.93,2.71],[1,1,1,0],{bias:[0.2,-0.4,0.7,-2]}),
+extremes:rank(order,[1.7,1.81,2.2,2.9],[1,1,1,0],{bias:[0.4,-0.3,1,-2.1]}),
+wind:rank(['gfs','aifs','ecmwf','cmc'],[1.02,1.06,1.1,1.18],[1,1,1,1],{bias:[0.1,0.2,0.3,0.4]}),
+rain:{periods:3}}
+};
+});
+const models=Object.keys(SAMPLE_MODELS);
+return {format:1,sample:true,updated_at:new Date(now).toISOString(),window_days:30,min_days:14,min_rain_periods:5,rain_mm:1,
+groups:{
+d1_3:{leads:[6,72],models,days:21,ready:true,from:day(-24),to:day(-4),ready_on:null},
+d4_7:{leads:[78,168],models,days:17,ready:true,from:day(-24),to:day(-8),ready_on:null},
+d8_10:{leads:[174,240],models,days:8,ready:false,from:day(-18),to:day(-11),ready_on:day(6)}
+},stations};
 }
 
 /* 샘플 저장소: index.json, stations.json, 지점 묶음, 격자 파일, DEM을 실제와 같은 키·형식으로 만든다. */
@@ -781,13 +832,14 @@ const date=cycleKey(day).slice(0,8);
 objects.set(`verify/obs/asos/${date}.json.gz`,{format:1,date,columns:obsColumns,hours,failed_hours:[]});
 }
 objects.set('meteogram/index.json',index);
+objects.set('verify/stations.json',sampleStationFit(now));
 return objects;
 }
 
 const api={GRID_MAGIC,DEM_MAGIC,BOX,FIELDS,DEFAULT_TIE_M,HOUR_MS,relativeHumidity,zoomWindow,panWindow,
 parseGridHeader,parseDemHeader,bisectRight,distanceKm,insideGrid,selectPoint,pointRange,decodePoint,
 demOffset,readInt16,insideBox,windSpeed,windDirection,cycleTime,cycleKey,previousLeads,precipBars,extremeWindows,periodExtremes,ensembleExtremes,chooseCycle,previousCycles,
-niceScale,rangeTicks,zoomRange,obsSeries,obsPrecipBins,obsSnowBins,wetBulb,stationPressure,snowWindows,snowDepth,accumulate,encodeGrid,buildSample,SAMPLE_STATIONS};
+niceScale,rangeTicks,zoomRange,obsSeries,obsPrecipBins,obsSnowBins,wetBulb,stationPressure,snowWindows,snowDepth,accumulate,stationFit,encodeGrid,buildSample,SAMPLE_STATIONS};
 
 if(typeof module!=='undefined' && module.exports) module.exports=api;
 else global.MeteogramCore=api;

@@ -229,3 +229,21 @@ test('12-21 additions: wet bulb, snow ratio parity, accumulation, multi-model ex
   assert.deepStrictEqual([ens[0].min.max, ens[0].min.mean, ens[0].min.min], [-1, -2, -3]);
   assert.strictEqual(core.ensembleExtremes([[day(0)]]).length, 0); // one model is not an ensemble
 });
+
+test('station fit: no order before enough dates, models that cannot be told apart together',()=>{
+  const objects=core.buildSample(Date.UTC(2026,11,22));
+  const file=objects.get('verify/stations.json');
+  const [near,middle,far]=core.stationFit(file,'47108');
+  assert.deepEqual([near.label,middle.label,far.label],['1~3일','4~7일','8~10일']);
+  assert.deepEqual(near.elements.t2m.near.map(row=>row.model),['aifs','ecmwf']);
+  assert.deepEqual(near.elements.t2m.rest.map(row=>row.model),['gfs','cmc']);
+  assert.equal(near.elements.t2m.rest[1].bias,-1.8);
+  assert.equal(near.elements.wind.rest.length,0);
+  assert.deepEqual(middle.elements.rain,{periods:3});
+  assert.equal(far.ready,false);
+  assert.deepEqual([far.days,far.need,far.readyOn],[8,14,'20261228']);
+  assert.deepEqual(far.elements,{});
+  // A station the file does not hold still says how long to wait; no file, no line.
+  assert.deepEqual(core.stationFit(file,'47999')[0].elements,{});
+  assert.equal(core.stationFit(null,'47108'),null);
+});
