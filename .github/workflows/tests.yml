@@ -1,7 +1,8 @@
 name: Tests
 
 # Required checks on main: `viewer` and `typhoon`. Keep the job names, and do not add a path filter
-# here: a required check that never starts leaves the pull request waiting forever.
+# here: a required check that never starts leaves the pull request waiting forever. The typhoon
+# workflows record the same two names for data-only commits (publish_data.py).
 on:
   pull_request:
   push:

@@ -20,6 +20,7 @@ on:
 permissions:
   contents: write
   actions: read
+  checks: write
 
 concurrency:
   group: polarwx-source-prefetch
@@ -96,6 +97,8 @@ jobs:
 
       - name: Commit collected snapshots
         if: always() && steps.collect.outcome != 'skipped' && steps.plan.outputs.needed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           if [ ! -d data/polarwx ]; then exit 0; fi
@@ -104,13 +107,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git commit -m "Update Polarwx VTG source snapshots"
-          for attempt in 1 2 3; do
-            git fetch origin main
-            git rebase origin/main
-            if git push origin HEAD:main; then exit 0; fi
-            sleep $((attempt * 5))
-          done
-          exit 1
+          python -B publish_data.py
 
       - name: Publish collection report
         if: always() && steps.plan.outputs.needed == 'true'
