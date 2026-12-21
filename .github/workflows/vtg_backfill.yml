@@ -118,6 +118,7 @@ on:
 permissions:
   contents: write
   actions: read
+  checks: write
 
 concurrency:
   group: vtg-backfill
@@ -278,6 +279,7 @@ jobs:
 
       - name: Run VTG backfill sequentially
         env:
+          GH_TOKEN: ${{ github.token }}
           VTG_R2_IMAGES: ${{ vars.VTG_R2_IMAGES }}
           VTG_R2_ACCOUNT_ID: ${{ secrets.VTG_R2_ACCOUNT_ID }}
           VTG_R2_ACCESS_KEY_ID: ${{ secrets.VTG_R2_ACCESS_KEY_ID }}
@@ -360,30 +362,7 @@ jobs:
 
             git commit -m "$message"
 
-            for attempt in 1 2 3; do
-              git fetch origin main
-              if ! git rebase origin/main; then
-                echo "Rebase failed for: $message"
-                git status --short
-                git rebase --abort || true
-                if [ "$attempt" -eq 3 ]; then
-                  echo "Failed to rebase generated VTG assets after retries."
-                  exit 1
-                fi
-                echo "Rebase failed; retrying ($attempt/3)."
-                sleep $((attempt * 5))
-                continue
-              fi
-              if git push origin HEAD:main; then
-                return 0
-              fi
-              if [ "$attempt" -eq 3 ]; then
-                echo "Failed to push generated VTG assets after retries."
-                exit 1
-              fi
-              echo "Push failed after rebase; retrying ($attempt/3)."
-              sleep $((attempt * 5))
-            done
+            python -B publish_data.py || exit 1
           }
 
           git config user.name "github-actions[bot]"

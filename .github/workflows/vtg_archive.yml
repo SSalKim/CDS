@@ -36,6 +36,7 @@ on:
 
 permissions:
   contents: write
+  checks: write
 
 concurrency:
   group: vtg-drive-archive
@@ -163,6 +164,7 @@ jobs:
       - name: Commit archive changes
         if: ${{ env.DRY_RUN_INPUT != 'true' }}
         env:
+          GH_TOKEN: ${{ github.token }}
           VTG_R2_IMAGES: ${{ vars.VTG_R2_IMAGES }}
           VTG_R2_ACCOUNT_ID: ${{ secrets.VTG_R2_ACCOUNT_ID }}
           VTG_R2_ACCESS_KEY_ID: ${{ secrets.VTG_R2_ACCESS_KEY_ID }}
@@ -197,28 +199,7 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git commit -m "Archive VTG images to Google Drive"
 
-          for attempt in 1 2 3; do
-            git fetch origin main
-            if ! git rebase origin/main; then
-              echo "Rebase failed. Current git status:"
-              git status --short
-              git rebase --abort || true
-              if [ "$attempt" -eq 3 ]; then
-                echo "Failed to rebase VTG archive changes after retries."
-                exit 1
-              fi
-              sleep $((attempt * 5))
-              continue
-            fi
-            if git push origin HEAD:main; then
-              exit 0
-            fi
-            if [ "$attempt" -eq 3 ]; then
-              echo "Failed to push VTG archive changes after retries."
-              exit 1
-            fi
-            sleep $((attempt * 5))
-          done
+          python -B publish_data.py
 
       - name: Fail when archive command failed
         if: ${{ steps.archive.outputs.archive_exit_code != '0' }}
