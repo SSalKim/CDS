@@ -304,7 +304,7 @@ leads.contingency[key][model][String(lead)]=[hits,Math.round(events*(1-quality)*
 });
 }));
 return {format:1,sample:true,updated_at:new Date(nowMs).toISOString(),models,upper_models:upperModels,
-variables:null,thresholds:[0.1,1,5,10],rules:{lapse_rate_k_per_m:0.0065,max_dz_m:300,day_leads:[6,168],cycles:['00','12'],common_sample:true,max_leads:SAMPLE_MAX_LEAD},
+variables:null,thresholds:[0.1,1,5,10],rules:{lapse_rate_k_per_m:0.0065,max_dz_m:600,day_leads:[6,168],cycles:['00','12'],common_sample:true,max_leads:SAMPLE_MAX_LEAD},
 days,leads:{days:30,...leads}};
 }
 

@@ -393,7 +393,7 @@ function renderFooter(){
 const rules=state.summary.rules||{};
 const updated=state.summary.updated_at?new Date(state.summary.updated_at).toLocaleString('ko-KR',{timeZone:'Asia/Seoul'}):'';
 ui.footer.innerHTML=`<p>지상: ASOS 매시 관측과 비교합니다. 모델 값은 주간예보가이던스와 같은 격자 선택 규칙(둘러싼 4개 격자 중 육지, 지점 고도와 차이가 가장 작은 격자)으로 고릅니다. `+
-`2 m 기온은 (격자 고도 − 지점 고도) × ${(rules.lapse_rate_k_per_m||0.0065)*100} °C/100 m로 보정합니다(WMO 표준, 끄면 보정 전). 고도차가 ${rules.max_dz_m||300} m를 넘는 지점은 ${rules.common_sample?'한 모델이라도 넘으면 모든 모델의 지상 점수에서 뺍니다(강릉·제주 등)':'그 모델의 지상 점수에서 뺍니다'}. `+
+`2 m 기온은 (격자 고도 − 지점 고도) × ${(rules.lapse_rate_k_per_m||0.0065)*100} °C/100 m로 보정합니다(WMO 표준, 끄면 보정 전). 고도차가 ${rules.max_dz_m||300} m를 넘는 지점은 ${rules.common_sample?'한 모델이라도 넘으면 모든 모델의 지상 점수에서 뺍니다':'그 모델의 지상 점수에서 뺍니다'}. `+
 `상층: 국내 레윈존데 00/12 UTC 관측과 비교하고, 모델 값은 각 등압면에서 존데가 실제로 있던 위치에 이중선형 내삽합니다.</p>`+
 `<p>순위: 초기일마다 00·12 UTC 사이클의 Day 1~${rankDays()} 리드(지상 6시간, 상층 12시간 간격)를 합쳐 매깁니다. 기간 누적 점수표도 같은 리드를 씁니다. 모든 모델이 검증된 날만 순위를 매기므로 최신 순위일은 실시간보다 ${rankDays()}~${rankDays()+1}일 늦습니다. 리드타임별 점수는 모델마다 자기 최대 리드까지 그립니다. 강수 ETS는 6시간 누적 1 mm 기준입니다.</p>`+
 (updated?`<p>갱신: ${updated} KST</p>`:'');
