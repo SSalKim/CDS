@@ -199,6 +199,22 @@ return {lead,value,n:cell[0]};
 return out;
 }
 
+/* 첫 순위가 나올 날(KST): 모든 모델이 들어온 첫 초기일의 00 UTC 사이클이 rankDays일 뒤까지 검증되는 날.
+   이미 순위가 있거나 그런 날이 없으면 null. */
+function firstRankDate(days,rankDays){
+if((days||[]).some(day=>(day.ranked||[]).length)) return null;
+const first=[...(days||[])].sort((a,b)=>a.date<b.date?-1:1).find(day=>!(day.missing||[]).length);
+if(!first) return null;
+return new Date(Date.UTC(+first.date.slice(0,4),+first.date.slice(4,6)-1,+first.date.slice(6,8)+rankDays)).toISOString().slice(0,10).replace(/-/g,'');
+}
+
+/* 리드 곡선에서 다른 모델보다 먼저 끝나는 모델과 그 마지막 리드 [{model,lead}] (이른 순) */
+function earlyEnds(maxLeads){
+const entries=Object.entries(maxLeads||{});
+const last=Math.max(0,...entries.map(([,lead])=>lead));
+return entries.filter(([,lead])=>lead<last).map(([model,lead])=>({model,lead})).sort((a,b)=>a.lead-b.lead);
+}
+
 function filterDays(days,count,endDate){
 const sorted=[...(days||[])].sort((a,b)=>a.date<b.date?-1:1);
 if(!sorted.length) return [];
@@ -288,12 +304,12 @@ leads.contingency[key][model][String(lead)]=[hits,Math.round(events*(1-quality)*
 });
 }));
 return {format:1,sample:true,updated_at:new Date(nowMs).toISOString(),models,upper_models:upperModels,
-variables:null,thresholds:[0.1,1,5,10],rules:{lapse_rate_k_per_m:0.0065,max_dz_m:300,day_leads:[6,168],cycles:['00','12']},
+variables:null,thresholds:[0.1,1,5,10],rules:{lapse_rate_k_per_m:0.0065,max_dz_m:300,day_leads:[6,168],cycles:['00','12'],common_sample:true,max_leads:SAMPLE_MAX_LEAD},
 days,leads:{days:30,...leads}};
 }
 
 const api={MODEL_ORDER,MODEL_INFO,METRICS,VARIABLES,STAT_NAMES,orderModels,variableOf,addCells,stat,categorical,higherIsBetter,
-tableKey,dayValues,isRanked,rankValues,rankHistory,winCounts,currentStreak,periodTable,leadCurve,filterDays,buildSample};
+tableKey,dayValues,isRanked,rankValues,rankHistory,winCounts,currentStreak,periodTable,leadCurve,firstRankDate,earlyEnds,filterDays,buildSample};
 
 if(typeof module!=='undefined' && module.exports) module.exports=api;
 else global.VerifyCore=api;
