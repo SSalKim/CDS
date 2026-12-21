@@ -702,7 +702,7 @@ state.fitFile=file;
 renderFit();
 }
 
-/* 그래프 제목 줄 오른쪽 끝의 「최근 예측력 높음 (1~3일) ━ ICON」(12-22 사용자). 1위 하나만 적고, 2위와 차이가
+/* 그래프 제목 줄 오른쪽 끝의 「최근 예측력 높음 ━ ICON  ━ ECMWF」(12-22 사용자). 1~3일 예보 기준이라는 설명은 마우스를 올리면 나온다. 1위 하나만 적고, 2위와 차이가
    뚜렷하지 않을 때만 둘을 적는다. 순위가 없는 요소는 비우고, 모으는 동안에는 지상기온에만 시작 날짜를 적는다.
    제목과 겹치지 않게 남은 폭(room)에 맞는 가장 긴 문구를 고른다. */
 function fitText(element,room,compact){
@@ -721,11 +721,10 @@ return text?`<tspan class="mg-unit">${text}</tspan>`:'';
 const item=group.elements[key];
 if(!item || !item.best) return '';
 const models=[item.best,item.second].filter(Boolean).map(infoOf).map(info=>({color:info.color,name:compact?info.short:info.name}));
-const names=models.map(model=>` ━ ${model.name}`).join('');
-const label=['최근 예측력 높음 (1~3일)','예측력 높음 (1~3일)','예측력 높음'].find(text=>fits(text+names))||'';
-const [lead,range]=label.split(' (');
-return `${lead}${range?` <tspan class="mg-unit">(${range}</tspan>`:''}`+
-models.map(model=>` <tspan style="fill:${model.color}">━</tspan> ${escapeHtml(model.name)}`).join('');
+const names=models.map(model=>`   ━ ${model.name}`).join('');
+const label=['최근 예측력 높음','예측력 높음'].find(text=>fits(text+names))||'';
+return `<title>1~3일 예보를 최근 30일 관측과 비교한 결과</title>${label}`+
+models.map(model=>` <tspan dx="6" style="fill:${model.color}">━</tspan> ${escapeHtml(model.name)}`).join('');
 }
 
 /* 11px 글자의 대략적인 폭(px): 한글·기호 10.5, 빈칸·구두점 3.5, 그 밖은 7 */
@@ -935,13 +934,22 @@ return out;
 }
 
 function panelTitle(element,frame,compact,extra){
-// 좁은 화면에서는 단위와 보정 표시를 줄여 오른쪽 문구 자리를 남긴다.
-const unit=compact?element.unitShort||element.unit:element.unit;
-const corrected=state.corr&&element.id==='t2m'?(compact?'보정':'고도 보정'):'';
+const {unit,corrected}=titleParts(element,compact);
+return `<text class="mg-panel-title" x="${frame.left}" y="12">${element.title}${unit?` <tspan class="mg-unit">(${unit})</tspan>`:''}${corrected?` <tspan class="mg-corr">${corrected}</tspan>`:''}${extra?` <tspan class="mg-unit">${extra}</tspan>`:''}</text>`;
+}
+
+/* 좁은 화면에서는 단위와 보정 표시를 줄여 오른쪽 문구 자리를 남긴다. */
+function titleParts(element,compact){
+return {unit:compact?element.unitShort||element.unit:element.unit,corrected:state.corr&&element.id==='t2m'?(compact?'보정':'고도 보정'):''};
+}
+
+/* 제목 줄 오른쪽 끝의 예측력 문구. 설명이 뜨도록 마우스를 받는 사각형보다 나중에 그린다. */
+function panelFit(element,frame,compact,extra){
+if(!FIT_ELEMENTS[element.id]) return '';
+const {unit,corrected}=titleParts(element,compact);
 const right=frame.width-frame.right;
 const room=Math.floor(right-frame.left-10-textWidth([element.title,unit&&`(${unit})`,corrected,extra].filter(Boolean).join(' '))*1.05);
-return `<text class="mg-panel-title" x="${frame.left}" y="12">${element.title}${unit?` <tspan class="mg-unit">(${unit})</tspan>`:''}${corrected?` <tspan class="mg-corr">${corrected}</tspan>`:''}${extra?` <tspan class="mg-unit">${extra}</tspan>`:''}</text>`+
-(FIT_ELEMENTS[element.id]?`<text class="mg-fit" data-fit="${element.id}" data-room="${room}" data-compact="${compact?1:0}" x="${right}" y="12" text-anchor="end">${fitText(element,room,compact)}</text>`:'');
+return `<text class="mg-fit" data-fit="${element.id}" data-room="${room}" data-compact="${compact?1:0}" x="${right}" y="12" text-anchor="end">${fitText(element,room,compact)}</text>`;
 }
 
 /* 바람(바람깃만): 켜진 모델(관측 포함)마다 한 줄 */
@@ -977,6 +985,7 @@ out+=`<text class="mg-barb-name" x="${frame.left-4}" y="${(rowY+3.5).toFixed(1)}
 });
 out+=`<line class="mg-cross" x1="0" x2="0" y1="${top}" y2="${height-4}" visibility="hidden"/>`;
 out+=`<rect class="mg-hit" x="${frame.left}" y="0" width="${right-frame.left}" height="${height}"/>`;
+out+=panelFit(element,frame,compact,rows.length?'':'자료 없음');
 return out+'</svg>';
 }
 
@@ -1152,6 +1161,7 @@ out+=`<text class="mg-extreme-value" x="${label.x.toFixed(1)}" y="${label.y.toFi
 });
 out+=`<line class="mg-cross" x1="0" x2="0" y1="${top}" y2="${top+plot}" visibility="hidden"/>`;
 out+=`<rect class="mg-hit" x="${frame.left}" y="0" width="${right-frame.left}" height="${height}"/>`;
+out+=panelFit(element,frame,compact,empty?'자료 없음':'');
 return out+'</svg>';
 }
 
@@ -1301,6 +1311,7 @@ target.addEventListener('dblclick',()=>{if(Object.keys(state.yView).length) rese
 /* ---------- 값 읽기(마우스·터치) ---------- */
 
 function onPointer(event){
+if(event.target.closest && event.target.closest('.mg-fit')){hideTooltip();return;}
 const frame=state.frame;
 if(!frame) return;
 const svg=event.currentTarget;
