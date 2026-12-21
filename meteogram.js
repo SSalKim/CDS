@@ -264,7 +264,7 @@ const place=location.type==='station'?state.stationById.get(location.id):locatio
 if(!place) return {...base,missing:'이 지점 자료 없음'};
 try{
 const json=await cached(state.caches.point,`${WN3}/${cycle}#${place.lat},${place.lon}`,()=>remoteJson(C.openMeteoUrl(place.lat,place.lon,cycle),15000));
-return finish({...base,...C.openMeteoSeries(json,cycle),elevationHint:locationElevation(),note:'앙상블 평균 · Open-Meteo',
+return finish({...base,...C.openMeteoSeries(json,cycle),elevationHint:locationElevation(),terrainText:'앙상블 평균',
 attribution:'WeatherNext 3: Weather data by Open-Meteo.com, 원자료 Google WeatherNext 3(앙상블 64개 평균). 습도·습구온도·6시간 강수·누적은 CDS가 계산. 강수는 평균이라 약한 비가 넓고 강한 비가 약하게 나올 수 있음. 등압면 자료가 없어 850 hPa 요소와 적설은 비움. 격자 고도를 주지 않으면 기온 고도 보정을 하지 않음.'});
 }
 catch(error){
@@ -1496,7 +1496,7 @@ lines.push(`<div>${formatCycle(s.cycle)}${s.missing?'':` (+${leadText(s.lastLead
 if(s.missing) lines.push(`<div class="mg-card-note">${escapeHtml(s.missing)}</div>`);
 else{
 const g=s.grid||{};
-lines.push(`<div class="mg-card-main">${fixed(g.lat,3)}N ${fixed(g.lon,3)}E ${Number.isFinite(g.terrain_m)?Math.round(g.terrain_m)+'m':'-'}</div>`);
+lines.push(`<div class="mg-card-main">${fixed(g.lat,3)}N ${fixed(g.lon,3)}E ${Number.isFinite(g.terrain_m)?Math.round(g.terrain_m)+'m':escapeHtml(s.terrainText||'-')}</div>`);
 if(s.note) lines.push(`<div class="mg-card-note">${escapeHtml(s.note)}</div>`);
 }
 }
