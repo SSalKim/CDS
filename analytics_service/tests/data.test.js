@@ -97,7 +97,7 @@ test('signed owner JWT succeeds, while wrong audience, expired token and another
  }finally{globalThis.fetch=original;}
 });
 test('retention deletes only records older than the configured limit',async()=>{
- const db=database();await insert(db,{...event({occurred_at:now-1000}),visitor_key:'a',session_key:'b',series_key:'c'}).run();
+ const db=database();await insert(db,{...event(),occurred_at:Date.now()-1000,visitor_key:'a',session_key:'b',series_key:'c'}).run();
  await insert(db,{...event(),occurred_at:Date.now()-91*86400000,visitor_key:'a',session_key:'b',series_key:'c'}).run();
  await worker.scheduled({}, {DB:db,RETENTION_DAYS:'90'});
  const rows=await db.prepare('SELECT COUNT(*) AS total FROM events').all();assert.equal(rows.results[0].total,1);

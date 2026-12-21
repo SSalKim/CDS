@@ -63,8 +63,11 @@ jobs:
             requirements-vtg.lock.txt
             requirements-polarwx.txt
             .github/workflows/tests.yml
-      - name: Install pinned packages
+      # The rendering lock pins everything the typhoon images use. The second line is only for the
+      # old public_charts tests and the WeatherMesh sample test, kept within the same lock.
+      - name: Install packages
         run: |
-          python -m pip install --only-binary=:all: -r requirements-polarwx.txt
+          python -m pip install --only-binary=:all: -r requirements-polarwx.txt \
+            metpy==1.7.1 eccodes==2.50.1 'xarray>=2025.1' 'zarr>=3,<4' 'numcodecs>=0.15'
       - name: Typhoon images and data collection
         run: python -B -m unittest discover -s tests -p 'test_*.py'
