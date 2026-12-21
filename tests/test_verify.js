@@ -78,3 +78,16 @@ test('sample summary has every metric ranked and leads to each model\'s last lea
   assert.equal(sample.rules.day_leads[1],168);
   assert.equal(curve.ukmo[curve.ukmo.length-1].lead,168);
 });
+
+test('the empty ranking says when the first one comes',()=>{
+  const days=[{date:'20261219',ranked:[],missing:[]},{date:'20261217',ranked:[],missing:['icon']},{date:'20261218',ranked:[],missing:[]}];
+  assert.equal(core.firstRankDate(days,7),'20261225');
+  assert.equal(core.firstRankDate([...days,{date:'20261220',ranked:['t2m'],missing:[]}],7),null);
+  assert.equal(core.firstRankDate([days[1]],7),null);
+});
+
+test('models that end before the others are named with their last lead',()=>{
+  const ends=core.earlyEnds(core.buildSample(Date.UTC(2026,11,18)).rules.max_leads);
+  assert.deepEqual(ends,[{model:'ukmo',lead:168},{model:'icon',lead:180}]);
+  assert.deepEqual(core.earlyEnds(undefined),[]);
+});
