@@ -702,7 +702,7 @@ state.fitFile=file;
 renderFit();
 }
 
-/* 그래프 제목 줄 오른쪽 끝의 「● 최근 예측력 높음 (1~3일) ━ ICON」(12-22 사용자). 1위 하나만 적고, 2위와 차이가
+/* 그래프 제목 줄 오른쪽 끝의 「최근 예측력 높음 (1~3일) ━ ICON」(12-22 사용자). 1위 하나만 적고, 2위와 차이가
    뚜렷하지 않을 때만 둘을 적는다. 순위가 없는 요소는 비우고, 모으는 동안에는 지상기온에만 시작 날짜를 적는다.
    제목과 겹치지 않게 남은 폭(room)에 맞는 가장 긴 문구를 고른다. */
 function fitText(element,room,compact){
@@ -722,7 +722,7 @@ const item=group.elements[key];
 if(!item || !item.best) return '';
 const models=[item.best,item.second].filter(Boolean).map(infoOf).map(info=>({color:info.color,name:compact?info.short:info.name}));
 const names=models.map(model=>` ━ ${model.name}`).join('');
-const label=['● 최근 예측력 높음 (1~3일)','● 예측력 높음 (1~3일)','● 예측력 높음','●'].find(text=>fits(text+names))||'●';
+const label=['최근 예측력 높음 (1~3일)','예측력 높음 (1~3일)','예측력 높음'].find(text=>fits(text+names))||'';
 const [lead,range]=label.split(' (');
 return `${lead}${range?` <tspan class="mg-unit">(${range}</tspan>`:''}`+
 models.map(model=>` <tspan style="fill:${model.color}">━</tspan> ${escapeHtml(model.name)}`).join('');
