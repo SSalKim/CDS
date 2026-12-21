@@ -204,3 +204,28 @@ test('zoom and pan windows stay inside the full range',()=>{
   assert.deepEqual(core.panWindow({start:0,end:24*H},full,-5*H),{start:0,end:24*H});
   assert.deepEqual(core.panWindow({start:300*H,end:348*H},full,20*H),{start:312*H,end:360*H});
 });
+
+test('12-21 additions: wet bulb, snow ratio parity, accumulation, multi-model extremes', () => {
+  // Wet bulb lies between dewpoint and temperature, equals both when saturated.
+  const tw = core.wetBulb(10, 0, 1013);
+  assert.ok(tw > 0 && tw < 10);
+  assert.ok(Math.abs(core.wetBulb(5, 5, 1000) - 5) < 0.01);
+  assert.ok(Math.abs(core.stationPressure(1013, 10, 0) - 1013) < 1e-9);
+  assert.ok(core.stationPressure(1013, 10, 800) < 930);
+  // Same coefficients as public_charts/diagnostics.snow_ratio: 3 mm/3h, -2 C, RH 90 %, T850 -10 C -> 5.0 cm.
+  assert.ok(Math.abs(core.snowDepth(3, -2, 90, -10, 3) - 3 * (-3.738 * Math.log(3) + 20.784) / 10) < 1e-9);
+  assert.strictEqual(core.snowDepth(3, 3, 95, -3, 3), 0);
+  // Hourly leads are summed into 3 h windows; T850 every 3 h is interpolated where missing.
+  const w = core.snowWindows([0, 1, 2, 3, 6], [0, 1, 1, 1, 2], [-2, -2, -2, -2, -2], [-3, -3, -3, -3, -3], [-10, null, null, -10, null]);
+  assert.deepStrictEqual(w.leads, [0, 3, 6]);
+  assert.ok(w.values[1] > 0);
+  assert.strictEqual(w.values[2], null); // no T850 after +3 h
+  assert.deepStrictEqual(core.accumulate([{start: 0, end: 6, value: 1}, {start: 6, end: 12, value: 2}]).map(p => p.value), [0, 1, 3]);
+  const day = start => ({start, min: {value: -1, time: start + 6 * 3600e3}, max: {value: 5, time: start + 15 * 3600e3}});
+  const other = start => ({start, min: {value: -3, time: start + 8 * 3600e3}, max: {value: 7, time: start + 13 * 3600e3}});
+  const ens = core.ensembleExtremes([[day(0)], [other(0)], [{start: 86400e3, min: null, max: null}]]);
+  assert.strictEqual(ens.length, 1);
+  assert.deepStrictEqual([ens[0].max.max, ens[0].max.mean, ens[0].max.min, ens[0].max.time], [7, 6, 5, 14 * 3600e3]);
+  assert.deepStrictEqual([ens[0].min.max, ens[0].min.mean, ens[0].min.min], [-1, -2, -3]);
+  assert.strictEqual(core.ensembleExtremes([[day(0)]]).length, 0); // one model is not an ensemble
+});
