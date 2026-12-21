@@ -1,0 +1,67 @@
+name: Tests
+
+# Required checks on main: `viewer` and `typhoon`. Keep the job names, and do not add a path filter
+# here: a required check that never starts leaves the pull request waiting forever.
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  viewer:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      # The repository is about 14 GB, nearly all of it history and data/. One commit without data/
+      # is a few MB, and no test reads data/.
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/data/
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Viewer pages
+        run: node --test tests/*.js
+      # Only jose is needed at run time; install scripts stay off.
+      - name: Usage analytics worker
+        working-directory: analytics_service
+        run: |
+          npx --yes pnpm@10 install --prod --frozen-lockfile --ignore-scripts
+          node --test tests/*.test.js
+
+  typhoon:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      MPLBACKEND: Agg
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/data/
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: |
+            requirements-vtg.lock.txt
+            requirements-polarwx.txt
+            .github/workflows/tests.yml
+      - run: python -m pip install --only-binary=:all: -r requirements-polarwx.txt
+      - run: python -B -m unittest discover -s tests -p 'test_*.py'
