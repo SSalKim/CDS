@@ -37,13 +37,9 @@ land_min_elevation_diff:'육지, 고도차 최소',
 land_nearest:'육지, 가장 가까움(고도 없음)',
 all_sea_nearest:'모두 바다, 가장 가까움'
 };
-// 지점별 최근 잘 맞은 모델 표의 요소 순서와 점수 표기(생산 저장소 verify/station_scores.py ELEMENTS).
-const FIT_ELEMENTS=[
-{id:'t2m',name:'기온',unit:'℃',score:value=>fixed(value,1)},
-{id:'extremes',name:'아침최저·낮최고',unit:'℃',score:value=>fixed(value,1)},
-{id:'wind',name:'10 m 풍속',unit:'m/s',score:value=>fixed(value,1)},
-{id:'rain',name:'강수 적중',unit:'%, 6시간 1 mm',score:value=>fixed(value*100,0)}
-];
+// 지점별 최근 잘 맞은 모델(생산 저장소 verify/station_scores.py): 요소마다 1위 하나만 보인다(12-22 사용자).
+const FIT_GROUPS=['d1_3'];
+const FIT_ELEMENTS=[{id:'t2m',name:'기온'},{id:'extremes',name:'아침최저·낮최고'},{id:'wind',name:'10 m 풍속'},{id:'rain',name:'강수'}];
 const WEEKDAYS=['일','월','화','수','목','금','토'];
 const DAY_OPTIONS=[3,5,7,10,15];
 // 표출 요소(12-19 사용자). on:true가 기본으로 보이는 것. 등압면은 수집기가 낸 모델만 그려진다.
@@ -489,7 +485,7 @@ ui.zoomReset
 el('div',{className:'mg-row mg-element-row'},[el('span',{className:'mg-row-label',text:'표출 요소'}),ui.elements]),
 el('div',{className:'mg-card-row'},[el('div',{className:'mg-all-buttons'},[ui.allOn,ui.allOff]),ui.gridCards])
 ]);
-ui.fit=el('details',{className:'mg-fit',hidden:true});
+ui.fit=el('div',{className:'mg-fit',hidden:true});
 ui.scroller=el('div',{className:'mg-scroll'},[ui.axis,ui.charts,ui.tooltip,
 el('p',{className:'mg-hint',text:'시간 범위는 위 「기간」 버튼으로 고릅니다. 휠: 그래프 창 위아래 이동. Shift+휠: 그 그래프의 세로축만 확대·축소(두 번 누르면 해제).'}),ui.footer]);
 root.replaceChildren(header,ui.notice,controls,ui.status,
@@ -711,45 +707,26 @@ function fitDate(day){
 return day?`${Number(day.slice(4,6))}월 ${Number(day.slice(6,8))}일`:'';
 }
 
-function fitChip(row,element,withScore){
-const info=infoOf(row.model);
-const bias=Number.isFinite(row.bias)?`, 평균 ${fixed(Math.abs(row.bias),1)} ${row.bias>=0?'높게':'낮게'} 예보`:'';
-return `<span class="mg-fit-chip" title="${escapeHtml(`${info.name} ${element.score(row.score)} ${element.unit.split(',')[0]}${bias}`)}"><i style="background:${info.color}"></i>${escapeHtml(info.name)}${withScore?` ${element.score(row.score)}`:''}</span>`;
-}
-
-/* 한 줄 요약: 기온에서 1위와 차이가 뚜렷하지 않은 모델들. 모두 비슷하면 이름을 늘어놓지 않는다. */
-function fitBrief(group){
-const element=FIT_ELEMENTS[0],item=group.elements[element.id];
-if(!group.ready) return `<span class="mg-fit-wait">${group.days}/${group.need}일${group.readyOn?`, ${fitDate(group.readyOn)}쯤`:''}</span>`;
-if(!item || !item.near) return '<span class="mg-fit-wait">비교할 자료 없음</span>';
-if(!item.rest.length) return '<span class="mg-fit-wait">뚜렷한 차이 없음</span>';
-const shown=item.near.slice(0,3);
-return shown.map(row=>fitChip(row,element)).join('')+(item.near.length>1?`<small>${item.near.length>shown.length?`외 ${item.near.length-shown.length}개 `:''}비슷</small>`:'');
-}
-
-function fitCell(group,element,file){
-const open=`<td data-group="${group.label}"`;
-if(!group.ready) return `${open} class="mg-fit-wait">${group.days}/${group.need}일</td>`;
-const item=group.elements[element.id];
-if(!item) return `${open} class="mg-fit-wait">-</td>`;
-if(!item.near) return `${open} class="mg-fit-wait">비 온 구간 ${item.periods}번(${file.min_rain_periods}번부터 비교)</td>`;
-const line=(rows,cls)=>rows.length?`<div class="${cls}">${rows.map(row=>fitChip(row,element,true)).join('<b> · </b>')}</div>`:'';
-return `${open}>${item.rest.length?'':'<div class="mg-fit-wait">뚜렷한 차이 없음</div>'}${line(item.near,'mg-fit-near')}${line(item.rest,'mg-fit-rest')}</td>`;
+/* 요소 하나의 1위 모델. 2위와 차이가 뚜렷하지 않으면 이름 뒤에 ≈만 붙인다. */
+function fitItem(item){
+if(!item || !item.best) return '<span class="mg-fit-wait">모으는 중</span>';
+const info=infoOf(item.best);
+const title=item.close.length?`${item.close.map(model=>infoOf(model).name).join('·')}도 비슷합니다`:'다른 모델보다 뚜렷하게 잘 맞았습니다';
+return `<span class="mg-fit-model" title="${escapeHtml(title)}"><i style="background:${info.color}"></i>${escapeHtml(info.name)}${item.close.length?'<sup>≈</sup>':''}</span>`;
 }
 
 function renderFit(){
 const loc=state.location,file=state.fitFile;
-const groups=loc && loc.type==='station'?C.stationFit(file,loc.id,state.corr):null;
-ui.fit.hidden=!groups;
-if(!groups) return;
-const ready=groups.some(group=>group.ready);
-const head=ready?`<b>최근 잘 맞은 모델</b><small>기온${state.corr?' · 고도 보정':''}</small>`:'<b>최근 잘 맞은 모델</b><span class="mg-fit-wait">자료를 모으는 중</span>';
-const table=`<table><thead><tr><th></th>${groups.map(group=>`<th>${group.label} 예보<small>${group.ready?`${fitDate(group.from)}~${fitDate(group.to)} 발표`:group.readyOn?`${fitDate(group.readyOn)}쯤부터`:'모으는 중'}</small></th>`).join('')}</tr></thead>`+
-`<tbody>${FIT_ELEMENTS.map(element=>`<tr><th>${element.name}<small>${element.unit}</small></th>${groups.map(group=>fitCell(group,element,file)).join('')}</tr>`).join('')}</tbody></table>`;
-ui.fit.innerHTML=`<summary>${head}${groups.map(group=>`<span class="mg-fit-group"><em>${group.label}</em>${fitBrief(group)}</span>`).join('')}</summary>`+
-`<div class="mg-fit-body">${ready?table:''}<p>이 지점의 관측(ASOS)과 비교한 최근 ${file.window_days}일 결과입니다. ${state.corr?'기온은 고도 보정한 값으로':'기온은 보정하지 않은 모델 격자 값으로'}, 모든 모델에 자료가 있는 같은 시각만 비교합니다. `+
-`점수는 평균 오차(작을수록 좋음), 강수는 예보하거나 실제로 온 비 중 맞힌 비율(클수록 좋음)입니다. 진한 줄은 1위와 차이가 뚜렷하지 않은 모델입니다. `+
-`발표일 ${file.min_days}일이 쌓이기 전에는 날씨 한 번에 순위가 뒤집힐 수 있어 보이지 않습니다. 8~10일은 그 기간까지 예보하지 않는 UKUM·ICON이 빠집니다.</p></div>`;
+const all=loc && loc.type==='station'?C.stationFit(file,loc.id,state.corr):null;
+const groups=(all||[]).filter(group=>FIT_GROUPS.includes(group.key));
+ui.fit.hidden=!groups.length;
+if(!groups.length) return;
+const close=groups.some(group=>Object.values(group.elements).some(item=>item.close && item.close.length));
+const label=group=>`<em>${group.label} 예보</em>`,one=groups.length===1;
+ui.fit.innerHTML=`<b>최근 잘 맞은 모델</b>${one?label(groups[0]):''}<div class="mg-fit-rows">`+groups.map(group=>`<div class="mg-fit-row">${one?'':label(group)}${group.ready
+?FIT_ELEMENTS.map(element=>`<span class="mg-fit-item"><small>${element.name}</small>${fitItem(group.elements[element.id])}</span>`).join('')
+:`<span class="mg-fit-wait">모으는 중${group.readyOn?`, ${fitDate(group.readyOn)}쯤부터`:''}</span>`}</div>`).join('')+'</div>'+
+(close?'<small class="mg-fit-key">≈ 2위와 비슷</small>':'');
 }
 
 /* 극값(▲▼ 와 값)을 보일 모델. 하나만 켜면 그 모델, 여러 개면 「모델 종합」(켜진 모델들의 날별 최고·평균·최저,
@@ -1461,6 +1438,7 @@ state.corr?`기온 고도 보정 켜짐: 지상기온과 아침최저·낮최고
 'OBS는 기상청 ASOS 매시 관측(해면기압 PS, 강수는 매시 또는 겨울철 3시간 합을 6시간으로 합침, 적설은 3시간 신적설 합). 아침최저·낮최고는 기상청 일 기온 통계(끝난 날만). 검증 자료를 모을 때 함께 받으므로 최근 몇 시간은 늦게 보일 수 있음.',
 'AIGFS 지상습도·이슬점은 모델이 2 m 습도를 내지 않아 1000·925·850 hPa 습도로 추정한 값(점선).',
 state.ext&&state.show.has('t2m')?'▼▲는 KST 하루마다 아침 최저기온(03:01~09:00)·낮 최고기온(09:01~18:00): 그 구간의 시간별 기온과, 구간에 통째로 들어가는 모델 극값 구간(ECMWF 3시간·144시간 뒤 6시간, GFS 6시간 묶음, UKMO 1·3·6시간, CMC·ICON·KIM 원자료 구간) 중 가장 낮은·높은 값을 그 값이 나온 시각에 표시. 구간 끝까지 예보가 있는 날만 표시. 여러 모델을 켜면 기본은 「모델 종합」: 날마다 켜진 모델들의 평균에 ▲▼, 세로 막대는 최저~최고, 값은 위부터 최고·평균·최저. 예보가 먼저 끝나는 모델이 빠져 모델 수가 줄어든 날에는 「n개」로 표시. 「극값 표시」에서 한 모델이나 전체(값 없이)로 바꿀 수 있음(모델이 하나면 그 모델, 값도 적음). 모든 모델의 값은 마우스를 올리면 나오는 표의 아침최저·낮최고 열에서 봄. AIFS·AIGFS는 시간별 값에서만 고름(6시간 간격).':'',
+'최근 잘 맞은 모델: 이 지점의 최근 30일 관측(ASOS)과 비교해 평균 오차가 가장 작은 모델(강수는 6시간 1 mm 이상을 가장 잘 맞힌 모델). 발표일 14일이 쌓인 뒤부터 표시.',
 '직전 사이클 겹쳐 보기: 모델 하나만 켠 상태에서 앞선 사이클 최대 '+PREV_CYCLES+'개를 오래될수록 연하게 그림. 기준 사이클을 고르면 그 사이클이 없는 모델은 옛 사이클로 대신하지 않고 「없음」으로 둠.'
 ].filter(Boolean);
 ui.footer.innerHTML=lines.map(text=>`<p>${escapeHtml(text)}</p>`).join('')+[...notes].map(note=>`<p>${escapeHtml(note)}</p>`).join('');

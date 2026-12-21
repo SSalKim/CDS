@@ -230,15 +230,13 @@ test('12-21 additions: wet bulb, snow ratio parity, accumulation, multi-model ex
   assert.strictEqual(core.ensembleExtremes([[day(0)]]).length, 0); // one model is not an ensemble
 });
 
-test('station fit: no order before enough dates, models that cannot be told apart together',()=>{
+test('station fit: no order before enough dates, the best model and those as good',()=>{
   const objects=core.buildSample(Date.UTC(2026,11,22));
   const file=objects.get('verify/stations.json');
   const [near,middle,far]=core.stationFit(file,'47108');
   assert.deepEqual([near.label,middle.label,far.label],['1~3일','4~7일','8~10일']);
-  assert.deepEqual(near.elements.t2m.near.map(row=>row.model),['aifs','ecmwf']);
-  assert.deepEqual(near.elements.t2m.rest.map(row=>row.model),['gfs','cmc']);
-  assert.equal(near.elements.t2m.rest[1].bias,-1.8);
-  assert.equal(near.elements.wind.rest.length,0);
+  assert.deepEqual(near.elements.t2m,{best:'aifs',close:['ecmwf']});
+  assert.deepEqual(near.elements.wind,{best:'gfs',close:['aifs','ecmwf','cmc']});
   assert.deepEqual(middle.elements.rain,{periods:3});
   assert.equal(far.ready,false);
   assert.deepEqual([far.days,far.need,far.readyOn],[8,14,'20261228']);
@@ -266,8 +264,8 @@ test('elevation correction: standard lapse rate, dew point kept at or below, ext
 test('station fit: the corrected order follows the elevation box, other elements stay',()=>{
   const file=core.buildSample(Date.UTC(2026,11,22)).get('verify/stations.json');
   const raw=core.stationFit(file,'47108')[0].elements,on=core.stationFit(file,'47108',true)[0].elements;
-  assert.equal(raw.t2m.near[0].model,'aifs');
-  assert.equal(on.t2m.near[0].model,'ecmwf');
+  assert.equal(raw.t2m.best,'aifs');
+  assert.equal(on.t2m.best,'ecmwf');
   assert.deepEqual(on.wind,raw.wind);
   assert.deepEqual(Object.keys(on),Object.keys(raw));
   // A file without corrected orders falls back to the order it has.

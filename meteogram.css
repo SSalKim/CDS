@@ -124,34 +124,24 @@ body.meteogram-page-body{
 .mg-ens-band.min{fill:#3b82f6;fill-opacity:.3;}
 .mg-label-backdrop{fill:#fff;fill-opacity:.78;}
 /* 이 지점에서 최근 잘 맞은 모델(12-22) */
-.mg-fit{flex:none;border-bottom:1px solid var(--mg-line);background:#fff;font-size:12px;}
-.mg-fit summary{display:flex;flex-wrap:wrap;align-items:center;gap:3px 14px;padding:5px 12px;cursor:pointer;list-style:none;}
-.mg-fit summary::-webkit-details-marker{display:none;}
-.mg-fit summary::after{content:'자세히';margin-left:auto;color:var(--mg-blue);font-weight:700;font-size:11.5px;}
-.mg-fit[open] summary::after{content:'접기';}
-.mg-fit b{font-weight:800;}
-.mg-fit small{color:var(--mg-muted);font-size:11px;font-weight:500;}
-.mg-fit em{font-style:normal;font-weight:700;color:var(--mg-muted);}
-.mg-fit-group{display:inline-flex;align-items:center;gap:7px;white-space:nowrap;}
-.mg-fit-chip{white-space:nowrap;font-weight:700;}
-.mg-fit-chip i{display:inline-block;width:10px;height:4px;border-radius:2px;margin-right:4px;vertical-align:middle;}
-.mg-fit-wait{color:var(--mg-muted);}
-.mg-fit-body{padding:2px 12px 8px;max-height:38vh;overflow:auto;}
-.mg-fit-body table{border-collapse:collapse;width:100%;}
-.mg-fit-body th,.mg-fit-body td{border-top:1px solid var(--mg-line);padding:4px 8px 4px 0;text-align:left;vertical-align:top;line-height:1.5;}
-.mg-fit-body thead th{border-top:0;}
-.mg-fit-body th small{margin-left:6px;}
-.mg-fit-body tbody th{white-space:nowrap;}
-.mg-fit-near{font-weight:700;}
-.mg-fit-rest,.mg-fit-rest .mg-fit-chip{color:var(--mg-muted);font-weight:500;}
-.mg-fit-body td b{color:#cbd5e1;}
-.mg-fit-body p{margin:6px 0 0;color:var(--mg-muted);font-size:11px;line-height:1.5;}
+.mg-fit{flex:none;display:flex;align-items:baseline;gap:2px 14px;padding:5px 12px;border-bottom:1px solid var(--mg-line);background:#fff;font-size:12px;}
+.mg-fit[hidden]{display:none;}
+.mg-fit b{font-weight:800;white-space:nowrap;}
+.mg-fit small,.mg-fit-wait{color:var(--mg-muted);font-size:11px;font-weight:500;}
+.mg-fit-rows{flex:1 1 0;min-width:0;}
+.mg-fit-row{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 16px;}
+.mg-fit-row+.mg-fit-row{margin-top:3px;}
+.mg-fit em{font-style:normal;font-weight:700;color:var(--mg-muted);white-space:nowrap;}
+.mg-fit-item{display:inline-flex;align-items:baseline;gap:5px;white-space:nowrap;}
+.mg-fit-model{font-weight:700;}
+.mg-fit-model i{display:inline-block;width:10px;height:4px;border-radius:2px;margin-right:4px;vertical-align:middle;}
+.mg-fit-model sup{margin-left:1px;color:var(--mg-muted);font-size:10px;line-height:0;}
+.mg-fit-key{margin-left:auto;white-space:nowrap;}
 @media (max-width:640px){
-  .mg-fit summary{padding:5px 8px;gap:2px 10px;}
-  .mg-fit-group{flex-basis:100%;}
-  .mg-fit-body{padding:2px 8px 8px;}
-  .mg-fit-body thead{display:none;}
-  .mg-fit-body tr,.mg-fit-body tbody th,.mg-fit-body td{display:block;}
-  .mg-fit-body td{border-top:0;padding:0 0 3px;}
-  .mg-fit-body td::before{content:attr(data-group);display:block;font-weight:700;color:var(--mg-muted);}
+  .mg-fit{flex-wrap:wrap;padding:5px 8px;}
+  .mg-fit-rows{order:3;flex:0 0 100%;}
+  .mg-fit-row{gap:2px 0;}
+  .mg-fit-row em,.mg-fit-row>.mg-fit-wait{flex:0 0 100%;}
+  .mg-fit-item{flex:0 0 58%;}
+  .mg-fit-item:nth-of-type(odd){flex-basis:42%;}
 }
