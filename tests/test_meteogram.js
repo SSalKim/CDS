@@ -247,3 +247,30 @@ test('station fit: no order before enough dates, models that cannot be told apar
   assert.deepEqual(core.stationFit(file,'47999')[0].elements,{});
   assert.equal(core.stationFit(null,'47108'),null);
 });
+
+test('elevation correction: standard lapse rate, dew point kept at or below, extremes moved alike',()=>{
+  assert.ok(Math.abs(core.heightCorrection(869,269)-3.9)<1e-9);
+  assert.ok(Math.abs(core.heightCorrection(40,85.8)+0.2977)<1e-9);
+  assert.equal(core.heightCorrection(40,null),null);
+  assert.equal(core.heightCorrection(undefined,100),null);
+  assert.deepEqual(core.correctedPair(2,1,-1.5),{t:0.5,td:0.5});
+  assert.deepEqual(core.correctedPair(2,-3,1),{t:3,td:-3});
+  assert.deepEqual(core.correctedPair(null,-3,1),{t:null,td:-3});
+  assert.deepEqual(core.correctedPair(2,2.4,0),{t:2,td:2.4});  // off: the grid values untouched
+  const days=[{start:0,min:{value:-4,time:1},max:null}];
+  assert.deepEqual(core.shiftPeriods(days,1.5),[{start:0,min:{value:-2.5,time:1},max:null}]);
+  assert.equal(core.shiftPeriods(days,0),days);
+  assert.equal(days[0].min.value,-4);
+});
+
+test('station fit: the corrected order follows the elevation box, other elements stay',()=>{
+  const file=core.buildSample(Date.UTC(2026,11,22)).get('verify/stations.json');
+  const raw=core.stationFit(file,'47108')[0].elements,on=core.stationFit(file,'47108',true)[0].elements;
+  assert.equal(raw.t2m.near[0].model,'aifs');
+  assert.equal(on.t2m.near[0].model,'ecmwf');
+  assert.deepEqual(on.wind,raw.wind);
+  assert.deepEqual(Object.keys(on),Object.keys(raw));
+  // A file without corrected orders falls back to the order it has.
+  delete file.stations['47108'].d1_3.t2m_corrected;
+  assert.deepEqual(core.stationFit(file,'47108',true)[0].elements.t2m,raw.t2m);
+});

@@ -34,6 +34,7 @@ const FIELDS=[
 const LEGACY_FIELD_COUNT=6;
 const HOUR_MS=3600*1000;
 // 표준대기 기온감률(K/m). 고도 보정 켜기에서만 쓴다(기본 표출은 보정 없음).
+const LAPSE_RATE=0.0065;
 
 function bytesOf(buffer){
 if(buffer instanceof Uint8Array) return buffer;
@@ -186,6 +187,29 @@ return new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength).getInt16(0,t
 function insideBox(lat,lon,box){
 const b=box||BOX;
 return Number.isFinite(lat) && Number.isFinite(lon) && b.south<=lat && lat<=b.north && b.west<=lon && lon<=b.east;
+}
+
+/* 2 m 기온 고도 보정값(°C): 모델 격자가 지점보다 높으면 +. 고도를 모르면 null. */
+function heightCorrection(terrainM,elevationM){
+if(terrainM===null || terrainM===undefined || elevationM===null || elevationM===undefined || elevationM==='') return null;
+const terrain=Number(terrainM),elevation=Number(elevationM);
+if(!Number.isFinite(terrain) || !Number.isFinite(elevation)) return null;
+return (terrain-elevation)*LAPSE_RATE;
+}
+
+/* 보정한 기온과, 보정한 기온을 넘지 않게 한 이슬점. 원래 값이 없으면 null. */
+function correctedPair(t,td,correction){
+if(!correction) return {t,td};
+const temp=t===null || t===undefined?null:t+correction;
+const dew=td===null || td===undefined?null:(temp===null?td:Math.min(td,temp));
+return {t:temp,td:dew};
+}
+
+/* 아침최저·낮최고(periodExtremes 결과)를 같은 값만큼 옮긴다. */
+function shiftPeriods(periods,correction){
+if(!correction) return periods;
+const move=item=>item?{...item,value:item.value+correction}:item;
+return periods.map(day=>({...day,min:move(day.min),max:move(day.max)}));
 }
 
 /* 기온·이슬점(°C)으로 상대습도(%, 물 위 포화, Magnus 식 Alduchov-Eskridge 계수). 100 %를 넘지 않게 자른다. */
@@ -569,8 +593,9 @@ return [...bins.values()].sort((a,b)=>a.end-b.end)
 
 /* 지점별 최근 잘 맞은 모델(12-22 사용자): R2 verify/stations.json(생산 저장소 verify/station_scores.py)에서 한 지점만
    화면에 쓸 모양으로 바꾼다. 예보 기간(1~3일·4~7일·8~10일)마다 자료가 min_days일 찰 때까지는 순위 없이 지금 일수와
-   예상 날짜(KST YYYYMMDD)만 낸다. near는 1위와 차이가 뚜렷하지 않은 모델(1위 포함), rest는 그 밖의 모델이다. */
-function stationFit(file,id){
+   예상 날짜(KST YYYYMMDD)만 낸다. near는 1위와 차이가 뚜렷하지 않은 모델(1위 포함), rest는 그 밖의 모델이다.
+   corrected면 기온 요소는 고도 보정한 값의 순위(*_corrected)를 쓴다. */
+function stationFit(file,id,corrected){
 if(!file || file.format!==1 || !file.groups) return null;
 const station=(file.stations||{})[id]||{};
 return Object.entries(file.groups).map(([key,group])=>{
@@ -578,7 +603,9 @@ const [low,high]=group.leads;
 const out={key,label:`${Math.ceil(low/24)}~${high/24}일`,ready:Boolean(group.ready),days:group.days,need:file.min_days,
 readyOn:group.ready_on||null,from:group.from||null,to:group.to||null,models:group.models||[],elements:{}};
 if(!out.ready) return out;
-Object.entries(station[key]||{}).forEach(([name,item])=>{
+const items=station[key]||{};
+Object.keys(items).filter(name=>!name.endsWith('_corrected')).forEach(name=>{
+const item=(corrected&&items[name+'_corrected'])||items[name];
 if(!item.order){
 out.elements[name]={periods:item.periods};
 return;
@@ -683,12 +710,15 @@ function sampleStationFit(now){
 const day=offset=>cycleKey(now+offset*24*HOUR_MS).slice(0,8);
 const rank=(order,score,near,extra)=>({order,score,near,...extra});
 const near4=[1,1,0,0];
+const swapped=order=>[order[1],order[0],order[2],order[3]];
 const stations={};
 SAMPLE_STATIONS.forEach((station,n)=>{
 const order=n%2?['ecmwf','aifs','gfs','cmc']:['aifs','ecmwf','gfs','cmc'];
 stations[station.id]={
 d1_3:{t2m:rank(order,[0.92,0.98,1.31,2.12],near4,{bias:[0.1,-0.3,0.6,-1.8]}),
 extremes:rank(order,[1.05,1.12,1.44,2.3],near4,{bias:[0.3,-0.2,0.9,-1.9]}),
+t2m_corrected:rank(swapped(order),[0.81,0.9,1.02,1.75],[1,1,0,0],{bias:[-0.1,0.2,0.4,-1.5]}),
+extremes_corrected:rank(swapped(order),[0.93,1.04,1.2,1.9],[1,1,0,0],{bias:[-0.1,0.3,0.6,-1.6]}),
 wind:rank(['gfs','aifs','ecmwf','cmc'],[0.81,0.84,0.88,0.95],[1,1,1,1],{bias:[0.1,0.2,0.3,0.4]}),
 rain:rank(order,[0.71,0.62,0.44,0.4],near4,{periods:9})},
 d4_7:{t2m:rank(order,[1.52,1.66,1.93,2.71],[1,1,1,0],{bias:[0.2,-0.4,0.7,-2]}),
@@ -838,7 +868,7 @@ return objects;
 
 const api={GRID_MAGIC,DEM_MAGIC,BOX,FIELDS,DEFAULT_TIE_M,HOUR_MS,relativeHumidity,zoomWindow,panWindow,
 parseGridHeader,parseDemHeader,bisectRight,distanceKm,insideGrid,selectPoint,pointRange,decodePoint,
-demOffset,readInt16,insideBox,windSpeed,windDirection,cycleTime,cycleKey,previousLeads,precipBars,extremeWindows,periodExtremes,ensembleExtremes,chooseCycle,previousCycles,
+demOffset,readInt16,insideBox,windSpeed,windDirection,cycleTime,cycleKey,previousLeads,precipBars,extremeWindows,periodExtremes,ensembleExtremes,LAPSE_RATE,heightCorrection,correctedPair,shiftPeriods,chooseCycle,previousCycles,
 niceScale,rangeTicks,zoomRange,obsSeries,obsPrecipBins,obsSnowBins,wetBulb,stationPressure,snowWindows,snowDepth,accumulate,stationFit,encodeGrid,buildSample,SAMPLE_STATIONS};
 
 if(typeof module!=='undefined' && module.exports) module.exports=api;
