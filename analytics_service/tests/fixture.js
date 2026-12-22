@@ -37,7 +37,7 @@ export async function sample(db,now=Date.now(),span=30){
  const add=async(person,moment,extra)=>{
   const at=Math.round(moment);
   if(at>now-60000)return;
-  const event=cleanEvent({event_id:crypto.randomUUID(),occurred_at:at,outcome:'view',valid_utc:extra.run_utc,load_ms:300,view_mode:'single',forecast_hour:null,screen_category:extra.region,device_class:person.device,...extra},at);
+  const event=cleanEvent({event_id:crypto.randomUUID(),occurred_at:at,outcome:'view',valid_utc:run(Date.parse(extra.run_utc)+(extra.forecast_hour||0)*HOUR),load_ms:300,view_mode:'single',forecast_hour:null,screen_category:extra.region,device_class:person.device,...extra},at);
   const series=JSON.stringify([event.menu,event.region,event.model_id,event.product_id,event.run_utc,event.detail_token]);
   await insert(db,{...event,visitor_key:person.key.repeat(32),session_key:String(session).padStart(6,'0')+'session',series_key:[...series].reduce((hash,char)=>(Math.imul(hash,31)+char.charCodeAt(0))>>>0,7).toString(16).padStart(16,'0')+series.length}).run();events++;
  };
@@ -56,7 +56,7 @@ export async function sample(db,now=Date.now(),span=30){
     const grid=model_id==='ecmwf'&&region==='hkor'?{detail_token:random()<.8?'0p1':'0p25'}:{};if(grid.detail_token)grid.detail_label=grid.detail_token==='0p1'?'ECMWF 0.1°':'ECMWF 0.25°';
     const base={menu:'forecast',region,model_id,model_label,product_id,product_label,run_utc,...grid,view_mode:compare?'compare':'single'};
     if(random()<({cmc:.12,icon:.05,gfs:.03}[model_id]||.008)){await add(person,at,{...base,outcome:'missing',forecast_hour:reach});continue;}
-    for(const forecast_hour of new Set([0,Math.round(reach/24)*12,reach]))await add(person,at+forecast_hour*50,{...base,forecast_hour,valid_utc:run(Date.parse(run_utc)+forecast_hour*HOUR)});
+    for(const forecast_hour of new Set([0,Math.round(reach/24)*12,reach]))await add(person,at+forecast_hour*50,{...base,forecast_hour});
    }
   }
  }

@@ -53,6 +53,7 @@ async function tidy(page,name){
     return [...new Set(bad)].slice(0,12);
   });
   await page.screenshot({path:path.join(output,name+'.png'),fullPage:true});
+  if(name.endsWith('-4-history'))console.log(`SCREEN ${name} ${(await page.screenshot({type:'jpeg',quality:80,scale:name.startsWith('phone')?'device':'css'})).toString('base64')}`);
   if(found.length)problems.push(name+': '+found.join(' ; '));
 }
 const problems=[],tab=(page,name)=>page.locator(`[data-tab=${name}]`).click();
@@ -89,6 +90,11 @@ try{
   assert.match(await page.locator('#historyTitle').textContent(),/본 것$/);assert.equal(new Set(await page.locator('#historyRows td:nth-child(2)').allTextContents()).size,1);
   await page.locator('#clearUser').click();await settle(page);assert.equal(await page.locator('#historyTitle').textContent(),'조회 이력');
   assert(!(await page.locator('#historyRows').textContent()).includes('우진'),'내 조회는 빠져 있다');
+  // 유효시각은 초기시각에 예측시간을 더한 것이다(못 띄운 그림도).
+  const times=await page.locator('#historyRows tr').evaluateAll(rows=>rows.map(row=>[6,7,8,11].map(at=>row.cells[at].textContent)));
+  const stamp=text=>Date.parse(text.slice(0,16).replace(' ','T')+'Z'),leads=times.filter(([,lead])=>/^\+\d/.test(lead));
+  assert(leads.length>3&&leads.some(([,lead])=>!lead.startsWith('+000')));
+  for(const [run,lead,valid] of leads)assert.equal(stamp(valid)-stamp(run),(parseInt(lead,10)+9)*3600000,`${run} ${lead} ${valid}`);
   assert.match(await page.locator('#export').getAttribute('href'),/exclude_mine=1/);
   await page.locator('label:has(#excludeMine)').click();await settle(page);assert((await page.locator('#historyRows').textContent()).includes('우진'));
   // 거르기: 분류는 대분류를 따라가고, 표출도 거른다.
