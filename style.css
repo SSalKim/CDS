@@ -6303,6 +6303,12 @@ select option.unsupported-option{
   color:#ffffff;
 }
 
+.schedule-state.is-wait{
+  border-color:#bbbbbb;
+  border-style:dashed;
+  color:var(--muted);
+}
+
 .schedule-board-time{
   font-size:15px;
   font-weight:700;
@@ -6449,6 +6455,17 @@ select option.unsupported-option{
   background:var(--tint,#ffffff);
 }
 
+/* 실제(진하게), 최근 2일 실측 예상(연하게), 기본값 예상(연한 점선), 12-23 */
+.schedule-bar.is-measured,
+.schedule-bar.is-default{
+  opacity:.45;
+}
+
+.schedule-bar.is-default{
+  border-style:dashed;
+  background:transparent;
+}
+
 .schedule-bar.c00{--bar:var(--c00-bar);--tint:var(--c00);}
 .schedule-bar.c06{--bar:var(--c06-bar);--tint:var(--c06);}
 .schedule-bar.c12{--bar:var(--c12-bar);--tint:var(--c12);}
@@ -6586,6 +6603,9 @@ select option.unsupported-option{
 
 .schedule-key:first-child{margin-left:0;}
 .schedule-key.is-self{background:#ffffff;}
+.schedule-key.is-measured,
+.schedule-key.is-default{opacity:.45;}
+.schedule-key.is-default{border-style:dashed;background:transparent;}
 
 .schedule-legend-note{
   margin-left:auto;
