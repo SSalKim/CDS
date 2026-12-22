@@ -547,7 +547,7 @@ ui.corr=el('input',{type:'checkbox',checked:state.corr,onchange:()=>{state.corr=
 ui.ext=el('input',{type:'checkbox',checked:state.ext,onchange:()=>{state.ext=ui.ext.checked;syncUrl();renderAll();}});
 ui.extModel=el('select',{'aria-label':'극값 표시 모델',onchange:()=>{state.extModel=ui.extModel.value;syncUrl();renderCharts();}});
 ui.extModelField=pick(ui.extModel);
-ui.orderReset=el('button',{type:'button',className:'mg-button',text:'그래프 순서 처음대로',hidden:true,onclick:()=>setOrder(ELEMENTS.map(element=>element.id))});
+ui.orderReset=el('button',{type:'button',className:'mg-button',text:'순서 처음대로',hidden:true,onclick:()=>setOrder(ELEMENTS.map(element=>element.id))});
 ui.zoomReset=el('button',{type:'button',className:'mg-button',text:'세로 확대 해제',hidden:true,onclick:resetZoom});
 // 모델 카드: 모델 켜고 끄기 버튼이면서 그 모델의 사이클·선택 격자를 보여 준다.
 ui.gridCards=el('div',{className:'mg-grid-cards',role:'group','aria-label':'모델',onclick:event=>{
