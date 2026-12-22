@@ -218,21 +218,24 @@ function isUpper(name){
 return (VARIABLES[name]||{}).group==='upper';
 }
 
-const onlyUpper=values=>Object.fromEntries(Object.entries(values||{}).filter(([key])=>isUpper(key)));
+const pick=(values,keep)=>Object.fromEntries(Object.entries(values||{}).filter(([key])=>keep(key)));
 
-/* 손님을 켠 요약: 지상은 손님도 있는 사례만 합친 값, 고층은 원래 값. 손님이 없는 날은 지상 순위가 없다. */
+/* 손님을 켠 요약: 손님도 있는 사례만 합친 값이고, 손님이 없는 날은 순위가 없다. 고층은 12-23 자료부터 받으므로(지난 자료는 요금이 들어
+   받지 않음) 요소마다 손님까지 순위가 나온 날이 생기기 전에는 손님 없는 원래 값을 쓴다. */
 function withGuest(summary,guest){
 const own=(summary.guests||{})[guest];
 if(!own) return summary;
 const leads=summary.leads||{},ownLeads=own.leads||{};
+const shared=name=>!isUpper(name) || guestRankedDays(summary,guest,name)>0;
+const mixed=(base,found)=>({...pick(base,name=>!shared(name)),...pick(found,shared)});
 return {...summary,models:[...(summary.models||MODEL_ORDER),guest],
 days:(summary.days||[]).map(day=>{
 const found=(day.guests||{})[guest];
 return {...day,missing:found?day.missing:[...(day.missing||[]),guest],
-ranked:[...(day.ranked||[]).filter(isUpper),...((found||{}).ranked||[])],
-sums:{...onlyUpper(day.sums),...((found||{}).sums||{})},contingency:(found||{}).contingency||{}};
+ranked:[...(day.ranked||[]).filter(name=>!shared(name)),...((found||{}).ranked||[]).filter(shared)],
+sums:mixed(day.sums,(found||{}).sums),contingency:(found||{}).contingency||{}};
 }),
-leads:{...leads,sums:{...onlyUpper(leads.sums),...(ownLeads.sums||{})},contingency:ownLeads.contingency||{}}};
+leads:{...leads,sums:mixed(leads.sums,ownLeads.sums),contingency:ownLeads.contingency||{}}};
 }
 
 function guestRankedDays(summary,guest,name){
@@ -334,16 +337,16 @@ leads.contingency[key][model][String(lead)]=[hits,Math.round(events*(1-quality)*
 }
 });
 }));
-// 손님은 최근 20일치만 있다. 값은 첫 모델의 점수를 조금 바꾼 것이다.
+// 손님은 최근 20일치만 있고, 고층은 그중 최근 10일치만 있다. 값은 첫 모델의 점수를 조금 바꾼 것이다.
 const guestCell=(values,factor)=>{const [n,b,r,m]=values;return [n,b*factor,r*factor*factor,m*factor];};
-const surface=values=>Object.fromEntries(Object.entries(values).filter(([key])=>!isUpper(key)));
-const addGuest=(byKey,table)=>Object.fromEntries(Object.entries(surface(byKey)).map(([key,byModel])=>[key,{...byModel,
+const addGuest=(byKey,keep,table)=>Object.fromEntries(Object.entries(pick(byKey,keep)).map(([key,byModel])=>[key,{...byModel,
 [GUEST]:table?byModel.aifs:guestCell(byModel.aifs,0.9+0.2*random())}]));
-days.slice(-20).forEach(day=>{
-day.guests={[GUEST]:{sums:addGuest(day.sums),contingency:addGuest(day.contingency,true),ranked:day.ranked.filter(v=>!isUpper(v))}};
+days.slice(-20).forEach((day,k)=>{
+const keep=v=>k>=10 || !isUpper(v);
+day.guests={[GUEST]:{sums:addGuest(day.sums,keep),contingency:addGuest(day.contingency,keep,true),ranked:day.ranked.filter(keep)}};
 });
 const guestLeads={sums:{},contingency:{}};
-Object.keys(surface(leads.sums)).forEach(v=>{
+Object.keys(leads.sums).forEach(v=>{
 guestLeads.sums[v]={...leads.sums[v],[GUEST]:Object.fromEntries(Object.entries(leads.sums[v].aifs).map(([lead,values])=>[lead,guestCell(values,0.95)]))};
 });
 Object.keys(leads.contingency).forEach(key=>{guestLeads.contingency[key]={...leads.contingency[key],[GUEST]:leads.contingency[key].aifs};});

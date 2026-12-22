@@ -2,13 +2,14 @@
    자료는 R2 verify/summary.json 하나(생산 저장소 public_charts/verify). 계산 규칙은 verify-core.js,
    축 눈금은 meteogram-core.js(niceScale)를 같이 쓴다.
    주소 인자: metric=t2m_mae, days=7|30|90, corr=0(기온 고도 보정 끄기), lv=z500, ls=rmse, off=aifs,cmc,
-   wn3=1|0(WeatherNext 3 켜기·끄기), sample=1(샘플 자료), base=https://.../(자료 주소 바꾸기) */
+   sample=1(샘플 자료), base=https://.../(자료 주소 바꾸기) */
 (function(){
 'use strict';
 
 const V=window.VerifyCore;
 const M=window.MeteogramCore;
 const R2_BASE='https://cds.uzo1o1.party/';
+const GUEST_STORE='cdsVerifyWn3';
 const SUMMARY_KEY='verify/summary.json';
 const PERIODS=[7,30,90];
 const SVG_NS='http://www.w3.org/2000/svg';
@@ -116,6 +117,20 @@ function guestDefault(){
 return V.guestRankedDays(state.source,V.GUEST)>=V.GUEST_DEFAULT_DAYS;
 }
 
+/* 이 브라우저에서 마지막으로 고른 켜짐·꺼짐. 주소에는 넣지 않는다(공유한 주소로 드러나지 않게). */
+function guestChoice(){
+try{return localStorage.getItem(GUEST_STORE);}
+catch(error){return null;}
+}
+
+/* WeatherNext 3은 로그인한 사람에게만 있다(12-23 사용자, private-access.js). 샘플 화면에서는 주소에 wn3=1을 넣어야 보인다. */
+async function guestAllowed(){
+if(params.get('sample')==='1') return params.get('wn3')==='1';
+if(!CDSPrivate.base()) return false;
+try{await CDSPrivate.request('index.json',{timeout:5000});return true;}
+catch(error){return false;}
+}
+
 function setGuest(on){
 state.guest=on && Boolean((state.source.guests||{})[V.GUEST]);
 state.summary=state.guest?V.withGuest(state.source,V.GUEST):state.source;
@@ -133,8 +148,7 @@ if(!state.corr) next.set('corr','0');
 if(state.leadVar!=='t2m') next.set('lv',state.leadVar);
 if(state.leadStat!=='rmse') next.set('ls',state.leadStat);
 if(state.off.size) next.set('off',[...state.off].join(','));
-if(state.source && state.guest!==guestDefault()) next.set('wn3',state.guest?'1':'0');
-['sample','base'].forEach(key=>{if(params.has(key)) next.set(key,params.get(key));});
+['sample','base',...(params.get('sample')==='1'?['wn3']:[])].forEach(key=>{if(params.has(key)) next.set(key,params.get(key));});
 const query=next.toString();
 history.replaceState(null,'',location.pathname+(query?'?'+query:''));
 }
@@ -188,7 +202,11 @@ const info=V.MODEL_INFO[model]||{name:model,color:'#64748b'};
 const isOn=()=>model===V.GUEST?state.guest:!state.off.has(model);
 const chip=el('button',{type:'button',className:'mg-model','aria-pressed':String(isOn()),
 title:model===V.GUEST?'켜면 지상 점수를 이 모델도 있는 날만으로 비교합니다.':null,onclick:()=>{
-if(model===V.GUEST) setGuest(!state.guest);
+if(model===V.GUEST){
+setGuest(!state.guest);
+try{localStorage.setItem(GUEST_STORE,state.guest?'1':'0');}
+catch(error){}
+}
 else if(state.off.has(model)) state.off.delete(model); else state.off.add(model);
 chip.setAttribute('aria-pressed',String(isOn()));
 syncUrl();render();
@@ -419,7 +437,7 @@ const rows=[
 ['순위',`초기일마다 1~${rankDays()}일 예보를 합쳐 매김. 모든 모델이 검증된 날만 매겨서 ${rankDays()}~${rankDays()+1}일 늦음.`],
 ['리드타임',`모든 모델을 같은 사례로 비교.${ends.length?` 먼저 끝나는 모델: ${ends.join(', ')}.`:''}`],
 ['누적 점수','순위와 같은 날만 합침. 칸에 마우스를 올리면 MAE와 표본 수(강수는 POD, FAR, FBI).'],
-['WeatherNext 3',state.guest?`지상 요소만 있음. 지상 점수는 이 모델도 있는 날만 합침(${dateLabel((state.source.guests[V.GUEST]||{}).from||'')} 초기부터). 기온·이슬점은 지상 관측소용 예보(0.05°)라 고도 보정 없이 비교. 앙상블 평균이라 약한 비는 넓고 강한 비는 약하게 나옴. 원자료 Google WeatherNext 3(CC BY 4.0), 일부 날짜는 <a href="https://open-meteo.com/" target="_blank" rel="noopener">Weather data by Open-Meteo.com</a>, 점수는 CDS가 계산.`:''],
+['WeatherNext 3',state.guest?`점수는 이 모델도 있는 날만 합침(지상은 ${dateLabel((state.source.guests[V.GUEST]||{}).from||'')} 초기부터, 고층은 2026.12.23. 이후 자료부터이며 그 점수가 나오기 전에는 이 모델 없이 비교). 기온·이슬점은 지상 관측소용 예보(0.05°)라 고도 보정 없이 비교. 앙상블 평균이라 약한 비는 넓고 강한 비는 약하게 나옴. 원자료 Google DeepMind(CC BY 4.0), 일부 날짜는 <a href="https://open-meteo.com/" target="_blank" rel="noopener">Weather data by Open-Meteo.com</a>, 점수는 CDS가 계산.`:''],
 ['갱신',updated?`${updated} KST`:'']
 ];
 ui.footer.innerHTML='<dl>'+rows.filter(row=>row[1]).map(([name,text])=>`<dt>${name}</dt><dd>${text}</dd>`).join('')+'</dl>';
@@ -439,6 +457,7 @@ async function init(){
 buildShell();
 ui.status.textContent='검증 결과를 읽는 중…';
 let summary=null;
+const allowed=guestAllowed();
 try{
 summary=await loadSummary();
 }
@@ -457,7 +476,8 @@ ui.notice.hidden=false;
 ui.notice.innerHTML='<b>샘플 자료</b> 화면 확인용으로 만든 가짜 점수입니다. 실제 결과는 <a href="verify.html">여기</a>.';
 }
 state.source=summary;
-setGuest(params.has('wn3')?params.get('wn3')==='1':guestDefault());
+if(!await allowed) delete summary.guests;
+setGuest(guestChoice()?guestChoice()==='1':guestDefault());
 if(summary.variables) state.variables={...V.VARIABLES,...summary.variables};
 ui.status.textContent='';
 fillModels();

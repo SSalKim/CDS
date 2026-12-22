@@ -100,6 +100,10 @@ max="2099-12-31"
 <button id="publicChartNoticeDismiss" class="public-chart-notice-dismiss" type="button" aria-label="시험운영 안내 닫기" title="안내 닫기">&times;</button>
 </div>
 
+<div id="weatherNextNotice" class="public-chart-notice" role="note" hidden>
+<span>※ Google DeepMind <a href="https://storage.googleapis.com/weathernext-public/terms-of-use.pdf" target="_blank" rel="noopener">이용 조건</a>에 따라 WeatherNext3 모델의 예측자료 공유 및 재배포는 금지되어 있습니다. Copyright 2024-6 Google LLC.</span>
+</div>
+
 <div class="viewer-layout">
 
   <div class="viewer-wrap">
@@ -141,6 +145,7 @@ max="2099-12-31"
 <div id="selectionToast" class="selection-toast hidden" role="status" aria-live="polite"></div>
 
 <script src="models.js?v=3.6.9"></script>
+<script src="private-access.js?v=1"></script>
 <script src="public-charts.js?v=18"></script>
 <script src="edit.js?v=3.5.0"></script>
 <script src="analysis.js?v=3.8.1"></script>

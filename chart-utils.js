@@ -558,7 +558,7 @@ let promise=new Promise(resolve=>{
 let done=false;
 let img=new Image();
 // 캔버스로 옮기려면 CORS로 받아야 한다. 실패하면 가로 그림을 그대로 쓴다.
-if(stacked) img.crossOrigin='anonymous';
+if(stacked) img.crossOrigin=global.CDSPublicCharts?.isPrivateImageUrl?.(source) ? 'use-credentials' : 'anonymous';
 img.decoding='async';
 img.loading='eager';
 

@@ -1,7 +1,7 @@
 (function(global){
 'use strict';
 
-const MODEL_IDS=new Set(['aifs','gfs','aigfs','cmc','icon']);
+const MODEL_IDS=new Set(['aifs','gfs','aigfs','cmc','icon','weathernext']);
 const SOURCE_MODEL_IDS=new Set([...MODEL_IDS,'ecmwf','ukmo']);
 const COMMON_PRODUCTS=new Set(['gph200','gph500','gph700','ept850','ept925','wnd850','wnd925','anltpw','anlsfc']);
 const ROW_PRODUCTS=new Set([...COMMON_PRODUCTS,'gph300','surfce','acptot','acptot1','acrain','acrain1']);
@@ -32,6 +32,11 @@ const KOREA_HIRES_CUTOVER='2026122212';
 // 06/18Z 한반도 0.1도는 0.25도 차트(ecmwf)와 따로 생산 쪽 모델 'ecmwf01'로 오고, 뷰어에서는 ECMWF의 고해상도로 쓴다.
 const FINE_MODEL='ecmwf01';
 const KOREA_FINE_CUTOVER='2026122206';
+
+// WeatherNext 3은 로그인한 사람에게만 있다(private-access.js). 공개 목록에는 없고 비공개 서버의 목록을 따로 읽는다.
+const PRIVATE_MODEL='weathernext';
+const PRIVATE_POLL_MS=120000;
+const PRIVATE_CHART=/^(gph200|gph300|gph500|gph700|ept850|ept925|wnd850|wnd925|anltpw|anlsfc|surfce|acptot|acrain)_(asia|hkor)$/;
 
 // R2 색인으로 보아 기기 시계가 확실히 틀렸을 때 Date.now()에 더하는 보정값.
 let clockOffsetMs=0;
@@ -163,7 +168,7 @@ model===FINE_MODEL?144:model==='ecmwf'?([0,12].includes(runUTC?.getUTCHours?.())
 model==='icon'?([6,18].includes(runUTC?.getUTCHours?.())?120:180):
 ['gfs','aifs','aigfs'].includes(model)&&extended?360:240;
 if(!Number.isInteger(hour) || hour<0 || hour>maximum) return false;
-if(hour<=84) return hour%(['aifs','aigfs'].includes(model)?6:3)===0;
+if(hour<=84) return hour%(['aifs','aigfs','weathernext'].includes(model)?6:3)===0;
 return hour===90 || hour===96 || (hour>=108 && hour%12===0);
 }
 
@@ -198,6 +203,13 @@ return isLocalHost(location)?'data/public_charts_manifest.json':REMOTE_MANIFEST;
 
 function createStore({fetchImpl=(...args)=>global.fetch(...args),location=global.location,r2Base}={}){
 const r2Origin=r2BaseFor(location,r2Base);
+const access=global.CDSPrivate;
+const privateBase=access?.base() || '';
+// 'off' 보이지 않음, 'loading', 'login' 다시 로그인 필요, 'ready', 'failed'.
+let privateState=privateBase && access.isMember()?'loading':'off';
+let privateRuns={};
+let privateReadAt=-Infinity;
+let lastManifest=null;
 let entries=new Map();
 let byRun=new Map();
 let leadsByRun=new Map();
@@ -242,7 +254,43 @@ const runLeads=leads.get(model+'/'+cycleFromDate(runUTC));
 return runLeads ? Number.isInteger(hour) && runLeads.has(hour) : validHour(model,hour,runUTC);
 }
 
+function isPrivateImageUrl(value){
+return !!privateBase && typeof value==='string' && value.startsWith(privateBase+'weathernext/charts/');
+}
+
+function privateRows(){
+return Object.entries(privateRuns).flatMap(([cycle,leads])=>Object.entries(leads).flatMap(([lead,charts])=>charts.map(chart=>{
+const [,product,domain]=PRIVATE_CHART.exec(chart) || [];
+return product && {model:PRIVATE_MODEL,cycle,hour:Number(lead),domain,product,
+url:`${privateBase}weathernext/charts/${cycle}/${String(lead).padStart(3,'0')}_${chart}.webp`};
+}).filter(Boolean)));
+}
+
+// 로그인이 확인되기 전에는 'off' 그대로라 화면에 이 모델이 나오지 않는다. 전에 확인된 브라우저만 다시 로그인하라고 알린다.
+async function loadPrivate(){
+if(!privateBase || Date.now()-privateReadAt<PRIVATE_POLL_MS) return false;
+privateReadAt=Date.now();
+let state,runs=privateRuns;
+try{
+const {cycles}=await access.request('charts/index.json',{timeout:5000});
+runs=Object.fromEntries(Object.entries(cycles || {}).filter(([cycle])=>parseCycle(cycle)));
+state='ready';
+}catch(error){
+// 한 번 읽은 목록은 잠깐 못 읽어도 그대로 쓴다.
+if(!error.login && privateState==='ready') return false;
+if(error.login) runs={};
+state=!access.isMember()?'off':error.login?'login':'failed';
+}
+const stateChanged=state!==privateState;
+privateState=state;
+privateRuns=runs;
+const changed=replaceManifest(lastManifest);
+if(stateChanged && !changed) notifyChange();
+return changed;
+}
+
 function replaceManifest(manifest){
+lastManifest=manifest;
 const next=new Map();
 const nextHires=new Map();
 const conflicts=new Set();
@@ -251,13 +299,14 @@ const nextLeads=new Map();
 for(const [run,leads] of Object.entries(manifest?.leads || {})){
 if(R2_RUN.test(run) && Array.isArray(leads)) nextLeads.set(run,new Set(leads.filter(Number.isInteger)));
 }
-for(const row of Array.isArray(manifest?.charts)?manifest.charts:[]){
+const own=privateRows();
+for(const row of [...own,...(Array.isArray(manifest?.charts)?manifest.charts:[]).filter(item=>item?.model!==PRIVATE_MODEL)]){
 const fine=row?.model===FINE_MODEL;
-if(!row || !(SOURCE_MODEL_IDS.has(row.model) || fine) || published?.[row.model]?.published!==true ||
+if(!row || !(SOURCE_MODEL_IDS.has(row.model) || fine) || row.model!==PRIVATE_MODEL && published?.[row.model]?.published!==true ||
 !hourAllowed(row.model,row.hour,parseCycle(row.cycle),nextLeads) || !ROW_PRODUCTS.has(row.product) ||
-!['asia','hkor'].includes(row.domain) || !(validUrl(row.url) || isR2ImageUrl(row.url))) continue;
+!['asia','hkor'].includes(row.domain) || !(validUrl(row.url) || isR2ImageUrl(row.url) || isPrivateImageUrl(row.url))) continue;
 const run=parseCycle(row.cycle);
-if(!run || !(row.model==='cmc'?[0,12]:[0,6,12,18]).includes(run.getUTCHours())) continue;
+if(!run || !(['cmc',PRIVATE_MODEL].includes(row.model)?[0,12]:[0,6,12,18]).includes(run.getUTCHours())) continue;
 if(fine && (row.domain!=='hkor' || ![6,18].includes(run.getUTCHours()) || !publicWindowCurrent('ecmwf',run))) continue;
 const hires=fine || (row.model==='ecmwf' && row.domain==='hkor' && koreaHiresLead(run,row.hour));
 if(row.model==='ecmwf' && (!(usesSource(row.model,run,row.hour) || hires) || row.cycle<'2026111606' || !publicWindowCurrent('ecmwf',run))) continue;
@@ -331,7 +380,7 @@ const entry=source.get([modelId,cycle,forecastHour,product.category,productId].j
 if(entry) return [entry.url];
 if(['acptot1','acrain1'].includes(productId) && cycle>=STACKABLE_CUTOVER){
 const horizontal=source.get([modelId,cycle,forecastHour,product.category,productId.slice(0,-1)].join('/'));
-if(horizontal && isR2ImageUrl(horizontal.url)) return [horizontal.url+STACKED_SUFFIX];
+if(horizontal && (isR2ImageUrl(horizontal.url) || isPrivateImageUrl(horizontal.url))) return [horizontal.url+STACKED_SUFFIX];
 }
 }
 return [];
@@ -503,10 +552,7 @@ return {ok:false,changed:false,source:'git'};
 });
 }
 
-async function load(){
-expireReplacements();
-if(pending) return pending;
-pending=(async()=>{
+async function loadPublic(){
 if(r2Origin){
 try{
 const changed=await withTimeout(30000,options=>loadR2(options));
@@ -520,6 +566,14 @@ return {ok:false,changed:false,source:'r2'};
 }
 // R2 주소가 없으면(로컬 개발) 함께 들어 있는 Git 매니페스트를 소스로 쓴다.
 return loadGit();
+}
+
+async function load(){
+expireReplacements();
+if(pending) return pending;
+pending=(async()=>{
+const [result,own]=await Promise.all([loadPublic(),loadPrivate()]);
+return own ? {...result,changed:true} : result;
 })();
 try{
 const result=await pending;
@@ -555,7 +609,8 @@ return load();
 }
 
 return {isModel,usesSource,ukmoFullCatalog,ukmoCurrent,publicWindowCurrent,publicWindowExpired,isReplacementProduct,supportsReplacement,supportsProduct,supportsZeroAccumulation,hasPublishedCharts,resolveUrls,ecmwfExtension,koreaHiresState,resolveKoreaHires,replacementFallbacks,readyHours,readyCycles,
-load,startPolling,stopPolling,getRevision:()=>revision,getStatus:()=>status,getSource:()=>source,getR2Base:()=>r2Origin};
+isPrivateImageUrl,getPrivateState:()=>privateState,
+getPrivateLoginUrl:back=>access.loginUrl(back),load,startPolling,stopPolling,getRevision:()=>revision,getStatus:()=>status,getSource:()=>source,getR2Base:()=>r2Origin};
 }
 
 global.CDSPublicCharts=Object.assign(createStore(),{createStore,manifestUrl,browserImageCandidates,clockNow});
