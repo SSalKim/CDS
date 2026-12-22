@@ -91,3 +91,45 @@ test('models that end before the others are named with their last lead',()=>{
   assert.deepEqual(ends,[{model:'ukmo',lead:168},{model:'icon',lead:180}]);
   assert.deepEqual(core.earlyEnds(undefined),[]);
 });
+
+test('WeatherNext 3 changes the surface sample only while it is on',()=>{
+  const metric=id=>core.METRICS.find(m=>m.id===id);
+  const cell=value=>[1,value,value*value,Math.abs(value)];
+  const summary={models:['gfs','cmc'],
+    days:[{date:'20261221',ranked:['t2m','z500'],missing:[],sums:{t2m:{gfs:cell(1),cmc:cell(2)},z500:{gfs:cell(9),cmc:cell(8)}},contingency:{}},
+      {date:'20261222',ranked:['t2m'],missing:[],sums:{t2m:{gfs:cell(1),cmc:cell(2)}},contingency:{precip6_1:{gfs:[9,0,0,0]}},
+        guests:{weathernext:{ranked:['t2m'],sums:{t2m:{gfs:cell(3),cmc:cell(2),weathernext:cell(1)}},contingency:{precip6_1:{gfs:[1,0,0,0],weathernext:[1,0,0,0]}}}}}],
+    leads:{days:30,sums:{t2m:{gfs:{24:cell(1)}},z500:{gfs:{24:cell(9)}}},contingency:{}},
+    guests:{weathernext:{from:'20261222',leads:{sums:{t2m:{gfs:{24:cell(3)},weathernext:{24:cell(1)}}},contingency:{}}}}};
+  const before=JSON.stringify(summary);
+  const on=core.withGuest(summary,'weathernext');
+  assert.equal(JSON.stringify(summary),before);
+  assert.deepEqual(on.models,['gfs','cmc','weathernext']);
+  // Surface: only the day that has it, with every model on the shared cases. Upper air: as before.
+  assert.deepEqual(core.rankHistory(on.days,metric('t2m_mae'),true).map(item=>[item.date,item.ranks]),[['20261222',{weathernext:1,cmc:2,gfs:3}]]);
+  assert.deepEqual(core.rankHistory(on.days,metric('z500_rmse'),true).map(item=>item.ranks),[{cmc:1,gfs:2}]);
+  assert.deepEqual(on.days[1].contingency.precip6_1.gfs,[1,0,0,0]);
+  assert.deepEqual(Object.keys(core.leadCurve(on.leads,'t2m','rmse')),['gfs','weathernext']);
+  assert.equal(core.leadCurve(on.leads,'z500','rmse').gfs[0].value,9);
+  assert.equal(core.guestRankedDays(summary,'weathernext'),1);
+  // Without the guest's data nothing changes.
+  assert.equal(core.withGuest({days:[]},'weathernext').models,undefined);
+  assert.deepEqual(core.orderModels(['weathernext','icon','kim']),['kim','icon','weathernext']);
+});
+
+test('its first rank waits for its own first day, not for the other ranks',()=>{
+  const day=(date,found)=>({date,ranked:['t2m'],missing:[],sums:{},...(found?{guests:{weathernext:{ranked:[],sums:{},contingency:{}}}}:{})});
+  const on=core.withGuest({models:['gfs'],days:[day('20261221'),day('20261222',true)],guests:{weathernext:{}}},'weathernext');
+  assert.equal(core.firstRankDate(on.days,7,'t2m'),'20261229');
+});
+
+test('the sample has WeatherNext 3 on surface variables only',()=>{
+  const sample=core.buildSample(Date.UTC(2026,11,18));
+  assert.equal(core.guestRankedDays(sample,core.GUEST),20);
+  const on=core.withGuest(sample,core.GUEST);
+  core.METRICS.forEach(metric=>{
+    const history=core.rankHistory(on.days,metric,true);
+    assert.equal(history.length,core.isUpper(metric.v)?90:20,metric.id);
+    assert.equal('weathernext' in history[0].ranks,!core.isUpper(metric.v),metric.id);
+  });
+});

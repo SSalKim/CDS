@@ -2,7 +2,7 @@
    자료는 R2 verify/summary.json 하나(생산 저장소 public_charts/verify). 계산 규칙은 verify-core.js,
    축 눈금은 meteogram-core.js(niceScale)를 같이 쓴다.
    주소 인자: metric=t2m_mae, days=7|30|90, corr=0(기온 고도 보정 끄기), lv=z500, ls=rmse, off=aifs,cmc,
-   sample=1(샘플 자료), base=https://.../(자료 주소 바꾸기) */
+   wn3=1|0(WeatherNext 3 켜기·끄기), sample=1(샘플 자료), base=https://.../(자료 주소 바꾸기) */
 (function(){
 'use strict';
 
@@ -17,7 +17,9 @@ function defaultDays(){
 return window.matchMedia && window.matchMedia('(max-width:640px)').matches?7:30;
 }
 const state={
-summary:null,
+summary:null, // 화면이 쓰는 요약(WeatherNext 3을 켜면 이 모델도 있는 사례만 합친 것)
+source:null, // 받은 그대로의 요약
+guest:false,
 metric:V.METRICS.some(m=>m.id===params.get('metric'))?params.get('metric'):'t2m_mae',
 days:PERIODS.includes(Number(params.get('days')))?Number(params.get('days')):defaultDays(),
 corr:params.get('corr')!=='0',
@@ -109,6 +111,16 @@ function dateLabel(date){
 return `${Number(date.slice(4,6))}/${Number(date.slice(6,8))}`;
 }
 
+/* WeatherNext 3은 순위일이 며칠 모이기 전에는 꺼 둔다. 켜면 모든 모델을 그 며칠만으로 비교하게 되기 때문이다. */
+function guestDefault(){
+return V.guestRankedDays(state.source,V.GUEST)>=V.GUEST_DEFAULT_DAYS;
+}
+
+function setGuest(on){
+state.guest=on && Boolean((state.source.guests||{})[V.GUEST]);
+state.summary=state.guest?V.withGuest(state.source,V.GUEST):state.source;
+}
+
 function activeModels(list){
 return V.orderModels(list).filter(model=>!state.off.has(model));
 }
@@ -121,6 +133,7 @@ if(!state.corr) next.set('corr','0');
 if(state.leadVar!=='t2m') next.set('lv',state.leadVar);
 if(state.leadStat!=='rmse') next.set('ls',state.leadStat);
 if(state.off.size) next.set('off',[...state.off].join(','));
+if(state.source && state.guest!==guestDefault()) next.set('wn3',state.guest?'1':'0');
 ['sample','base'].forEach(key=>{if(params.has(key)) next.set(key,params.get(key));});
 const query=next.toString();
 history.replaceState(null,'',location.pathname+(query?'?'+query:''));
@@ -168,12 +181,16 @@ window.addEventListener('resize',()=>{clearTimeout(timer);timer=setTimeout(rende
 }
 
 function fillModels(){
-const models=V.orderModels(state.summary.models||V.MODEL_ORDER);
+const guest=(state.source.guests||{})[V.GUEST]?[V.GUEST]:[];
+const models=V.orderModels([...(state.source.models||V.MODEL_ORDER),...guest]);
 ui.models.replaceChildren(...models.map(model=>{
 const info=V.MODEL_INFO[model]||{name:model,color:'#64748b'};
-const chip=el('button',{type:'button',className:'mg-model','aria-pressed':String(!state.off.has(model)),onclick:()=>{
-if(state.off.has(model)) state.off.delete(model); else state.off.add(model);
-chip.setAttribute('aria-pressed',String(!state.off.has(model)));
+const isOn=()=>model===V.GUEST?state.guest:!state.off.has(model);
+const chip=el('button',{type:'button',className:'mg-model','aria-pressed':String(isOn()),
+title:model===V.GUEST?'켜면 지상 점수를 이 모델도 있는 날만으로 비교합니다.':null,onclick:()=>{
+if(model===V.GUEST) setGuest(!state.guest);
+else if(state.off.has(model)) state.off.delete(model); else state.off.add(model);
+chip.setAttribute('aria-pressed',String(isOn()));
 syncUrl();render();
 }},[el('i',{style:`background:${info.color}`}),el('span',{className:'mg-full',text:info.name}),el('span',{className:'mg-brief',text:info.name.replace('_GDAPS','')})]);
 return chip;
@@ -227,7 +244,7 @@ ui.bumpSide.replaceChildren();
 ui.first.textContent='';
 ui.streak.textContent='';
 if(!history.length){
-const first=V.firstRankDate(state.summary.days,rankDays());
+const first=V.firstRankDate(state.summary.days,rankDays(),state.guest?V.variableOf(metric.v,state.corr):'');
 ui.first.textContent=first?`첫 순위는 ${Number(first.slice(4,6))}월 ${Number(first.slice(6,8))}일 낮에 나옵니다`:'아직 순위를 매길 날이 없습니다';
 ui.bump.appendChild(el('div',{className:'mg-empty',text:first
 ?`자료를 모으는 중입니다. 첫 순위는 ${Number(first.slice(4,6))}월 ${Number(first.slice(6,8))}일 낮부터 나옵니다. 모든 모델의 Day 1~${rankDays()} 예보를 관측과 비교한 뒤에 매깁니다.`
@@ -401,6 +418,7 @@ const rows=[
 ['순위',`초기일마다 1~${rankDays()}일 예보를 합쳐 매김. 모든 모델이 검증된 날만 매겨서 ${rankDays()}~${rankDays()+1}일 늦음.`],
 ['리드타임',`모든 모델을 같은 사례로 비교.${ends.length?` 먼저 끝나는 모델: ${ends.join(', ')}.`:''}`],
 ['누적 점수','순위와 같은 날만 합침. 칸에 마우스를 올리면 MAE와 표본 수(강수는 POD, FAR, FBI).'],
+['WeatherNext 3',state.guest?`지상 요소만 있음. 지상 점수는 이 모델도 있는 날만 합침(${dateLabel((state.source.guests[V.GUEST]||{}).from||'')} 초기부터). 격자 고도를 주지 않아 기온은 보정 없이 비교. 앙상블 평균이라 약한 비는 넓고 강한 비는 약하게 나옴. <a href="https://open-meteo.com/" target="_blank" rel="noopener">Weather data by Open-Meteo.com</a>(CC BY 4.0), 원자료 Google WeatherNext 3, 점수는 CDS가 계산.`:''],
 ['갱신',updated?`${updated} KST`:'']
 ];
 ui.footer.innerHTML='<dl>'+rows.filter(row=>row[1]).map(([name,text])=>`<dt>${name}</dt><dd>${text}</dd>`).join('')+'</dl>';
@@ -437,7 +455,8 @@ if(summary.sample){
 ui.notice.hidden=false;
 ui.notice.innerHTML='<b>샘플 자료</b> 화면 확인용으로 만든 가짜 점수입니다. 실제 결과는 <a href="verify.html">여기</a>.';
 }
-state.summary=summary;
+state.source=summary;
+setGuest(params.has('wn3')?params.get('wn3')==='1':guestDefault());
 if(summary.variables) state.variables={...V.VARIABLES,...summary.variables};
 ui.status.textContent='';
 fillModels();
