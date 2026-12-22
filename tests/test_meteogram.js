@@ -487,6 +487,11 @@ test('minimap shapes load only when the map is opened, and stay small',()=>{
   assert.ok(fs.statSync(path.join(root,'meteogram-map.json')).size<60000);
 });
 
+test('minimap marks redrawn under the mouse never take the press, so a shaky click still counts',()=>{
+  const code=fs.readFileSync(path.join(__dirname,'..','meteogram-map.js'),'utf8');
+  assert.match(code,/marks=node\('g',\{'pointer-events':'none'\}\)/);
+});
+
 test('a partial read never downloads the 1.1 GB terrain file, and replaced files are looked up again',()=>{
   const page=fs.readFileSync(path.join(__dirname,'..','meteogram.js'),'utf8');
   const store=page.slice(page.indexOf('const WHOLE_FILE_MAX='),page.indexOf('function sampleStore(){'));
