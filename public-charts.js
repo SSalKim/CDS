@@ -39,7 +39,7 @@ const PRIVATE_MODEL='weathernext';
 const PRIVATE_BASE='https://wn.uzo1o1.party/';
 const PRIVATE_STORE='cdsMeteogramWn3';
 const PRIVATE_POLL_MS=120000;
-const PRIVATE_CHART=/^(gph300|gph500|gph700|ept850|ept925|wnd850|wnd925|anltpw|anlsfc|surfce|acptot|acrain)_(asia|hkor)$/;
+const PRIVATE_CHART=/^(gph200|gph300|gph500|gph700|ept850|ept925|wnd850|wnd925|anltpw|anlsfc|surfce|acptot|acrain)_(asia|hkor)$/;
 
 // R2 색인으로 보아 기기 시계가 확실히 틀렸을 때 Date.now()에 더하는 보정값.
 let clockOffsetMs=0;
