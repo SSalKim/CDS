@@ -504,7 +504,7 @@ return el('div',{className:`mg-cell ${name}`},[el('span',{className:'mg-label',t
 
 // 설정 줄에서만 쓰는 짧은 이름. 그래프 제목은 그대로 둔다.
 const SHORT_TITLES={t2m:'기온',rh:'습도',td2m:'이슬점',tw:'습구온도',wind10:'바람',precip:'강수',snow:'적설'};
-const ELEMENT_ROWS=[['지상',['t2m','rh','td2m','tw','wind10','mslp','precip','snow']],['상층',['z500','t700','t850','wind850','t925','wind925']]];
+const ELEMENT_ROWS=[['지상',['t2m','rh','td2m','tw','wind10','mslp','precip','snow']],['고층',['z500','t700','t850','wind850','t925','wind925']]];
 
 function optionGroup(name,children){
 return el('div',{className:'mg-group'},[el('span',{className:'mg-group-name',text:name}),el('div',{className:'mg-group-list'},children)]);
@@ -1683,7 +1683,7 @@ if(!entry || entry.complete!==false || Object.keys(cycles).some(cycle=>cycle>s.c
 return Date.now()-Date.parse(entry.updated_at)<6*HOUR;
 }
 
-/* 모델마다 생산시각과 받은 예측시간·격자 위경도·해발고도. 관측 지점 고도는 소수 둘째 자리까지, 모델 격자는 정수로 적는다(12-22 사용자). */
+/* 모델마다 생산시각과 받은 예측시간·격자 위경도·격자 해발고도. 관측 지점 고도는 소수 둘째 자리까지, 모델 격자는 정수로 적는다(12-22 사용자). */
 function cardOf(model,s,station){
 const info=infoOf(model),card={model,info,on:!state.off.has(model),making:isMaking(model,s)};
 const place=(lat,lon)=>Number.isFinite(lat) && Number.isFinite(lon)?`${lat.toFixed(3)}N ${lon.toFixed(3)}E`:'-';
@@ -1721,8 +1721,8 @@ const focused=ui.gridCards.contains(document.activeElement)?document.activeEleme
 const again=focused&&(focused.dataset.model?`[data-model="${focused.dataset.model}"]`:`[data-all="${focused.dataset.all}"]`);
 const table=focused&&(focused.closest('.mg-rows')?'.mg-rows ':'.mg-columns ');
 ui.gridCards.innerHTML=`<table class="mg-columns"><thead><tr><th>${all}</th>${cards.map(card=>`<th${off(card)}>${button(card,`${bar(card)}<span class="mg-full">${escapeHtml(card.info.name)}${ring(card)}</span><span class="mg-brief">${escapeHtml(card.info.short)}</span>${box(card)}`)}</th>`).join('')}</tr></thead><tbody>${
-row(same?`${Number(same.slice(4,6))}월 ${Number(same.slice(6,8))}일 ${same.slice(8)} UTC부터`:'모델 생산시각',timeOf)}${row('격자 위경도',card=>card.place)}${row('해발고도',card=>card.height)}</tbody></table>
-<table class="mg-rows"><thead><tr><th>${all}</th><th>모델 생산시각</th><th>격자 위경도</th><th>해발고도</th></tr></thead><tbody>${
+row(same?`${Number(same.slice(4,6))}월 ${Number(same.slice(6,8))}일 ${same.slice(8)} UTC부터`:'모델 생산시각',timeOf)}${row('격자 위경도',card=>card.place)}${row('격자 해발고도',card=>card.height)}</tbody></table>
+<table class="mg-rows"><thead><tr><th>${all}</th><th>모델 생산시각</th><th>격자 위경도</th><th>격자 해발고도</th></tr></thead><tbody>${
 cards.map(card=>`<tr${off(card)}><th>${button(card,`${box(card)}<span>${escapeHtml(card.info.short)}${ring(card)}</span>`)}</th><td>${timeOf(card)}</td><td>${card.place}</td><td>${card.height}</td></tr>`).join('')}</tbody></table>`;
 if(again) ui.gridCards.querySelector(table+again)?.focus();
 }
@@ -1739,7 +1739,7 @@ const rows=[
 ['조작','휠은 위아래 이동, Shift+휠은 그래프 세로축 확대. 두 번 누르면 풀림. 그래프 이름 왼쪽 화살표로 순서 바꾸기. 위도·경도·해발고도는 Enter를 누르거나 칸 밖을 누르면 적용. 지점 옆 지도에서는 지점이나 빈 곳을 눌러 고르기.'],
 ['격자','주변 4개 중 지점과 고도가 가장 비슷한 육지 격자.'],
 ['기온',state.corr?`격자와 지점의 고도차 100 m마다 ${C.LAPSE_RATE*100}°C 보정. 역전층이나 분지에서는 틀릴 수 있음.`:'모델 격자 값 그대로.'],
-['습도','기온과 이슬점으로 계산. AIGFS는 상층 습도로 추정(점선).'],
+['습도','기온과 이슬점으로 계산. AIGFS는 고층 습도로 추정(점선).'],
 ['바람','반깃 5, 깃 10, 삼각기 50 kt.'],
 ['강수·적설','막대는 6시간 합, 선은 누적(오른쪽 축). 적설은 밝은 색 막대. 관측은 가장 먼저 시작하는 모델과 같은 시각부터 쌓음. 모델 적설은 기상청 적설비 식을 일기도와 같은 구간(3·6·12시간)에 적용.'],
 ['▲▼','▲ 낮최고(09~18시), ▼ 아침최저(03~09시). 숫자는 위부터 최고·평균·최저, 「n개」는 남은 모델 수. 모델 종합은 15시와 06시 자리에, 모델 하나와 관측은 값이 나온 시각에 표시.'],

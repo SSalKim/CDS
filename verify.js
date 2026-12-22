@@ -356,7 +356,7 @@ return `<td class="${best?'vf-best':''}" title="${tip}"><b>${fixed(item.value,d)
 return `<tr><th>${info.name.replace(' 벡터 오차',' 벡터').replace('(T−Td)','').replace('(고도 보정)','')}<small>${info.precip?'ETS, 1 mm':info.unit}</small></th>${cells}</tr>`;
 };
 const band=(title,group)=>`<tr class="vf-band"><th colspan="${models.length+1}">${title}</th></tr>`+columns.map((column,k)=>(varInfo(column.name).group==='upper')===(group==='upper')?rowOf(column,k):'').join('');
-ui.table.innerHTML=`<div class="mg-xscroll"><table><thead>${head}</thead><tbody>${band('지상','surface')}${band('상층','upper')}</tbody></table></div><p class="vf-note">큰 숫자는 RMSE(강수는 ETS), 작은 숫자는 BIAS. 굵은 숫자가 가장 좋은 모델.</p>`;
+ui.table.innerHTML=`<div class="mg-xscroll"><table><thead>${head}</thead><tbody>${band('지상','surface')}${band('고층','upper')}</tbody></table></div><p class="vf-note">큰 숫자는 RMSE(강수는 ETS), 작은 숫자는 BIAS. 굵은 숫자가 가장 좋은 모델.</p>`;
 }
 
 function renderLead(){
@@ -414,7 +414,7 @@ const rules=state.summary.rules||{};
 const updated=state.summary.updated_at?new Date(state.summary.updated_at).toLocaleString('ko-KR',{timeZone:'Asia/Seoul'}):'';
 const ends=V.earlyEnds(rules.max_leads).map(item=>`${(V.MODEL_INFO[item.model]||{name:item.model}).name} ${Number((item.lead/24).toFixed(1))}일`);
 const rows=[
-['비교','지상은 ASOS 매시 관측, 상층은 국내 레윈존데 00·12 UTC 관측.'],
+['비교','지상은 ASOS 매시 관측, 고층은 국내 레윈존데 00·12 UTC 관측.'],
 ['기온 보정',`격자와 지점의 고도차 100 m마다 ${(rules.lapse_rate_k_per_m||0.0065)*100}°C. 고도차가 ${rules.max_dz_m||300} m를 넘는 지점은 뺌.`],
 ['순위',`초기일마다 1~${rankDays()}일 예보를 합쳐 매김. 모든 모델이 검증된 날만 매겨서 ${rankDays()}~${rankDays()+1}일 늦음.`],
 ['리드타임',`모든 모델을 같은 사례로 비교.${ends.length?` 먼저 끝나는 모델: ${ends.join(', ')}.`:''}`],

@@ -220,7 +220,7 @@ return (VARIABLES[name]||{}).group==='upper';
 
 const onlyUpper=values=>Object.fromEntries(Object.entries(values||{}).filter(([key])=>isUpper(key)));
 
-/* 손님을 켠 요약: 지상은 손님도 있는 사례만 합친 값, 상층은 원래 값. 손님이 없는 날은 지상 순위가 없다. */
+/* 손님을 켠 요약: 지상은 손님도 있는 사례만 합친 값, 고층은 원래 값. 손님이 없는 날은 지상 순위가 없다. */
 function withGuest(summary,guest){
 const own=(summary.guests||{})[guest];
 if(!own) return summary;
