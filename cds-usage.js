@@ -146,7 +146,7 @@ const match=/^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})?$/.exec(String(value || ''));
 return match ? `${match[1]}-${match[2]}-${match[3]}T${match[4]}:${match[5] || '00'}:00.000Z` : '';
 }
 
-// 일기도 조회는 그대로, 레이더와 태풍 모델예측은 일기도와 같은 모양의 기록으로 바꾼다. 그 밖의 이벤트는 세지 않는다.
+// 일기도 조회는 그대로, 레이더·태풍 모델예측·주간예보가이던스는 일기도와 같은 모양의 기록으로 바꾼다. 그 밖의 이벤트는 세지 않는다.
 function usageView(name,params){
 if(name==='cds_product_view') return ['view',params];
 if(name==='cds_product_missing') return ['missing',params];
@@ -161,6 +161,14 @@ return [name==='vtg_storm_view' ? 'view' : 'missing',{menu:'typhoon',category:sl
 product_id:slug([params.storm_year,params.storm_stage,params.storm_number,params.storm_name].join('_')),product_label:params.storm_label,
 model_id:'vtg',model_name:'VTG',run_utc:time,valid_utc:time,detail_token:String(params.fcst_hours || ''),
 detail_label:params.forecast_range,image_source:params.image_source}];
+}
+// 가이던스는 한 지점·한 기준 사이클이 한 장이다. 이미지가 아니라서 로딩 시간은 넣지 않고(평균 로딩은 이미지 기준),
+// 직접 넣은 위경도는 개인 위치일 수 있어 「사용자 지점」이라는 것만 남긴다.
+if(name==='guidance_view'){
+const station=Boolean(params.station_id);
+return ['view',{menu:'guidance',category:station ? 'station' : 'point',product_id:'meteogram',product_label:'Forecast Meteogram',
+model_id:'guidance',model_name:'가이던스',run_utc:params.run_utc,valid_utc:params.run_utc,
+detail_token:station ? slug(params.station_id) : '',detail_label:station ? params.station_label : '',image_source:'r2_data'}];
 }
 return null;
 }

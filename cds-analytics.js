@@ -253,6 +253,10 @@ group='태풍모델예측';
 label=out.storm_label || out.storm_name || out.storm_key || '';
 variant=out.forecast_range || '';
 }
+else if(type==='guidance'){
+group='주간예보가이던스';
+label=out.station_label || '사용자 지점';
+}
 else{
 group=PRODUCT_GROUP_LABELS[out.menu] || out.menu || '';
 label=out.product_label || out.product_name || out.product_id || '';
@@ -341,6 +345,16 @@ return;
 }
 let key=[enriched.storm_key || '',enriched.fcst_hours || ''].join('|');
 trackDistinctView('vtg_storm_view',enriched,options,'vtg_storm_view',key);
+},
+trackGuidanceView(params,options){
+let enriched=withProductHierarchy(params,'guidance');
+if(isHidden()){
+waitingForVisible.set('guidance',()=>this.trackGuidanceView(params,options));
+return;
+}
+// 주소에는 위경도 같은 설정이 붙으므로 물음표와 # 뒤를 뺀 주소만 보낸다. analytics_key는 전송되지 않는다.
+enriched.page_location=window.location.origin+window.location.pathname;
+trackDistinctView('guidance_view',enriched,options,'guidance_view',[enriched.analytics_key || '',enriched.run_utc || ''].join('|'));
 },
 trackTyphoonImageFailure(params,options){
 track('vtg_image_load_failed',params,options);

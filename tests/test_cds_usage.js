@@ -69,20 +69,27 @@ const params={menu:'forecast',category:'asia',model_id:'gfs',model_name:'GFS',pr
  const down=environment({statuses:Array(20).fill(503)});await view(down);
  for(let i=0;i<12;i++)await down.context.CDSUsage.flush();
  assert.equal(down.calls.length,6,'one send and five retries');
- // 레이더와 태풍 모델예측.
+ // 레이더, 태풍 모델예측, 주간예보가이던스.
  const other=environment();
  other.context.CDSUsage.record('radar_view',{radar_key:'HSP|KMA|ECHD',radar_label:'HSR(최적) / 기상청 / 에코',frame_utc:'2026-12-17T03:05:00.000Z',image_source:'kma_radar'});
  const storm={storm_year:'2026',storm_stage:'TYP',storm_number:26,storm_name:'NOKAEN',storm_label:'26호 노카엔',fcst_hours:120,forecast_range:'5일예측',data_time:'2026121700'};
  other.context.CDSUsage.record('vtg_storm_view',storm);
  other.context.CDSUsage.record('vtg_image_load_failed',{...storm,data_time:'202612170600'});
+ const guidance={station_id:'47108',station_label:'108 서울',run_utc:'2026-12-22T00:00:00.000Z',page_location:'not sent'};
+ other.context.CDSUsage.record('guidance_view',guidance);
+ other.context.CDSUsage.record('guidance_view',{run_utc:guidance.run_utc,lat:37.12345,lon:127.54321});
  other.context.CDSUsage.record('some_other_event',params);
  await other.context.CDSUsage.flush();
  const sent=other.calls[0].body.events;
  assert.deepEqual(sent.map(e=>[e.outcome,e.menu,e.region,e.model_id,e.product_id,e.product_label,e.detail_token,e.run_utc]),[
   ['view','radar','HSP','kma_radar','HSP_KMA_ECHD','HSR(최적) / 기상청 / 에코','','2026-12-17T03:05:00.000Z'],
   ['view','typhoon','TYP','vtg','2026_TYP_26_NOKAEN','26호 노카엔','120','2026-12-17T00:00:00.000Z'],
-  ['missing','typhoon','TYP','vtg','2026_TYP_26_NOKAEN','26호 노카엔','120','2026-12-17T06:00:00.000Z']]);
+  ['missing','typhoon','TYP','vtg','2026_TYP_26_NOKAEN','26호 노카엔','120','2026-12-17T06:00:00.000Z'],
+  ['view','guidance','station','guidance','meteogram','Forecast Meteogram','47108','2026-12-22T00:00:00.000Z'],
+  ['view','guidance','point','guidance','meteogram','Forecast Meteogram','','2026-12-22T00:00:00.000Z']]);
+ assert.equal(sent.at(-2).detail_label,'108 서울');assert.equal(sent.at(-2).load_ms,null);
+ assert.doesNotMatch(JSON.stringify(sent),/37\.12|127\.54|not sent/,'typed coordinates never leave the browser');
  const {cleanEvent}=await import('../analytics_service/src/data.js');
  for(const event of sent) cleanEvent(event);
- console.log('Usage collector: metadata allowlist, batching, opt-out, GPC, hidden pages, anonymous ids, retries, radar and typhoon passed');
+ console.log('Usage collector: metadata allowlist, batching, opt-out, GPC, hidden pages, anonymous ids, retries, radar, typhoon and guidance passed');
 })().catch(error=>{console.error(error);process.exitCode=1;});
