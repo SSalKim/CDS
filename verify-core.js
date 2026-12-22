@@ -6,6 +6,10 @@
 
 // Fixed order (user 12-19, same as the weekly guidance page): KIM, UKUM, ECMWF, AIFS, GFS, AIGFS, CMC, ICON.
 const MODEL_ORDER=['kim','ukmo','ecmwf','aifs','gfs','aigfs','cmc','icon'];
+/* 손님 모델(12-22 사용자: WeatherNext 3). 일부 날짜와 지상 요소만 있어 다른 모델의 표본을 줄이지 않게 따로 합산된다.
+   켜면 지상 점수는 이 모델도 있는 사례만으로 모든 모델을 비교하고(withGuest), 끄면 예전과 같다. */
+const GUEST='weathernext';
+const GUEST_DEFAULT_DAYS=7; // 이만큼 순위일이 모이면 처음부터 켠다
 const MODEL_INFO={
 ecmwf:{name:'ECMWF',color:'#e11d2e'},
 aifs:{name:'AIFS',color:'#f472b6'},
@@ -14,7 +18,8 @@ aigfs:{name:'AIGFS',color:'#84cc16'},
 cmc:{name:'CMC',color:'#0891b2'},
 ukmo:{name:'UKUM',color:'#2563eb'},
 icon:{name:'ICON',color:'#9333ea'},
-kim:{name:'KIM_GDAPS',color:'#f97316'}
+kim:{name:'KIM_GDAPS',color:'#f97316'},
+weathernext:{name:'WeatherNext 3',color:'#92400e'}
 };
 // 생산 쪽 scores.VARIABLES와 같은 내용(요약 파일에 없을 때 쓴다).
 const VARIABLES={
@@ -51,7 +56,8 @@ const METRICS=[
 ];
 
 function orderModels(list){
-return [...list].sort((a,b)=>(MODEL_ORDER.indexOf(a)+1||99)-(MODEL_ORDER.indexOf(b)+1||99));
+const place=model=>model===GUEST?90:MODEL_ORDER.indexOf(model)+1||99;
+return [...list].sort((a,b)=>place(a)-place(b));
 }
 
 function variableOf(name,corrected){
@@ -200,12 +206,37 @@ return out;
 }
 
 /* 첫 순위가 나올 날(KST): 모든 모델이 들어온 첫 초기일의 00 UTC 사이클이 rankDays일 뒤까지 검증되는 날.
-   이미 순위가 있거나 그런 날이 없으면 null. */
-function firstRankDate(days,rankDays){
-if((days||[]).some(day=>(day.ranked||[]).length)) return null;
+   이미 순위가 있거나(name을 주면 그 변수의 순위) 그런 날이 없으면 null. */
+function firstRankDate(days,rankDays,name){
+if((days||[]).some(day=>name?(day.ranked||[]).includes(name):(day.ranked||[]).length)) return null;
 const first=[...(days||[])].sort((a,b)=>a.date<b.date?-1:1).find(day=>!(day.missing||[]).length);
 if(!first) return null;
 return new Date(Date.UTC(+first.date.slice(0,4),+first.date.slice(4,6)-1,+first.date.slice(6,8)+rankDays)).toISOString().slice(0,10).replace(/-/g,'');
+}
+
+function isUpper(name){
+return (VARIABLES[name]||{}).group==='upper';
+}
+
+const onlyUpper=values=>Object.fromEntries(Object.entries(values||{}).filter(([key])=>isUpper(key)));
+
+/* 손님을 켠 요약: 지상은 손님도 있는 사례만 합친 값, 상층은 원래 값. 손님이 없는 날은 지상 순위가 없다. */
+function withGuest(summary,guest){
+const own=(summary.guests||{})[guest];
+if(!own) return summary;
+const leads=summary.leads||{},ownLeads=own.leads||{};
+return {...summary,models:[...(summary.models||MODEL_ORDER),guest],
+days:(summary.days||[]).map(day=>{
+const found=(day.guests||{})[guest];
+return {...day,missing:found?day.missing:[...(day.missing||[]),guest],
+ranked:[...(day.ranked||[]).filter(isUpper),...((found||{}).ranked||[])],
+sums:{...onlyUpper(day.sums),...((found||{}).sums||{})},contingency:(found||{}).contingency||{}};
+}),
+leads:{...leads,sums:{...onlyUpper(leads.sums),...(ownLeads.sums||{})},contingency:ownLeads.contingency||{}}};
+}
+
+function guestRankedDays(summary,guest,name){
+return (summary.days||[]).filter(day=>(((day.guests||{})[guest]||{}).ranked||[]).includes(name||'t2m')).length;
 }
 
 /* 리드 곡선에서 다른 모델보다 먼저 끝나는 모델과 그 마지막 리드 [{model,lead}] (이른 순) */
@@ -303,12 +334,25 @@ leads.contingency[key][model][String(lead)]=[hits,Math.round(events*(1-quality)*
 }
 });
 }));
-return {format:1,sample:true,updated_at:new Date(nowMs).toISOString(),models,upper_models:upperModels,
+// 손님은 최근 20일치만 있다. 값은 첫 모델의 점수를 조금 바꾼 것이다.
+const guestCell=(values,factor)=>{const [n,b,r,m]=values;return [n,b*factor,r*factor*factor,m*factor];};
+const surface=values=>Object.fromEntries(Object.entries(values).filter(([key])=>!isUpper(key)));
+const addGuest=(byKey,table)=>Object.fromEntries(Object.entries(surface(byKey)).map(([key,byModel])=>[key,{...byModel,
+[GUEST]:table?byModel.aifs:guestCell(byModel.aifs,0.9+0.2*random())}]));
+days.slice(-20).forEach(day=>{
+day.guests={[GUEST]:{sums:addGuest(day.sums),contingency:addGuest(day.contingency,true),ranked:day.ranked.filter(v=>!isUpper(v))}};
+});
+const guestLeads={sums:{},contingency:{}};
+Object.keys(surface(leads.sums)).forEach(v=>{
+guestLeads.sums[v]={...leads.sums[v],[GUEST]:Object.fromEntries(Object.entries(leads.sums[v].aifs).map(([lead,values])=>[lead,guestCell(values,0.95)]))};
+});
+Object.keys(leads.contingency).forEach(key=>{guestLeads.contingency[key]={...leads.contingency[key],[GUEST]:leads.contingency[key].aifs};});
+return {format:1,sample:true,guests:{[GUEST]:{from:days[days.length-20].date,leads:guestLeads}},updated_at:new Date(nowMs).toISOString(),models,upper_models:upperModels,
 variables:null,thresholds:[0.1,1,5,10],rules:{lapse_rate_k_per_m:0.0065,max_dz_m:600,day_leads:[6,168],cycles:['00','12'],common_sample:true,max_leads:SAMPLE_MAX_LEAD},
 days,leads:{days:30,...leads}};
 }
 
-const api={MODEL_ORDER,MODEL_INFO,METRICS,VARIABLES,STAT_NAMES,orderModels,variableOf,addCells,stat,categorical,higherIsBetter,
+const api={GUEST,GUEST_DEFAULT_DAYS,isUpper,withGuest,guestRankedDays,MODEL_ORDER,MODEL_INFO,METRICS,VARIABLES,STAT_NAMES,orderModels,variableOf,addCells,stat,categorical,higherIsBetter,
 tableKey,dayValues,isRanked,rankValues,rankHistory,winCounts,currentStreak,periodTable,leadCurve,firstRankDate,earlyEnds,filterDays,buildSample};
 
 if(typeof module!=='undefined' && module.exports) module.exports=api;

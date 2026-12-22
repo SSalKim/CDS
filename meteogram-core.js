@@ -673,6 +673,21 @@ return out;
 });
 }
 
+/* WeatherNext 3까지 넣은 순위 파일(verify/stations-weathernext.json, 이 모델이 있는 초기일만 비교)을 순위가 준비된 기간부터
+   쓴다. 그 전에는 원래 파일 그대로다. */
+function fitWithGuest(file,guest){
+if(!file || !guest || guest.format!==1) return file;
+const ready=Object.keys(guest.groups||{}).filter(key=>guest.groups[key].ready && (file.groups||{})[key]);
+if(!ready.length) return file;
+const groups={...file.groups},stations={};
+ready.forEach(key=>{groups[key]=guest.groups[key];});
+new Set([...Object.keys(file.stations||{}),...Object.keys(guest.stations||{})]).forEach(id=>{
+stations[id]={...(file.stations||{})[id]};
+ready.forEach(key=>{stations[id][key]=((guest.stations||{})[id]||{})[key]||{};});
+});
+return {...file,groups,stations};
+}
+
 /* ---- 샘플 자료: 실제 R2 자료가 없을 때 같은 형식의 파일을 메모리에서 만들어 전체 경로를 시험한다. ---- */
 
 function encodeFile(magic,header,body){
@@ -925,7 +940,7 @@ return objects;
 const api={GRID_MAGIC,DEM_MAGIC,BOX,FIELDS,DEFAULT_TIE_M,HOUR_MS,relativeHumidity,zoomWindow,panWindow,
 parseGridHeader,parseDemHeader,bisectRight,distanceKm,insideGrid,selectPoint,pointRange,decodePoint,
 demOffset,readInt16,insideBox,windSpeed,windDirection,cycleTime,cycleKey,previousLeads,precipBars,extremeWindows,periodExtremes,ensembleExtremes,LAPSE_RATE,heightCorrection,correctedPair,shiftPeriods,chooseCycle,previousCycles,OPEN_METEO,openMeteoMetaUrl,openMeteoCycle,openMeteoUrl,openMeteoSeries,
-niceScale,rangeTicks,zoomRange,obsSeries,obsPrecipBins,obsSnowBins,wetBulb,stationPressure,snowWindows,snowDepth,accumulate,stationFit,encodeGrid,buildSample,SAMPLE_STATIONS};
+niceScale,rangeTicks,zoomRange,obsSeries,obsPrecipBins,obsSnowBins,wetBulb,stationPressure,snowWindows,snowDepth,accumulate,stationFit,fitWithGuest,encodeGrid,buildSample,SAMPLE_STATIONS};
 
 if(typeof module!=='undefined' && module.exports) module.exports=api;
 else global.MeteogramCore=api;

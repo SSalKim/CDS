@@ -35,6 +35,7 @@ const WN3='weathernext';
 const WN3_STORE='cdsMeteogramWn3';
 const OBS_KEY=day=>`verify/obs/asos/${day}.json.gz`;
 const FIT_KEY='verify/stations.json';
+const FIT_WN3_KEY='verify/stations-weathernext.json';
 const TASTAT_KEY=day=>`verify/obs/tastat/${day}.json.gz`;
 const PRECIP_HOURS=6;
 const SHOW_STORE='cdsMeteogramShow';
@@ -793,9 +794,13 @@ catch(error){}
 
 /* ---------- 이 지점에서 최근 예측력이 높은 모델(12-22 사용자) ---------- */
 
-/* 그래프를 다 그린 뒤 한 번만 읽는다(첫 화면을 늦추지 않게). 읽지 못하면 비워 둔다. */
+/* 그래프를 다 그린 뒤 한 번만 읽는다(첫 화면을 늦추지 않게). 읽지 못하면 비워 둔다.
+   WeatherNext 3을 켠 브라우저에서만 이 모델까지 넣은 순위를 쓴다(12-22 사용자). 다른 화면에는 없는 모델 이름이라 나오지 않는다. */
 async function loadFit(){
-if(!state.fit) state.fit=state.store.json(FIT_KEY,true).catch(()=>null);
+if(!state.fit){
+const read=key=>state.store.json(key,true).catch(()=>null);
+state.fit=Promise.all([read(FIT_KEY),state.index.models[WN3]?read(FIT_WN3_KEY):null]).then(([file,guest])=>C.fitWithGuest(file,guest));
+}
 const file=await state.fit;
 if(!file) state.fit=null;
 state.fitFile=file;
