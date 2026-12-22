@@ -6951,10 +6951,6 @@ select option.unsupported-option{
 .compare-timeline-list.wide-row-labels .compare-timeline-row{grid-template-columns:var(--compare-row-label-width,70px) minmax(120px,1fr) !important;}
 /* ECMWF 한반도 두 줄(0.25°/0.1°) 가운데 지금 보이지 않는 자료의 이름 */
 .compare-timeline-row.is-other-source .compare-row-model{color:#94a3b8;font-weight:700;}
-.compare-timeline-row.ends-early .compare-track{background:transparent;}
-.compare-segment.is-past-end{visibility:hidden;}
-.compare-segment.is-past-end.hover-sync::before,.compare-segment.is-past-end.hover-sync::after{visibility:visible;}
-.compare-segment.is-row-end{border-right:none;border-top-right-radius:999px;border-bottom-right-radius:999px;}
 
 @media (max-width: 700px) and (orientation: portrait){
   .app-shell .trend-controls{grid-column:1 / -1;grid-row:3;height:28px;}
