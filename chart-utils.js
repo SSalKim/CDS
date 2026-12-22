@@ -388,6 +388,90 @@ function isStackedUrl(url){
 return typeof url==='string' && url.endsWith(STACKED_SUFFIX);
 }
 
+/*
+브라우저는 이미지를 저장할 때 이름을 주소에서 가져오는데, 쌓은 이미지의 blob 주소에는 임의의 문자열뿐이다.
+마우스를 올려 두면 예전 세로 파일의 이름(acptot1·acrain1)으로 임시 파일을 만들어 두고, 누르는 순간 그 주소로 바꾼다.
+서비스 워커가 만든 주소는 저장할 때 서버로 바로 요청돼 실패하므로 쓸 수 없다.
+임시 파일을 지원하지 않는 브라우저(Firefox·Safari)에서는 아무것도 하지 않는다.
+*/
+const NAMED_COPY_DELAY_MS=150;
+const NAMED_COPY_KEEP_MS=24*60*60*1000;
+let namedCopyFolder=null;
+
+function stackedFileName(url){
+let match=/\/([a-z0-9]+_[a-z]+_(?:acptot|acrain))(_s\d{3}_\d{10}_[a-f0-9]+\.webp)(?:[?#]|$)/.exec(url || '');
+return match ? `${match[1]}1${match[2]}` : '';
+}
+
+function openNamedCopyFolder(){
+namedCopyFolder??=new Promise((resolve,reject)=>{
+global.webkitRequestFileSystem(0,200*1024*1024,fileSystem=>resolve(fileSystem.root),reject);
+}).then(folder=>{
+removeOldNamedCopies(folder);
+return folder;
+});
+return namedCopyFolder;
+}
+
+function removeOldNamedCopies(folder){
+let reader=folder.createReader(),ignore=()=>{};
+let next=()=>reader.readEntries(entries=>{
+if(!entries.length) return;
+for(const entry of entries){
+entry.getMetadata(meta=>{
+if(Date.now()-meta.modificationTime.getTime()>NAMED_COPY_KEEP_MS) entry.remove(ignore,ignore);
+},ignore);
+}
+next();
+},ignore);
+next();
+}
+
+async function writeNamedCopy(img,name){
+let folder=await openNamedCopyFolder();
+let canvas=document.createElement('canvas');
+canvas.width=img.naturalWidth;
+canvas.height=img.naturalHeight;
+canvas.getContext('2d').drawImage(img,0,0);
+let blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/webp',1)); // 1이면 무손실
+canvas.width=canvas.height=0;
+if(blob?.type!=='image/webp') throw new Error('webp');
+return new Promise((resolve,reject)=>folder.getFile(name,{create:true},entry=>entry.createWriter(writer=>{
+writer.onerror=reject;
+writer.onwriteend=()=>{
+if(writer.length===blob.size) return resolve(entry.toURL());
+// 같은 이름의 더 긴 파일이 있었으면 남은 뒷부분을 잘라 낸다.
+writer.truncate(blob.size);
+};
+writer.write(blob);
+},reject),reject));
+}
+
+function nameStackedImage(img,url){
+let name=stackedFileName(url);
+if(!name || img._cdsNamedCopy || typeof global.webkitRequestFileSystem!=='function') return;
+img._cdsNamedCopy=true;
+let timer=0,preparing=null,named=null;
+let prepare=()=>{
+preparing??=writeNamedCopy(img,name).then(async address=>{
+let copy=new Image();
+copy.src=address;
+await copy.decode(); // 미리 읽어 두어야 바꿀 때 깜빡이지 않는다.
+named=copy;
+}).catch(()=>{});
+};
+let swap=()=>{
+if(!named){ prepare(); return; }
+if(img.src===named.src) return;
+img.dataset.stackedSrc=img.src;
+img.src=named.src;
+};
+img.addEventListener('pointerenter',()=>{ timer=setTimeout(prepare,NAMED_COPY_DELAY_MS); });
+img.addEventListener('pointerleave',()=>clearTimeout(timer));
+img.addEventListener('pointerdown',swap);
+img.addEventListener('contextmenu',swap);
+}
+
 function createImageLoader({
 decodeTimeoutMs=20000,
 cacheLimit=500,
@@ -400,12 +484,17 @@ let stackedImageCache=new Map();
 // 쌓은 이미지는 blob 주소라 직접 풀어 줘야 한다. 화면에 붙은 것(사본 포함)은 확대·캡처가 주소를 쓰므로 남긴다.
 function trimStackedCache(){
 if(stackedImageCache.size<=STACKED_CACHE_LIMIT) return;
-let shown=new Set([...document.images].map(img=>img.src));
+let shown=new Set([...document.images].map(img=>img.dataset?.stackedSrc || img.src));
 for(const [url,entry] of [...stackedImageCache].slice(0,-STACKED_CACHE_LIMIT/2)){
-if(!entry.image || shown.has(entry.image.src)) continue;
+let address=entry.image && stackedAddress(entry.image);
+if(!address || shown.has(address)) continue;
 stackedImageCache.delete(url);
-URL.revokeObjectURL(entry.image.src);
+URL.revokeObjectURL(address);
 }
+}
+
+function stackedAddress(img){
+return img.dataset?.stackedSrc || img.src;
 }
 
 // 패널을 원본 화소 그대로 위에서 아래로 옮긴다. 쌓지 못하면 null.
@@ -542,13 +631,24 @@ return null;
 }
 
 let img=result.img;
-if(isStackedUrl(url)) img=await getStackedImage(img,url) || img;
+if(isStackedUrl(url)){
+img=await getStackedImage(img,url) || img;
+// 저장하려고 임시 파일 주소로 바꾼 것은 다시 쓰기 전에 되돌린다.
+if(img.dataset?.stackedSrc && !img.parentNode){
+img.src=img.dataset.stackedSrc;
+delete img.dataset.stackedSrc;
+}
+}
 // 캐시된 <img>가 이미 화면(또는 다른 칸)에 붙어 있으면 그대로 옮기지 않고 사본을 쓴다.
 // 옮기면 새 배치를 붙이기 전까지 지금 보이는 이미지가 사라져 화면이 하얗게 깜빡인다.
 if(img.parentNode){
 let copy=img.cloneNode(false);
 copy.removeAttribute('style');
 copy.classList.remove('image-fade-in','is-visible');
+if(copy.dataset?.stackedSrc){
+copy.src=copy.dataset.stackedSrc;
+delete copy.dataset.stackedSrc;
+}
 try{ if(typeof copy.decode==='function') await copy.decode(); }catch(e){}
 img=copy;
 }
@@ -558,6 +658,7 @@ img.alt='chart';
 img.decoding='async';
 img.loading='eager';
 img.classList.add('prepared-chart-image');
+if(isStackedUrl(url) && stackedAddress(img).startsWith('blob:')) nameStackedImage(img,url);
 
 if(typeof url==='string' && url.includes('nmsc.kma.go.kr/IMG/GK2A')){
 img.classList.add('nmsc-chart-image');

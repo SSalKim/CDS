@@ -38,7 +38,7 @@ let cells=[...root.children].filter(el=>el.matches('.compare-image-item,.single-
 if(!cells.length) cells=[root];
 return cells.map(cell=>({left:cell.getBoundingClientRect().left,align:cell.matches('.compare-top-aligned,.has-winter-product-notice')?'top':'center',
 images:[...cell.querySelectorAll('img')].filter(img=>img.complete && img.naturalWidth && img.getBoundingClientRect().width>0)
-.map(img=>({url:img.currentSrc||img.src,left:img.getBoundingClientRect().left,align:getComputedStyle(img.parentElement).alignItems==='flex-start'?'top':'center',
+.map(img=>({url:img.dataset?.stackedSrc||img.currentSrc||img.src,left:img.getBoundingClientRect().left,align:getComputedStyle(img.parentElement).alignItems==='flex-start'?'top':'center',
 lenses:global.CDSChartMagnifier?.lensSpecs?.(img)||[]})),
 message:cell.querySelector('.compare-placeholder')?.textContent || ''}));
 }
