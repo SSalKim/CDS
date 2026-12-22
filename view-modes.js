@@ -624,6 +624,13 @@ if(CDSPublicCharts.ecmwfExtension(runUTC,forecastHour)) return 'fine';
 return ecmwfKoreaFine && CDSPublicCharts.resolveKoreaHires({modelId:'ecmwf',product,runUTC,forecastHour}).length?'fine':'low';
 }
 
+// 이용 통계에 적는 격자: 화면에 나온 그림의 줄 이름을 보조 선택(지점처럼)으로 남긴다. 격자가 하나뿐인 그림은 null.
+function getEcmwfGridDetail(modelId,product,runUTC,forecastHour){
+if(getEcmwfKoreaState(modelId,product,runUTC)==='none') return null;
+let shown=getShownEcmwfSource(product,runUTC,Number(forecastHour) || 0);
+return {token:shown==='fine'?'0p1':'0p25',label:ECMWF_SOURCE_ROWS.find(([source])=>source===shown)[1]};
+}
+
 function splitEcmwfTimelinePanels(panels){
 return panels.flatMap(panel=>panel.kind==='model' && hasEcmwfTwoSources(panel.modelId,panel.product,panel.runUTC)
 ?ECMWF_SOURCE_ROWS.map(([source,label])=>({...panel,key:`${panel.key}@${source}`,source,label,timelineLabel:label})):[panel]);

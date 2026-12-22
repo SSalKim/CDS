@@ -2003,6 +2003,8 @@ if(payload.panelDetail && payload.panelDetail.token!==detailToken){
 detailToken=payload.panelDetail.token;
 detailLabel=payload.panelDetail.label;
 }
+let grid=!detailToken && !payload.missing && typeof getEcmwfGridDetail==='function' ? getEcmwfGridDetail(modelId,product,payload.runUTC,forecastHour) : null;
+if(grid) ({token:detailToken,label:detailLabel}=grid);
 
 let category=product?.category || '';
 let productId=product?.id || currentProduct || '';

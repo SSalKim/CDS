@@ -107,4 +107,31 @@ context.renderEcmwfSourceControls();
 context.currentModel='ecmwf';
 assert.equal(evaluate('ecmwfKoreaFine'),true,'Coming back starts with 0.1 degrees');
 
+// 이용 통계: 화면에 나온 쪽의 줄 이름을 적는다. 같은 시각에서 자료만 바꿔도 다른 그림을 본 것이고, 같은 그림을 다시 그린 것은 세지 않는다.
+const sent=[];
+Object.assign(context,{URL,location:{href:'https://ssalkim.github.io/CDS/',hostname:'ssalkim.github.io'},gtag:(command,event,params)=>sent.push([event,params])});
+vm.runInContext(fs.readFileSync(path.join(root,'cds-analytics.js'),'utf8'),context);
+const track=payload=>{
+  const before=sent.length;
+  context.trackCompareProductViewAnalytics({modelId:'ecmwf',product,runUTC:run,forecastHour:24,urls:['https://example.com/a.webp'],loadedCount:1,...payload});
+  return sent.slice(before).map(([event,params])=>[params.model_id,params.detail_token,params.detail_label].join('|'));
+};
+assert.deepEqual(track(),['ecmwf|0p1|ECMWF 0.1°']);
+assert.deepEqual(track(),[],'Drawing the same picture again is not another view');
+context.setEcmwfKoreaFine(false);
+assert.deepEqual(track(),['ecmwf|0p25|ECMWF 0.25°'],'The other grid at the same lead is');
+assert.deepEqual(track({forecastHour:252}),['ecmwf|0p1|ECMWF 0.1°'],'Only the 0.1 degree picture exists after 240 h');
+context.setEcmwfKoreaFine(true);
+assert.deepEqual(track({forecastHour:48}),['ecmwf|0p25|ECMWF 0.25°'],'A stand-in is recorded as what it is');
+assert.deepEqual(track({forecastHour:48,missing:true}),['ecmwf||'],'No picture, no grid');
+assert.deepEqual(track({product:asia}),['ecmwf||']);
+assert.deepEqual(track({modelId:'gfs'}),['gfs||']);
+
+// 기본 화면도 같은 값을 적는다.
+vm.runInContext(appSource.match(/function getCurrentForecastAnalyticsParams[\s\S]*?(?=\nfunction )/)[0],context);
+Object.assign(context,{currentProduct:'gph500',getAnalyticsUrlSource:()=>'r2'});
+const single=(index,options)=>{context.slider.value=String(index);const {detail_token,detail_label}=context.getCurrentForecastAnalyticsParams(options);return [detail_token,detail_label];};
+assert.deepEqual([0,2,4].map(index=>single(index,{loadedImages:[{}]})),[['0p1','ECMWF 0.1°'],['0p25','ECMWF 0.25°'],['0p1','ECMWF 0.1°']]);
+assert.deepEqual(single(2),['','']);
+
 console.log('ECMWF Korea: 0.1 degree default, per-lead fallback, two timeline rows and the choice for this view passed');

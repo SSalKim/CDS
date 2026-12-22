@@ -553,6 +553,9 @@ catch(error){
 detailToken='';
 }
 let detailLabel=typeof getAnalyticsDetailLabel==='function' ? getAnalyticsDetailLabel(detailToken) : '';
+// ECMWF 한반도는 0.25도와 0.1도 중 화면에 나온 쪽을 적는다(못 찾은 그림은 어느 쪽도 아니다).
+let grid=!detailToken && loadedImages.length && typeof getEcmwfGridDetail==='function' ? getEcmwfGridDetail(modelId,product,runUTC,forecastHour) : null;
+if(grid) ({token:detailToken,label:detailLabel}=grid);
 
 let productKey=[
 currentMainMenu || '',
