@@ -7,13 +7,13 @@ const vm=require('node:vm');
 const root=path.join(__dirname,'..');
 const run00=new Date('2026-12-23T00:00:00Z'),run06=new Date('2026-12-23T06:00:00Z');
 const product={id:'gph500',category:'hkor'},asia={id:'gph500',category:'asia'};
-const saved={};
+const saved={'cds.viewer.ecmwf-korea-grid':'low','cds.viewer.ecmwf-korea-source':'kma'};
 let run=run00,reloads=0;
 const fine=new Set([0,24,252]);
 const context={console,Date,Map,Set,Number,
   modelCompareMode:false,compareModels:[],currentModel:'ecmwf',currentMainMenu:'forecast',timeMode:'UTC',
   slider:{value:'1'},currentForecastList:[0,24,48,240,252],
-  localStorage:{getItem:key=>saved[key] ?? null,setItem:(key,value)=>{saved[key]=value;}},
+  localStorage:{getItem:key=>saved[key] ?? null,setItem:(key,value)=>{saved[key]=value;},removeItem:key=>{delete saved[key];}},
   getSelectedUTCDate:()=>run,getCurrentProduct:()=>product,reloadForecastView:()=>{reloads++;},
   forecastTimelineState:{getLoadState:index=>'loaded'+index},
   isPublicChartModel:(model,runUTC,hour)=>runUTC===run06 || hour>240,
@@ -32,7 +32,8 @@ const urls=(forecastHour,source,item=product,modelId='ecmwf')=>{
   return found && [...found];
 };
 
-assert.equal(evaluate('ecmwfKoreaFine'),true,'0.1 degrees is the default');
+assert.equal(evaluate('ecmwfKoreaFine'),true,'0.1 degrees is the default, whatever an earlier visit saved');
+assert.deepEqual(saved,{});
 assert.deepEqual(urls(24),['fine24']);
 assert.equal(urls(48),null,'A lead without it falls back to 0.25 degrees');
 assert.deepEqual(urls(48,'fine'),[],'Its own row says missing');
@@ -59,7 +60,7 @@ assert.equal(context.getPanelTimelineKey({key:'ecmwf',kind:'model',modelId:'ecmw
 
 context.setEcmwfKoreaFine(false);
 assert.equal(reloads,1);
-assert.equal(saved['cds.viewer.ecmwf-korea-grid'],'low');
+assert.deepEqual(saved,{},'The choice is not kept for the next visit');
 assert.equal(urls(24),null);
 assert.deepEqual([24,252].map(shown),['low','fine']);
 
@@ -79,7 +80,7 @@ assert.equal(charts,1);
 assert.equal(context.getEcmwfRowState('low',1),'available','The KMA cells seen before the switch stay available');
 assert.equal(pick('low',4),false,'A hatched cell keeps the 0.1 degree choice');
 assert.equal(pick('low',1),true);
-assert.equal(saved['cds.viewer.ecmwf-korea-grid'],'low');
+assert.deepEqual(saved,{},'The choice is not kept for the next visit');
 assert.equal(charts,2);
 
 // 현재 위치의 노란색은 보이는 자료의 줄에만 있다.
@@ -91,4 +92,19 @@ assert.equal(pick('fine',0),true);
 assert.deepEqual([0,2,4].map(yellow),[['fine'],['low'],['fine']],'A lead without the chosen picture marks the row that is shown');
 assert.equal(context.isShownTimelineRow(null),true);
 
-console.log('ECMWF Korea: 0.1 degree default, per-lead fallback, two timeline rows and the saved choice passed');
+// 고른 0.25도는 ECMWF 한반도를 보는 동안만 남는다: 사이클을 바꿔도 그대로, 다른 모델에 다녀오면 0.1도.
+const wrap={dataset:{},replaceChildren(){}};
+const node=()=>({dataset:{},setAttribute(){},append(){}});
+context.document={getElementById:()=>wrap,createElement:node,createTextNode:node};
+assert.equal(pick('low',1),true);
+context.renderEcmwfSourceControls();
+run=run06;
+context.renderEcmwfSourceControls();
+assert.equal(evaluate('ecmwfKoreaFine'),false,'Another cycle keeps the choice');
+run=run00;
+context.currentModel='gfs';
+context.renderEcmwfSourceControls();
+context.currentModel='ecmwf';
+assert.equal(evaluate('ecmwfKoreaFine'),true,'Coming back starts with 0.1 degrees');
+
+console.log('ECMWF Korea: 0.1 degree default, per-lead fallback, two timeline rows and the choice for this view passed');

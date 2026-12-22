@@ -593,10 +593,10 @@ ECMWF 한반도는 격자가 다른 두 이미지가 있다: 0.25도(00/12Z 기�
 기본은 고해상도(0.1도)이고, 그 시각에 없으면 0.25도를 쓴다. 타임라인은 자료마다 한 줄씩 보여 준다.
 예측경향은 이전 cycle에 고해상도가 없으므로 늘 0.25도를 쓴다.
 */
-const ECMWF_SOURCE_KEY='cds.viewer.ecmwf-korea-grid';
 const ECMWF_SOURCE_ROWS=[['low','ECMWF 0.25°'],['fine','ECMWF 0.1°']];
+// 고른 0.25도는 ECMWF 한반도를 보는 동안만 유지하고 저장하지 않는다. 새로 열거나 다른 모델·영역에 다녀오면 다시 0.1도다.
 let ecmwfKoreaFine=true;
-try{ecmwfKoreaFine=localStorage.getItem(ECMWF_SOURCE_KEY)!=='low';}catch(error){}
+try{['cds.viewer.ecmwf-korea-grid','cds.viewer.ecmwf-korea-source'].forEach(key=>localStorage.removeItem(key));}catch(error){}
 
 function getEcmwfKoreaState(modelId,product,runUTC){
 return modelId==='ecmwf' && currentMainMenu==='forecast' && !trendMode && typeof CDSPublicCharts!=='undefined'
@@ -727,7 +727,6 @@ forecastTimelineState.getLoadState(index)==='available') ecmwfLowStates.set(Numb
 });
 }
 ecmwfKoreaFine=fine;
-try{localStorage.setItem(ECMWF_SOURCE_KEY,fine?'fine':'low');}catch(error){}
 }
 
 // 타임라인 줄의 칸을 눌러 그 자료로 바꾼다. 그 시각에 그림이 없는 칸은 시각만 옮기도록 false를 돌려준다.
@@ -751,6 +750,7 @@ function renderEcmwfSourceControls(){
 let wrap=document.getElementById('ecmwfSourceControls');
 if(!wrap) return;
 let panel=getEcmwfKoreaSourcePanel(),state=panel?.state || null;
+if(!state) ecmwfKoreaFine=true;
 let kma=[0,12].includes(panel?.runUTC?.getUTCHours?.());
 let forecastHour=panel?Number(currentForecastList[Number(slider.value || 0)] || 0):0;
 let extension=!!panel && state!=='expired' && CDSPublicCharts.ecmwfExtension(panel.runUTC,forecastHour);
