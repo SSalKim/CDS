@@ -185,5 +185,5 @@ input[type=search]{width:100%}.filters{display:grid;grid-template-columns:1fr 1f
 #historyTable td,.browser-table td{padding:0;border:0;font-size:12.5px}.table-scroll td[data-name]::before{content:attr(data-name)' ';color:var(--soft)}
 #historyTable td.when{order:1;color:var(--soft)}#historyTable td:nth-child(2){order:2}#historyTable td.model{order:3;flex:0 1 auto;max-width:none;font-size:14px}#historyTable td.chart{order:4;flex:1 1 56%;max-width:none;font-size:14px}#historyTable td:nth-child(6){margin-left:0}#historyTable td{order:5}#historyTable.with-net .net{display:block;flex:1 1 100%;max-width:none}#historyTable .net .secondary{display:inline;margin-left:10px}
 #historyTable td.model::before,#historyTable td:nth-child(2)::before{content:none}
-.browser-table td.who{flex:1 0 60%;font-size:14px}.browser-table td.ip{flex:1 1 100%}.browser-table td.ip .secondary{display:inline;margin-left:10px}.browser-table td .check{gap:0}
+.browser-table td.who{flex:1 0 60%;font-size:14px}.browser-table td.ip{flex:1 1 100%;white-space:normal}.browser-table td.ip .secondary{display:inline-block;margin-left:10px}.browser-table td .check{gap:0}
 }

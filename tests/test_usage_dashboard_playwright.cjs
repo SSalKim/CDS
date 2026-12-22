@@ -46,6 +46,7 @@ async function tidy(page,name){
       if(box.right>width+1)bad.push('right '+el.tagName+'.'+el.className+' '+el.textContent.slice(0,30));
       if(!el.children.length&&el.textContent.trim()&&el.scrollWidth>el.clientWidth+1&&el.clientWidth&&!['ellipsis'].includes(getComputedStyle(el).textOverflow)&&!el.matches('.sr,option,select'))bad.push('cut '+el.className+' '+el.textContent.slice(0,30));
     }
+    if(width<=760)for(const box of document.querySelectorAll('.view:not([hidden]) .table-scroll'))if(box.scrollWidth>box.clientWidth+1)bad.push('table '+box.scrollWidth+'>'+box.clientWidth);
     for(const row of document.querySelectorAll('.view:not([hidden]) .row,.band,.model-counts,.title-row')){
       const boxes=[...row.children].filter(el=>getComputedStyle(el).position==='static').map(el=>[el,el.getBoundingClientRect()]).filter(([,box])=>box.width&&box.height);
       boxes.forEach(([a,one],i)=>boxes.slice(i+1).forEach(([b,two])=>{if(Math.min(one.right,two.right)-Math.max(one.left,two.left)>1.5&&Math.min(one.bottom,two.bottom)-Math.max(one.top,two.top)>1.5)bad.push('overlap '+a.textContent.slice(0,20)+' | '+b.textContent.slice(0,20));}));
