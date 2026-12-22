@@ -684,23 +684,12 @@ return true;
 });
 }
 
-// 지금 보이는 자료의 줄 이름만 진하게 두고, 기상청 줄은 기상청 이미지가 끝나는 240시간에서 끝낸다.
+// 지금 보이는 자료의 줄 이름만 진하게 둔다.
 function markShownEcmwfRow(){
 let forecastHour=Number(currentForecastList[Number(slider.value || 0)] || 0),product=null;
 forecastTimeline?.querySelectorAll('.compare-timeline-row[data-source]').forEach(row=>{
-if(row.dataset.source==='low') endEcmwfLowRow(row);
 product=product || (isPanelGridMode()?getCompareProductForModel('ecmwf'):getCurrentProduct());
 row.classList.toggle('is-other-source',row.dataset.source!==getShownEcmwfSource(product,getSelectedUTCDate(),forecastHour));
-});
-}
-
-function endEcmwfLowRow(row){
-let runUTC=getSelectedUTCDate(),segments=[...row.querySelectorAll('.compare-segment')];
-let past=segments.map(segment=>CDSPublicCharts.ecmwfExtension(runUTC,Number(currentForecastList[Number(segment.dataset.index)])));
-row.classList.toggle('ends-early',past.includes(true));
-segments.forEach((segment,order)=>{
-segment.classList.toggle('is-past-end',past[order]);
-segment.classList.toggle('is-row-end',!past[order] && past[order+1]===true);
 });
 }
 
