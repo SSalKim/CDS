@@ -137,8 +137,7 @@ function showHistory(data,append){
   const body=$('historyRows');if(!append)body.replaceChildren();
   for(const item of data.rows){const tr=document.createElement('tr');const stamp=cell(tr,date(item.occurred_at,'Asia/Seoul',true),'when');
     if(item.view_count>1)stamp.title=date(item.first_seen,'Asia/Seoul',true)+' ~ '+date(item.occurred_at,'Asia/Seoul',true);
-    const who=cell(tr,''),person=personOf(item.visitor_key),name=document.createElement('button');
-    name.type='button';name.className='link';name.textContent=person.name;name.title='이 사람의 조회 이력';name.onclick=()=>openHistory({person:person.id});who.append(name);
+    cell(tr,'').append(nameCell(item));
     cell(tr,item.ip_address||'기록 없음','net ip');cell(tr,locationLabel(item),'net');
     modelCell(tr,item);productCell(tr,item);
     runCell(tr,item);forecastCell(tr,item);

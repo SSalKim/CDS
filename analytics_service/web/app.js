@@ -372,25 +372,30 @@ function drawBrowsers(){
 }
 function nameCell(item){
   const box=h('span.name-cell');
-  const rest=()=>box.replaceChildren(h('button.link',{type:'button',title:'이 브라우저의 조회 이력',onclick:()=>openHistory({person:personOf(item.visitor_key).id})},item.nickname||'이름 없음 '+item.visitor_key.slice(0,6)),
+  const rest=()=>box.replaceChildren(h('button.link',{type:'button',title:'이 사람의 조회 이력',onclick:()=>openHistory({person:personOf(item.visitor_key).id})},personOf(item.visitor_key).name),
     h('button.pencil',{type:'button',title:'이름 바꾸기','aria-label':'이름 바꾸기',onclick:edit},CDSAdminIcon('Pencil')));
   const edit=()=>{
-    const input=h('input',{value:item.nickname||'',maxlength:40,'aria-label':'브라우저 이름',onkeydown:event=>{if(event.key==='Escape')rest();}}),save=h('button',{title:'저장','aria-label':'이름 저장'},CDSAdminIcon('Check'));
+    const input=h('input',{value:state.aliases.find(alias=>alias.visitor_key===item.visitor_key)?.nickname||'',maxlength:40,'aria-label':'브라우저 이름',onkeydown:event=>{if(event.key==='Escape')rest();}}),save=h('button',{title:'저장','aria-label':'이름 저장'},CDSAdminIcon('Check'));
     box.replaceChildren(h('form.name-editor',{onsubmit:event=>{event.preventDefault();void saveAlias(item,{nickname:input.value},save);}},input,save,h('button',{type:'button',title:'취소','aria-label':'이름 바꾸기 취소',onclick:rest},CDSAdminIcon('X'))));input.focus();
   };
-  rest();return box;
+  box.redraw=rest;rest();return box;
 }
 async function saveAlias(item,change,control){
   control.disabled=true;
+  const only=state.person&&state.person===personOf(item.visitor_key).id;
   const ok=await guarded(async()=>{
     const response=await fetch('/admin/api/alias',{method:'PUT',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({visitor_key:item.visitor_key,...change})});
     if(!response.ok)throw new Error('저장하지 못했어요. 다시 눌러 주세요.');
-    const saved=await response.json();Object.assign(item,{nickname:saved.nickname,mine:saved.mine});
+    const saved=await response.json(),listed=state.browsers?.find(browser=>browser.visitor_key===saved.visitor_key);if(listed)Object.assign(listed,{nickname:saved.nickname,mine:saved.mine});
     state.aliases=[...state.aliases.filter(alias=>alias.visitor_key!==saved.visitor_key),saved];
     if(change.mine){state.excludeMine=true;store.set('excludeMine','1');}
   });
   if(!ok){control.disabled=false;if('mine' in change)control.checked=!change.mine;return;}
-  rebuild();$('excludeMine').checked=excluding();drawPeople();drawBrowsers();
+  rebuild();$('excludeMine').checked=excluding();
+  if(state.tab==='people'){drawPeople();drawBrowsers();return;}
+  // 조회 이력에서 붙인 이름은 다시 읽지 않고 같은 브라우저의 줄에 모두 적는다.
+  if(only){state.person=personOf(item.visitor_key).id;drawFilters();void guarded(()=>loadHistory());return;}
+  document.querySelectorAll('#historyRows .name-cell').forEach(box=>box.redraw());
 }
 async function markMine(){
   await show('people');$('browsers').scrollIntoView({block:'start'});
@@ -421,7 +426,7 @@ filters.onchange=event=>{
 filters.onreset=()=>setTimeout(()=>{drawFilters();void guarded(()=>loadHistory());});
 $('more').onclick=()=>void guarded(()=>loadHistory(true));
 $('clearUser').onclick=()=>{state.person=null;drawFilters();void guarded(()=>loadHistory());};
-$('showNetwork').checked=store.get('network')==='1';
+$('showNetwork').checked=store.get('network')!=='0';
 $('showNetwork').onchange=event=>{store.set('network',event.target.checked?'1':'0');$('historyTable').classList.toggle('with-net',event.target.checked);};
 $('auto').checked=store.get('auto')==='1';$('auto').onchange=event=>store.set('auto',event.target.checked?'1':'0');
 // 자동 갱신은 오늘 하루만 다시 읽는다. 이름을 고치거나 목록 팝업을 연 동안에는 기다린다.

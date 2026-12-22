@@ -2,6 +2,7 @@
 import {DatabaseSync} from 'node:sqlite';
 import {readFileSync,readdirSync} from 'node:fs';
 import {cleanEvent,insert} from '../src/data.js';
+import {captureConnection} from '../src/connection.js';
 
 export function database(last='9999'){
  const sqlite=new DatabaseSync(':memory:');
@@ -12,14 +13,16 @@ export function database(last='9999'){
 }
 
 const HOUR=3600000,DAY=24*HOUR;
+// 접속 정보 저장용 시험 열쇠와, 문서 예시용으로 비워 둔 IP 대역.
+export const CONNECTION={COLLECT_CONNECTION_INFO:'true',CONNECTION_DATA_KEY:btoa('usage-dashboard-test-key-32bytes')};
 const PEOPLE=[
- {key:'d1',name:'당직실',device:'desktop',days:.93,size:9,hours:[5,6,6,7,17,17,18,22]},
- {key:'e2',name:'사무실',device:'desktop',days:.68,size:7,hours:[8,9,9,10,13,14,16]},
- {key:'a3',name:'동료 A',device:'desktop',days:.6,size:5,hours:[8,8,9,13,17]},
- {key:'b4',name:'동료 B',device:'mobile',days:.5,size:3,hours:[7,12,19,21,22]},
- {key:'c5',name:'',device:'desktop',days:.24,size:5,hours:[10,14,15]},
- {key:'f6',name:'우진',device:'desktop',days:.9,size:12,hours:[0,1,9,13,20,23],mine:true},
- {key:'f7',name:'우진',device:'mobile',days:.4,size:3,hours:[7,12,22],mine:true}
+ {key:'d1',ip:'203.0.113.24',city:'Seoul',name:'당직실',device:'desktop',days:.93,size:9,hours:[5,6,6,7,17,17,18,22]},
+ {key:'e2',ip:'203.0.113.24',city:'Seoul',name:'사무실',device:'desktop',days:.68,size:7,hours:[8,9,9,10,13,14,16]},
+ {key:'a3',ip:'198.51.100.71',city:'Gangneung',name:'동료 A',device:'desktop',days:.6,size:5,hours:[8,8,9,13,17]},
+ {key:'b4',ip:'2001:db8:4c1f:a0e2:91d7:3bff:fe52:7c60',city:'Seoul',name:'동료 B',device:'mobile',days:.5,size:3,hours:[7,12,19,21,22]},
+ {key:'c5',ip:'198.51.100.133',city:'Daejeon',name:'',device:'desktop',days:.24,size:5,hours:[10,14,15]},
+ {key:'f6',ip:'203.0.113.24',city:'Seoul',name:'우진',device:'desktop',days:.9,size:12,hours:[0,1,9,13,20,23],mine:true},
+ {key:'f7',ip:'192.0.2.58',city:'Incheon',name:'우진',device:'mobile',days:.4,size:3,hours:[7,12,22],mine:true}
 ];
 const MODELS=[['kim_gdps','KIM_GDAPS',20,288],['ukmo','UKUM',11,168],['ecmwf','ECMWF',36,360],['aifs','AIFS',9,360],['gfs','GFS',13,360],['aigfs','AIGFS',2,360],['cmc','CMC',2,240],['icon','ICON',6,180]];
 const CHARTS=[['asia','gph500','500 고도,기온,풍속',22],['asia','surfce','해면기압, 누적강수량',15],['asia','ept850','850 고도,상당온위',10],['asia','wnd850','850 유선,풍속',6],['asia','gph700','700 고도,상당온위',3],['asia','gph200','200/300 고도,기온,풍속',1],
@@ -39,7 +42,8 @@ export async function sample(db,now=Date.now(),span=30){
   if(at>now-60000)return;
   const event=cleanEvent({event_id:crypto.randomUUID(),occurred_at:at,outcome:'view',valid_utc:run(Date.parse(extra.run_utc)+(extra.forecast_hour||0)*HOUR),load_ms:300,view_mode:'single',forecast_hour:null,screen_category:extra.region,device_class:person.device,...extra},at);
   const series=JSON.stringify([event.menu,event.region,event.model_id,event.product_id,event.run_utc,event.detail_token]);
-  await insert(db,{...event,visitor_key:person.key.repeat(32),session_key:String(session).padStart(6,'0')+'session',series_key:[...series].reduce((hash,char)=>(Math.imul(hash,31)+char.charCodeAt(0))>>>0,7).toString(16).padStart(16,'0')+series.length}).run();events++;
+  const connection_ciphertext=await captureConnection({headers:new Headers({'CF-Connecting-IP':person.ip}),cf:{city:person.city,country:'KR'}},CONNECTION);
+  await insert(db,{...event,connection_ciphertext,visitor_key:person.key.repeat(32),session_key:String(session).padStart(6,'0')+'session',series_key:[...series].reduce((hash,char)=>(Math.imul(hash,31)+char.charCodeAt(0))>>>0,7).toString(16).padStart(16,'0')+series.length}).run();events++;
  };
  for(let back=span-1;back>=0;back--)for(const person of PEOPLE){
   if(random()>person.days)continue;

@@ -13,10 +13,10 @@ const types={'.html':'text/html','.js':'text/javascript','.css':'text/css','.wof
 const load=file=>import(pathToFileURL(path.join(service,file)));
 
 (async()=>{
-const {default:worker}=await load('src/worker.js'),{database,sample}=await load('tests/fixture.js');
+const {default:worker}=await load('src/worker.js'),{database,sample,CONNECTION}=await load('tests/fixture.js');
 // 한낮(KST)으로 고정해, 자정 무렵에 돌려도 같은 화면이 나오게 한다.
 const now=Date.parse('2026-12-22T14:40:00Z');Date.now=()=>now;
-const environment=db=>({DB:db,LOCAL_PREVIEW:'true',ASSETS:{async fetch(request){const name=new URL(request.url).pathname,file=path.join(service,'web',name==='/'?'index.html':name.slice(1));
+const environment=db=>({DB:db,LOCAL_PREVIEW:'true',...CONNECTION,ASSETS:{async fetch(request){const name=new URL(request.url).pathname,file=path.join(service,'web',name==='/'?'index.html':name.slice(1));
   return new Response(fs.readFileSync(file),{headers:{'Content-Type':types[path.extname(file)]}});}}});
 const full=database();await sample(full,now);
 const browser=await chromium.launch({headless:true,channel:process.env.PLAYWRIGHT_CHANNEL||'msedge'}),errors=[];
@@ -53,6 +53,7 @@ async function tidy(page,name){
     return [...new Set(bad)].slice(0,12);
   });
   await page.screenshot({path:path.join(output,name+'.png'),fullPage:true});
+  if(/-4-history$|-3-people-7$/.test(name))console.log(`SCREEN ${name} ${(await page.screenshot({type:'jpeg',quality:80,scale:name.startsWith('phone')?'device':'css',fullPage:name.includes('people')})).toString('base64')}`);
   if(found.length)problems.push(name+': '+found.join(' ; '));
 }
 const problems=[],tab=(page,name)=>page.locator(`[data-tab=${name}]`).click();
@@ -101,17 +102,25 @@ try{
   assert((await page.locator('#historyRows td.chart').allTextContents()).every(text=>text.includes('기본예상도(한반도)')));
   assert.match(await page.locator('#historyRows').textContent(),/ECMWF 0\.1°/);
   await page.locator('#filters button[type=reset]').click();await settle(page);assert.equal(await page.locator('#filters select[name=menu]').inputValue(),'');
-  // 접속 정보는 눌러야 나온다.
-  assert.equal(await page.locator('#historyTable th.net').first().isVisible(),false);await page.locator('label:has(#showNetwork)').click();assert.equal(await page.locator('#historyTable th.net').first().isVisible(),true);
+  // 접속 IP와 도시는 처음부터 보이고, 끄면 숨는다. 숨긴 것은 다음에 열 때도 그대로다.
+  const place=()=>page.locator('#historyTable th.net').first().isVisible();
+  assert.equal(await place(),true);assert.match(await page.locator('#historyRows').textContent(),/203\.0\.113\.24.*Seoul · KR/);
+  await page.locator('label:has(#showNetwork)').click();assert.equal(await place(),false);await page.locator('label:has(#showNetwork)').click();assert.equal(await place(),true);
+  // 조회 이력에서 붙인 이름은 같은 브라우저의 줄에 모두 적히고, 이력을 다시 읽지 않는다.
+  await page.locator('[data-days="30"]').click();await settle(page);while(await page.locator('#more').isVisible()&&!(await page.locator('#historyRows').textContent()).includes('이름 없음')){await page.locator('#more').click();await settle(page);}
+  const nameless=page.locator('#historyRows tr').filter({hasText:'이름 없음'}),many=await nameless.count(),reread=reads('history');assert(many>1);
+  await nameless.first().locator('.pencil').click();await page.getByLabel('브라우저 이름').fill('새 사람');await page.getByLabel('이름 저장').click();
+  await page.waitForFunction(()=>!document.getElementById('historyRows').textContent.includes('이름 없음'));
+  assert.equal(await page.locator('#historyRows tr').filter({hasText:'새 사람'}).count(),many);assert.equal(reads('history'),reread);
   // 목록 팝업: 마우스를 올리면 열리고, 누르면 고정되고, Esc로 닫힌다.
   const count=page.locator('.lead-count').first(),popup=page.locator('.lead-tooltip');
   await count.hover();await popup.waitFor();await page.mouse.move(5,5);await page.waitForTimeout(450);assert.equal(await popup.count(),0);
   await count.click();await page.mouse.move(5,5);await page.waitForTimeout(450);assert.equal(await popup.count(),1);await page.keyboard.press('Escape');assert.equal(await popup.count(),0);
   // 브라우저 목록: 이름을 같게 붙이면 한 사람이 되고, '나'로 표시하면 빠진다.
   await page.locator('[data-days="7"]').click();await tab(page,'people');await settle(page);const names=()=>page.locator('.lane-name b').allTextContents();
-  const before=await names();assert(before.some(name=>name.startsWith('이름 없음')));
-  const row=page.locator('.browser-table tbody tr').filter({hasText:'이름 없음'}).first();await row.locator('.pencil').click();await page.getByLabel('브라우저 이름').fill('동료 A');await page.getByLabel('이름 저장').click();
-  await page.waitForFunction(()=>![...document.querySelectorAll('.lane-name b')].some(el=>el.textContent.startsWith('이름 없음')));
+  const before=await names();assert(before.includes('새 사람'));
+  const row=page.locator('.browser-table tbody tr').filter({hasText:'새 사람'}).first();await row.locator('.pencil').click();await page.getByLabel('브라우저 이름').fill('동료 A');await page.getByLabel('이름 저장').click();
+  await page.waitForFunction(()=>![...document.querySelectorAll('.lane-name b')].some(el=>el.textContent==='새 사람'));
   await page.locator('.browser-table tbody tr').filter({hasText:'당직실'}).locator('input[type=checkbox]').click();await page.waitForFunction(()=>document.getElementById('excludeMine').checked&&![...document.querySelectorAll('.lane-name b')].some(el=>el.textContent==='당직실'));
   await page.getByLabel('브라우저 찾기').pressSequentially('사무');assert.equal(await page.locator('.browser-table tbody tr').count(),1);
   // 막대 묶음을 누르면 아래 목록이 그 방문으로 바뀐다.
