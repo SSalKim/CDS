@@ -14,8 +14,10 @@ const INDEX={cycles:{'2026122212':{24:['gph500_asia','acrain_hkor'],27:['gph500_
 function load({search='',stored=null,answer=()=>({ok:true,status:200,json:async()=>INDEX})}={}){
   const values=new Map(stored?[['cdsMeteogramWn3',stored]]:[]);
   const requests=[];
-  const context={console,Date,URL,URLSearchParams,setInterval:()=>1,clearInterval(){},
-    location:{hostname:'cds3.uzo1o1.party',search},CDS_PUBLIC_CHARTS_R2_BASE:'',
+  const addresses=[];
+  const context={console,Date,URL,URLSearchParams,AbortController,setTimeout,clearTimeout,setInterval:()=>1,clearInterval(){},
+    location:{hostname:'cds3.uzo1o1.party',pathname:'/',search,hash:''},history:{replaceState:(state,title,url)=>addresses.push(url)},
+    CDS_PUBLIC_CHARTS_R2_BASE:'',
     localStorage:{getItem:key=>values.get(key)??null,setItem:(key,value)=>values.set(key,value),removeItem:key=>values.delete(key)},
     fetch:async(url,options)=>{
       requests.push({url,options});
@@ -23,10 +25,11 @@ function load({search='',stored=null,answer=()=>({ok:true,status:200,json:async(
     }};
   context.window=context;
   vm.createContext(context);
-  vm.runInContext(fs.readFileSync(path.join(root,'public-charts.js'),'utf8'),context);
-  return {store:context.CDSPublicCharts,requests,values};
+  for(const file of ['private-access.js','public-charts.js']) vm.runInContext(fs.readFileSync(path.join(root,file),'utf8'),context);
+  return {store:context.CDSPublicCharts,access:context.CDSPrivate,requests,values,addresses};
 }
 
+const LOGIN=()=>({type:'opaqueredirect',ok:false,status:0});
 const selection=(id,category,hour,cycleHour=12)=>({modelId:'weathernext',product:{id,category},
   runUTC:new Date(Date.UTC(2026,11,22,cycleHour)),forecastHour:hour});
 
@@ -38,19 +41,31 @@ test('a browser that did not ask for WeatherNext 3 never asks the private server
   assert.equal(store.isPrivateImageUrl(BASE+'weathernext/charts/2026122212/024_gph500_asia.webp'),false);
 });
 
-test('wn3=1 is remembered, wn3=0 forgets it',()=>{
-  const on=load({search:'?wn3=1'});
-  assert.equal(on.values.get('cdsMeteogramWn3'),'1');
-  assert.equal(on.store.getPrivateState(),'loading');
-  const off=load({search:'?wn3=0',stored:'1'});
+test('wn3=1 only makes the browser ask; it leaves the address, and nothing shows until the sign-in is confirmed',async()=>{
+  const {store,values,addresses,requests}=load({search:'?wn3=1&x=2',answer:LOGIN});
+  assert.deepEqual(addresses,['/?x=2']);
+  assert.equal(store.getPrivateState(),'off');
+  await store.load();
+  assert.equal(requests.filter(item=>item.url.startsWith(BASE)).length,1);
+  assert.equal(store.getPrivateState(),'off');
+  assert.equal(values.get('cdsMeteogramWn3'),'1');
+  const off=load({search:'?wn3=0',stored:'member'});
   assert.equal(off.values.size,0);
   assert.equal(off.store.getPrivateState(),'off');
 });
 
+test('a server that is not installed or fails stays unseen too',async()=>{
+  const {store}=load({stored:'1',answer:()=>{throw new Error('offline');}});
+  await store.load();
+  assert.equal(store.getPrivateState(),'off');
+  assert.equal(store.hasPublishedCharts('gfs'),true);
+});
+
 test('signed in, its charts join the public ones',async()=>{
-  const {store,requests}=load({stored:'1'});
+  const {store,requests,values}=load({stored:'1'});
   assert.equal((await store.load()).changed,true);
   assert.equal(store.getPrivateState(),'ready');
+  assert.equal(values.get('cdsMeteogramWn3'),'member');
   const url=BASE+'weathernext/charts/2026122212/024_gph500_asia.webp';
   assert.deepEqual([...store.resolveUrls(selection('gph500','asia',24))],[url]);
   assert(store.isPrivateImageUrl(url));
@@ -69,8 +84,8 @@ test('signed in, its charts join the public ones',async()=>{
   assert.equal(requests.filter(item=>item.url.startsWith(BASE)).length,1);
 });
 
-test('not signed in, the public charts stay and the sign-in address is offered',async()=>{
-  const {store}=load({stored:'1',answer:()=>({type:'opaqueredirect',ok:false,status:0})});
+test('a browser that was signed in before is asked to sign in again',async()=>{
+  const {store}=load({stored:'member',answer:LOGIN});
   await store.load();
   assert.equal(store.getPrivateState(),'login');
   assert.equal(store.hasPublishedCharts('weathernext'),false);
@@ -79,8 +94,18 @@ test('not signed in, the public charts stay and the sign-in address is offered',
 });
 
 test('a private server that fails does not touch the public charts',async()=>{
-  const {store}=load({stored:'1',answer:()=>{throw new Error('offline');}});
+  const {store}=load({stored:'member',answer:()=>{throw new Error('offline');}});
   await store.load();
   assert.equal(store.getPrivateState(),'failed');
   assert.equal(store.hasPublishedCharts('gfs'),true);
+});
+
+test('every page loads the access check before it is used',()=>{
+  for(const [page,user] of [['index.html','public-charts.js'],['meteogram.html','meteogram.js'],['verify.html','verify.js']]){
+    const html=fs.readFileSync(path.join(root,page),'utf8');
+    const own=html.indexOf('private-access.js');
+    assert(own>0 && own<html.indexOf(`src="${user}`),page);
+  }
+  // The line on the chart page is hidden until a WeatherNext 3 chart is chosen.
+  assert.match(fs.readFileSync(path.join(root,'index.html'),'utf8'),/id="weatherNextNotice"[^>]* hidden>/);
 });

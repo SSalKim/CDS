@@ -33,11 +33,8 @@ const KOREA_HIRES_CUTOVER='2026122212';
 const FINE_MODEL='ecmwf01';
 const KOREA_FINE_CUTOVER='2026122206';
 
-// WeatherNext 3(12-23 사용자: 허락한 사람만 로그인해서 보기). 그림이 공개 저장소에 없고, 생산 저장소의 cloudflare/private.js가
-// 로그인을 확인하고 내준다. 주소에 wn3=1을 한 번 넣은 브라우저에서만 묻는다(주간예보가이던스와 같은 설정).
+// WeatherNext 3은 로그인한 사람에게만 있다(private-access.js). 공개 목록에는 없고 비공개 서버의 목록을 따로 읽는다.
 const PRIVATE_MODEL='weathernext';
-const PRIVATE_BASE='https://wn.uzo1o1.party/';
-const PRIVATE_STORE='cdsMeteogramWn3';
 const PRIVATE_POLL_MS=120000;
 const PRIVATE_CHART=/^(gph200|gph300|gph500|gph700|ept850|ept925|wnd850|wnd925|anltpw|anlsfc|surfce|acptot|acrain)_(asia|hkor)$/;
 
@@ -73,19 +70,6 @@ const local=['localhost','127.0.0.1','[::1]'].includes(url.hostname);
 if(url.protocol!=='https:' && !(local && url.protocol==='http:') || url.search || url.hash ||
 url.username || url.password) return '';
 return url.href.endsWith('/') ? url.href : url.href+'/';
-}catch(error){
-return '';
-}
-}
-
-function privateBaseFor(location){
-if(typeof global.CDS_PRIVATE_CHARTS_BASE==='string') return global.CDS_PRIVATE_CHARTS_BASE;
-if(isLocalHost(location)) return '';
-try{
-const wanted=new URLSearchParams(location?.search || '').get('wn3');
-if(wanted==='1') global.localStorage.setItem(PRIVATE_STORE,'1');
-if(wanted==='0') global.localStorage.removeItem(PRIVATE_STORE);
-return global.localStorage.getItem(PRIVATE_STORE)==='1' ? PRIVATE_BASE : '';
 }catch(error){
 return '';
 }
@@ -219,9 +203,10 @@ return isLocalHost(location)?'data/public_charts_manifest.json':REMOTE_MANIFEST;
 
 function createStore({fetchImpl=(...args)=>global.fetch(...args),location=global.location,r2Base}={}){
 const r2Origin=r2BaseFor(location,r2Base);
-const privateBase=privateBaseFor(location);
-// 'off' 켜지 않음, 'loading', 'login' 로그인 필요, 'ready', 'failed'.
-let privateState=privateBase?'loading':'off';
+const access=global.CDSPrivate;
+const privateBase=access?.base() || '';
+// 'off' 보이지 않음, 'loading', 'login' 다시 로그인 필요, 'ready', 'failed'.
+let privateState=privateBase && access.isMember()?'loading':'off';
 let privateRuns={};
 let privateReadAt=-Infinity;
 let lastManifest=null;
@@ -281,23 +266,21 @@ url:`${privateBase}weathernext/charts/${cycle}/${String(lead).padStart(3,'0')}_$
 }).filter(Boolean)));
 }
 
-// 로그인해야 열리는 그림의 목록. 로그인하지 않았으면 Access가 로그인 화면으로 돌리므로 그 응답으로 안다.
+// 로그인이 확인되기 전에는 'off' 그대로라 화면에 이 모델이 나오지 않는다. 전에 확인된 브라우저만 다시 로그인하라고 알린다.
 async function loadPrivate(){
 if(!privateBase || Date.now()-privateReadAt<PRIVATE_POLL_MS) return false;
 privateReadAt=Date.now();
-let state='failed',runs=privateRuns;
+let state,runs=privateRuns;
 try{
-const response=await withTimeout(5000,options=>fetchImpl(privateBase+'weathernext/charts/index.json',
-{credentials:'include',redirect:'manual',cache:'no-store',...options}));
-if(response.type==='opaqueredirect' || response.status===401 || response.status===403){ state='login'; runs={}; }
-else if(response.ok){
-const {cycles}=await response.json();
+const {cycles}=await access.request('charts/index.json',{timeout:5000});
 runs=Object.fromEntries(Object.entries(cycles || {}).filter(([cycle])=>parseCycle(cycle)));
 state='ready';
-}
-}catch(error){}
+}catch(error){
 // 한 번 읽은 목록은 잠깐 못 읽어도 그대로 쓴다.
-if(state==='failed' && privateState==='ready') return false;
+if(!error.login && privateState==='ready') return false;
+if(error.login) runs={};
+state=!access.isMember()?'off':error.login?'login':'failed';
+}
 const stateChanged=state!==privateState;
 privateState=state;
 privateRuns=runs;
@@ -627,7 +610,7 @@ return load();
 
 return {isModel,usesSource,ukmoFullCatalog,ukmoCurrent,publicWindowCurrent,publicWindowExpired,isReplacementProduct,supportsReplacement,supportsProduct,supportsZeroAccumulation,hasPublishedCharts,resolveUrls,ecmwfExtension,koreaHiresState,resolveKoreaHires,replacementFallbacks,readyHours,readyCycles,
 isPrivateImageUrl,getPrivateState:()=>privateState,
-getPrivateLoginUrl:back=>`${privateBase}login?back=${encodeURIComponent(back)}`,load,startPolling,stopPolling,getRevision:()=>revision,getStatus:()=>status,getSource:()=>source,getR2Base:()=>r2Origin};
+getPrivateLoginUrl:back=>access.loginUrl(back),load,startPolling,stopPolling,getRevision:()=>revision,getStatus:()=>status,getSource:()=>source,getR2Base:()=>r2Origin};
 }
 
 global.CDSPublicCharts=Object.assign(createStore(),{createStore,manifestUrl,browserImageCandidates,clockNow});

@@ -1,8 +1,7 @@
 /* 주간예보가이던스(Meteogram) 단독 페이지: 지점(사이드 패널 지점 묶음) 또는 사용자 위경도(격자 파일 Range 읽기)의
    모델별 시계열과 ASOS 관측을 SVG로 그린다. 계산 규칙은 meteogram-core.js에 있다.
    주소 인자: stn=47108 | lat=..&lon=..[&elev=..], cycle=YYYYMMDDHH, off=aifs,cmc,obs, days=15, order=t2m,rh,...(그래프 순서),
-   show=t2m,rh,...(표출 요소), corr=0, prev=1, ext=0, sample=1(샘플 자료), base=https://.../(자료 주소 바꾸기),
-   wn3=1|0(이 브라우저에서 WeatherNext 3 켜기·끄기, 공개 전에만 쓴다) */
+   show=t2m,rh,...(표출 요소), corr=0, prev=1, ext=0, sample=1(샘플 자료), base=https://.../(자료 주소 바꾸기) */
 (function(){
 'use strict';
 
@@ -29,13 +28,8 @@ weathernext:{name:'WeatherNext 3',short:'WN3',color:'#92400e'}
 function infoOf(model){
 return MODEL_INFO[model]||{name:model.toUpperCase(),short:model.toUpperCase().slice(0,5),color:'#475569'};
 }
-// WeatherNext 3을 모두에게 보일지. 다른 사람에게 보여도 된다는 확인을 받은 뒤 true로 바꾼다. false인 동안에는 주소에 wn3=1을 한 번 넣은 브라우저에서만 보인다. 예보 값은 공개 저장소에 두지 않는다: 로그인하면 비공개 저장소에서, 아니면 그 브라우저가 Open-Meteo에서 바로 읽는다.
-const WN3_PUBLIC=false;
+// 구글 버킷에서 모은 WeatherNext 3(12-23 사용자: 로그인한 사람에게만, 나머지에게는 있는 줄도 모르게). private-access.js가 로그인을 확인하고 읽는다.
 const WN3='weathernext';
-const WN3_STORE='cdsMeteogramWn3';
-// 구글 버킷에서 모은 WeatherNext 3(12-23 사용자: 허락한 사람만 로그인해서 보기). 생산 저장소의 cloudflare/private.js가 로그인을 확인하고 내준다.
-// 로그인하지 않았거나 아직 설치되지 않았으면 예전처럼 Open-Meteo에서 읽는다.
-const WN3_PRIVATE='https://wn.uzo1o1.party/';
 const WN3_NOTE='WeatherNext 3: 원자료 Google WeatherNext 3(앙상블 64개 평균), © 2024-6 Google LLC, 이용 조건. 실험용 AI 예보이며 공식 예보가 아님. 기온·이슬점은 관측소 값으로 학습한 0.05° 예보라 고도 보정을 하지 않음. 습도·습구온도·6시간 강수·누적은 CDS가 계산. 강수는 평균이라 약한 비가 넓고 강한 비가 약하게 나올 수 있음.';
 const OBS_KEY=day=>`verify/obs/asos/${day}.json.gz`;
 const FIT_KEY='verify/stations.json';
@@ -121,15 +115,6 @@ return {speed:C.windSpeed(u,v),direction:C.windDirection(u,v)};
 }
 
 const params=new URLSearchParams(location.search);
-
-function wn3Enabled(){
-try{
-if(params.get('wn3')==='1') localStorage.setItem(WN3_STORE,'1');
-if(params.get('wn3')==='0') localStorage.removeItem(WN3_STORE);
-return WN3_PUBLIC || localStorage.getItem(WN3_STORE)==='1';
-}
-catch(error){return WN3_PUBLIC || params.get('wn3')==='1';}
-}
 
 function defaultDays(){
 return 10;
@@ -286,51 +271,24 @@ if(offset===null) return null;
 return {elevation:C.readInt16(await state.store.range(entry.key,offset,offset+1)),attribution:header.attribution||header.source||''};
 }
 
-/* 다른 곳(Open-Meteo)의 서버라 늦거나 멈춰도 화면이 기다리지 않게 시간을 제한한다. */
-async function remoteJson(url,milliseconds){
-const control=new AbortController();
-const timer=setTimeout(()=>control.abort(),milliseconds);
-try{
-const response=await fetch(url,{signal:control.signal});
-if(!response.ok) throw new Error(`Open-Meteo HTTP ${response.status}`);
-return await response.json();
-}
-finally{clearTimeout(timer);}
-}
-
-/* 로그인해야 열리는 WeatherNext 3 자료. 로그인하지 않았으면 Access가 로그인 화면으로 돌리므로 그 응답을 login 오류로 알린다. */
-async function privateFetch(path,range){
-const control=new AbortController();
-const timer=setTimeout(()=>control.abort(),15000);
-try{
-const response=await fetch(`${WN3_PRIVATE}weathernext/${path}`,{signal:control.signal,credentials:'include',redirect:'manual',cache:'no-store',
-headers:range?{Range:`bytes=${range[0]}-${range[1]}`}:{}});
-if(response.type==='opaqueredirect' || response.status===401 || response.status===403) throw Object.assign(new Error('로그인 필요'),{login:true});
-if(!response.ok) throw new Error(`WeatherNext HTTP ${response.status}`);
-return range?await response.arrayBuffer():await response.json();
-}
-finally{clearTimeout(timer);}
-}
-
-/* 이 모델의 사이클 목록. 로그인했으면 모아 둔 모든 사이클, 아니면 Open-Meteo의 최신 사이클 하나. */
+/* 모아 둔 WeatherNext 3 사이클. 로그인이 확인되지 않으면 null이라 이 모델이 화면에 없다. */
 async function wn3Cycles(){
 try{
-const {cycles}=await privateFetch('index.json');
-const own=Object.fromEntries(Object.entries(cycles||{}).map(([cycle,entry])=>[cycle,{filled:360,own:true,grid:Boolean(entry.grid)}]));
-if(Object.keys(own).length) return own;
+const {cycles}=await CDSPrivate.request('index.json',{timeout:5000});
+return Object.fromEntries(Object.entries(cycles||{}).map(([cycle,entry])=>[cycle,{filled:360,grid:Boolean(entry.grid)}]));
 }
 catch(error){
-state.wn3Login=Boolean(error.login);
+state.wn3Login=Boolean(error.login) && CDSPrivate.isMember();
+return null;
 }
-const cycle=await remoteJson(C.openMeteoMetaUrl(),5000).then(C.openMeteoCycle).catch(()=>'');
-return cycle?{[cycle]:{filled:1}}:{};
 }
 
 /* 로그인해서 읽는 한 지점. 기온·이슬점은 관측소 값으로 학습한 0.05° 예보라 고도 보정을 하지 않는다(격자 고도를 비워 둔다). */
-async function loadOwnWeatherNext(base,location,entry){
+async function readWeatherNext(base,location){
+const entry=state.index.models[WN3].cycles[base.cycle];
 const more={elevationHint:locationElevation(),terrainText:'관측소용',attribution:WN3_NOTE};
 if(location.type==='station'){
-const pack=await cached(state.caches.json,`${WN3}/${base.cycle}`,()=>privateFetch(`${base.cycle}.json`));
+const pack=await cached(state.caches.json,`${WN3}/${base.cycle}`,()=>CDSPrivate.request(`${base.cycle}.json`));
 const station=pack.stations && pack.stations[location.id];
 if(!station) return {...base,missing:'이 지점 자료 없음'};
 const values={};
@@ -338,33 +296,24 @@ C.FIELDS.forEach(field=>{values[field.name]=station[field.name]||[];});
 return finish({...base,...more,...C.fromHourZero(pack.leads,values),grid:station.grid});
 }
 if(!entry.grid) return {...base,missing:'격자 보관 기간 지남'};
-const read=(first,last)=>privateFetch(`${base.cycle}.bin`,[first,last]);
+const read=(first,last)=>CDSPrivate.request(`${base.cycle}.bin`,{range:[first,last],read:'arrayBuffer'});
 const {header,dataOffset}=await cached(state.caches.grid,`${WN3}/${base.cycle}`,()=>readHeader(base.cycle,C.parseGridHeader,65536,read));
 if(!C.insideGrid(header,location.lat,location.lon)) return {...base,missing:'격자 영역 밖'};
 const chosen=C.selectPoint(header,location.lat,location.lon,location.elevation);
 const range=C.pointRange(header,dataOffset,chosen.j,chosen.i);
-const buffer=await cached(state.caches.point,`${WN3}/${base.cycle}#${chosen.j},${chosen.i}`,()=>read(range.start,range.end));
-return finish({...base,...more,...C.fromHourZero(header.leads,C.decodePoint(buffer,header)),grid:{lat:chosen.lat,lon:chosen.lon,terrain_m:null}});
+const head=C.stationHeadPoint(header,dataOffset,location.lat,location.lon);
+const point=(first,last)=>cached(state.caches.point,`${WN3}/${base.cycle}#${first}`,()=>read(first,last));
+const [buffer,fine]=await Promise.all([point(range.start,range.end),head && point(head.start,head.end)]);
+const values={...C.decodePoint(buffer,header),...(head?C.decodePoint(fine,head.header):{})};
+const at=head||chosen;
+return finish({...base,...more,...C.fromHourZero(header.leads,values),grid:{lat:at.lat,lon:at.lon,terrain_m:null}});
 }
 
 /* WeatherNext 3 한 지점. 읽지 못해도 다른 모델은 그대로 그린다. */
 async function loadWeatherNext(cycle,location,role){
 const base={model:WN3,cycle,role,info:infoOf(WN3)};
-const place=location.type==='station'?state.stationById.get(location.id):location;
-if(!place) return {...base,missing:'이 지점 자료 없음'};
-const entry=state.index.models[WN3].cycles[cycle];
-if(entry && entry.own){
-try{return await loadOwnWeatherNext(base,location,entry);}
+try{return await readWeatherNext(base,location);}
 catch(error){return {...base,missing:error.login?'다시 로그인 필요':'자료를 읽지 못함'};}
-}
-try{
-const json=await cached(state.caches.point,`${WN3}/${cycle}#${place.lat},${place.lon}`,()=>remoteJson(C.openMeteoUrl(place.lat,place.lon,cycle),15000));
-return finish({...base,...C.openMeteoSeries(json,cycle),elevationHint:locationElevation(),terrainText:'앙상블 평균',
-attribution:'WeatherNext 3: Weather data by Open-Meteo.com, 원자료 Google WeatherNext 3(앙상블 64개 평균). 실험용 AI 예보이며 공식 예보가 아님. 습도·습구온도·6시간 강수·누적은 CDS가 계산. 강수는 평균이라 약한 비가 넓고 강한 비가 약하게 나올 수 있음. 등압면 자료가 없어 850 hPa 요소와 적설은 비움. 격자 고도를 주지 않으면 기온 고도 보정을 하지 않음.'});
-}
-catch(error){
-return {...base,missing:'Open-Meteo를 읽지 못함'};
-}
 }
 
 async function loadSeries(model,cycle,location,role){
@@ -874,7 +823,7 @@ const choice=C.chooseCycle(record,state.target);
 if(!choice.cycle){
 // 자료생산시각을 정했는데 이 모델에 그 사이클이 없으면 옛 사이클로 대신하지 않는다.
 if(state.target) missingCycle.push({model,role:'current',info:infoOf(model),missing:`${formatCycle(state.target)} 없음`});
-else if(model===WN3) missingCycle.push({model,role:'current',info:infoOf(model),missing:'Open-Meteo를 읽지 못함'});
+else if(model===WN3) missingCycle.push({model,role:'current',info:infoOf(model),missing:'자료 없음'});
 return;
 }
 jobs.push(loadSeries(model,choice.cycle,loc,'current'));
@@ -1808,9 +1757,8 @@ const rows=[
 ['자료 출처',[...sources].join(', ')],
 ...[...extra].map(text=>['',text])
 ];
-// 재배포 금지 안내는 가이던스에 띄우지 않는다(12-22 사용자: 나중에 일기도 페이지에서만). Open-Meteo 링크는 그 약관이 요구해 여기에 남긴다.
-const linked=text=>escapeHtml(text).replace('Weather data by Open-Meteo.com','<a href="https://open-meteo.com/" target="_blank" rel="noopener">Weather data by Open-Meteo.com</a>')
-.replace('Google LLC, 이용 조건','Google LLC, <a href="https://storage.googleapis.com/weathernext-public/terms-of-use.pdf" target="_blank" rel="noopener">이용 조건</a>');
+// 재배포 금지 안내는 가이던스에 띄우지 않는다(12-22 사용자: 나중에 일기도 페이지에서만).
+const linked=text=>escapeHtml(text).replace('Google LLC, 이용 조건','Google LLC, <a href="https://storage.googleapis.com/weathernext-public/terms-of-use.pdf" target="_blank" rel="noopener">이용 조건</a>');
 ui.footer.innerHTML='<dl>'+rows.filter(row=>row[1]).map(([name,text])=>`<dt>${escapeHtml(name)}</dt><dd>${linked(text)}</dd>`).join('')+'</dl>';
 }
 
@@ -1823,8 +1771,7 @@ if(state.store.sample){
 ui.notice.hidden=false;
 ui.notice.innerHTML='<b>샘플 자료</b> 화면 확인용으로 만든 가짜 예보입니다. 실제 자료는 <a href="meteogram.html">여기</a>.';
 }
-// 최신 발표 시각은 색인과 함께 읽어 둔다. 실패하면 모델 카드에만 알린다.
-const wn3=!state.store.sample && wn3Enabled()?wn3Cycles():null;
+const wn3=!state.store.sample && CDSPrivate.base()?wn3Cycles():null;
 showStatus('색인을 읽는 중…');
 let index=null;
 try{
@@ -1841,14 +1788,15 @@ if(!ui.status.classList.contains('error')) showStatus('');
 return;
 }
 state.index=index;
-if(wn3){
-index.models[WN3]={cycles:await wn3};
+const own=await wn3;
+if(own){
+index.models[WN3]={cycles:own};
 models.push(WN3);
+}
 if(state.wn3Login){
 ui.notice.hidden=false;
-ui.notice.innerHTML='WeatherNext 3은 허락받은 계정으로 로그인하면 관측소용 예보와 지난 사이클까지 볼 수 있습니다. <a id="mg-wn3-login">로그인</a>';
-document.getElementById('mg-wn3-login').href=`${WN3_PRIVATE}login?back=${encodeURIComponent(location.href)}`;
-}
+ui.notice.innerHTML='WeatherNext 3 로그인이 끝났습니다. <a id="mg-wn3-login">다시 로그인</a>';
+document.getElementById('mg-wn3-login').href=CDSPrivate.loginUrl(location.href);
 }
 state.models=models.sort((a,b)=>(MODEL_ORDER.indexOf(a)+1||99)-(MODEL_ORDER.indexOf(b)+1||99));
 try{

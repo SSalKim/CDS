@@ -207,7 +207,7 @@ return modelGroups.filter(group=>!ids || ids.includes(group.id)).map(group=>({
 ...group,
 models:group.models.filter(([modelId])=>{
 if(MODELS[modelId]?.source!=='public_charts') return true;
-// WeatherNext 3은 주소에 wn3=1을 한 번 넣은 브라우저에서만 보인다.
+// WeatherNext 3은 로그인한 사람에게만 보인다.
 if(modelId==='weathernext' && (typeof CDSPublicCharts==='undefined' || (CDSPublicCharts.getPrivateState?.() ?? 'off')==='off')) return false;
 // 자체 생산 모델은 이미지 목록을 기다리지 않고 바로 보여 준다(못 불러오면 버튼만 회색으로 바뀐다).
 return currentMainMenu==='forecast' && typeof CDSPublicCharts!=='undefined';
@@ -246,7 +246,7 @@ currentModel=fallback;
 function getPublicModelUnavailableReason(modelId){
 if(MODELS[modelId]?.source!=='public_charts' || typeof CDSPublicCharts==='undefined') return '';
 let status=modelId==='weathernext' ? CDSPublicCharts.getPrivateState() : CDSPublicCharts.getStatus?.() || 'ready';
-if(status==='login') return '허락받은 계정으로 로그인하면 볼 수 있습니다. 누르면 로그인 화면으로 갑니다.';
+if(status==='login') return '로그인이 끝났습니다. 누르면 다시 로그인합니다.';
 if(status==='loading' || CDSPublicCharts.hasPublishedCharts(modelId)) return '';
 return status==='failed'
 ?'자체 생산 이미지 목록을 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.'
