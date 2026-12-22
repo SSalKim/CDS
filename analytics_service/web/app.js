@@ -94,13 +94,29 @@ async function loadHistory(append=false){
   p.set('group','series');if(append&&state.cursor)p.set('cursor',state.cursor);
   let data;try{data=await api('history',p);}finally{if(seq===historySeq)table.removeAttribute('aria-busy');}
   if(seq!==historySeq)return;// 그사이 거르기를 바꿨다
-  showHistory(data,append);state.cursor=data.next;$('more').hidden=!data.next;
+  noteIps(data.rows);showHistory(data,append);state.cursor=data.next;$('more').hidden=!data.next;
+  // 이름 없는 브라우저가 있으면 같은 IP를 쓴 사람을 찾으려고 브라우저 목록을 기간마다 한 번만 읽는다.
+  if(!browsersFor.startsWith(new URLSearchParams(range())+'|')&&data.rows.some(row=>!aliasOf(row.visitor_key)?.nickname)){await loadBrowsers();redrawNames();}
 }
+// 같은 IP를 쓴 브라우저끼리 이어 본다. IPv6는 기기마다 뒤쪽이 달라서 같은 인터넷인 앞 네 묶음(/64)만 본다.
+const ipUsers=new Map(),aliasOf=visitor=>state.aliases.find(alias=>alias.visitor_key===visitor);
+function ipKey(ip){
+  if(!ip?.includes(':'))return ip||'';
+  const [head,tail]=ip.split('::'),left=head?head.split(':'):[],right=tail?tail.split(':'):[];
+  return (tail===undefined?left:[...left,...Array(Math.max(0,8-left.length-right.length)).fill('0'),...right]).slice(0,4).join(':');
+}
+function noteIps(rows){for(const row of rows){const key=ipKey(row.ip_address);if(!key)continue;if(!ipUsers.has(key))ipUsers.set(key,new Set());ipUsers.get(key).add(row.visitor_key);}}
+function sameIp(visitor){
+  const own=personOf(visitor).id,found=new Map();
+  for(const users of ipUsers.values())if(users.has(visitor))for(const other of users){const person=personOf(other);if(person.id!==own)found.set(person.id,{name:person.name,named:!!aliasOf(other)?.nickname,mine:found.get(person.id)?.mine||!!aliasOf(other)?.mine});}
+  return [...found.values()];
+}
+const redrawNames=()=>document.querySelectorAll('#historyRows .name-cell').forEach(box=>{if(!box.querySelector('form'))box.redraw();});
 let browsersFor='';
 async function loadBrowsers(){
   const p=new URLSearchParams(range()),key=p+'|'+state.version;
   if(browsersFor===key)return;
-  state.browsers=(await api('users',p)).rows;browsersFor=key;
+  state.browsers=(await api('users',p)).rows;browsersFor=key;noteIps(state.browsers);
 }
 async function guarded(work){
   $('error').hidden=true;
@@ -368,15 +384,20 @@ function drawBrowsers(){
     h('div.table-scroll',h('table.browser-table',h('thead',h('tr',['이름','나','환경','본 횟수','방문','처음 본 시각','마지막으로 본 시각','최근 접속 IP','도시 (추정)'].map(name=>h('th',name)))),
       h('tbody',rows.length?rows.map(item=>h('tr',h('td.who',nameCell(item)),h('td',{data:{name:'나'}},h('label.check',h('input',{type:'checkbox','aria-label':'내 브라우저',...(item.mine?{checked:''}:{}),onchange:event=>saveAlias(item,{mine:event.target.checked},event.target)}),h('span'))),
         h('td',{data:{name:'환경'}},deviceName(item.device_class)),h('td',{data:{name:'본 횟수'}},number(totals.get(item.visitor_key))),h('td',{data:{name:'방문'}},`${number(item.sessions)}회`),h('td',{data:{name:'처음'}},date(item.first_seen)),h('td',{data:{name:'마지막'}},date(item.last_seen)),
-        h('td.ip',{data:{name:'IP'}},item.ip_address||'기록 없음'),h('td',{data:{name:'도시'}},locationLabel(item)))):h('tr',h('td.empty',{colspan:9},state.browsers?'찾는 브라우저가 없어요.':'불러오는 중'))))));
+        h('td.ip',{data:{name:'IP'}},item.ip_address||'기록 없음',sameIp(item.visitor_key).length?h('span.secondary','같은 IP: '+briefly(sameIp(item.visitor_key))):null),h('td',{data:{name:'도시'}},locationLabel(item)))):h('tr',h('td.empty',{colspan:9},state.browsers?'찾는 브라우저가 없어요.':'불러오는 중'))))));
 }
+const briefly=people=>people.slice(0,2).map(person=>person.name).join(', ')+(people.length>2?` 외 ${people.length-2}명`:'');
 function nameCell(item){
   const box=h('span.name-cell');
   const rest=()=>box.replaceChildren(h('button.link',{type:'button',title:'이 사람의 조회 이력',onclick:()=>openHistory({person:personOf(item.visitor_key).id})},personOf(item.visitor_key).name),
-    h('button.pencil',{type:'button',title:'이름 바꾸기','aria-label':'이름 바꾸기',onclick:edit},CDSAdminIcon('Pencil')));
+    h('button.pencil',{type:'button',title:'이름 바꾸기','aria-label':'이름 바꾸기',onclick:edit},CDSAdminIcon('Pencil')),aliasOf(item.visitor_key)?.nickname?'':hint());
+  // 이름 없는 브라우저: 같은 IP를 쓴 사람이 한 명이면 바로 묶을 수 있다. 사무실처럼 여럿이면 연필을 눌러 고른다.
+  const join=person=>h('button.link.join',{type:'button',title:`같은 IP를 쓴 ${withJosa(person.name,['과','와'])} 한 사람으로 묶기`,onclick:event=>saveAlias(item,{nickname:person.name,...(person.mine?{mine:true}:{})},event.currentTarget)},`${person.name}에 묶기`);
+  const hint=()=>{const near=sameIp(item.visitor_key),named=near.filter(person=>person.named);return near.length?h('small.same-ip','같은 IP: ',named.length===1?join(named[0]):briefly(named.length?named:near)):'';};
   const edit=()=>{
-    const input=h('input',{value:state.aliases.find(alias=>alias.visitor_key===item.visitor_key)?.nickname||'',maxlength:40,'aria-label':'브라우저 이름',onkeydown:event=>{if(event.key==='Escape')rest();}}),save=h('button',{title:'저장','aria-label':'이름 저장'},CDSAdminIcon('Check'));
-    box.replaceChildren(h('form.name-editor',{onsubmit:event=>{event.preventDefault();void saveAlias(item,{nickname:input.value},save);}},input,save,h('button',{type:'button',title:'취소','aria-label':'이름 바꾸기 취소',onclick:rest},CDSAdminIcon('X'))));input.focus();
+    const choices=sameIp(item.visitor_key).filter(person=>person.named).slice(0,6);
+    const input=h('input',{value:aliasOf(item.visitor_key)?.nickname||'',maxlength:40,'aria-label':'브라우저 이름',onkeydown:event=>{if(event.key==='Escape')rest();}}),save=h('button',{title:'저장','aria-label':'이름 저장'},CDSAdminIcon('Check'));
+    box.replaceChildren(h('form.name-editor',{onsubmit:event=>{event.preventDefault();void saveAlias(item,{nickname:input.value},save);}},input,save,h('button',{type:'button',title:'취소','aria-label':'이름 바꾸기 취소',onclick:rest},CDSAdminIcon('X'))),choices.length?h('small.same-ip','같은 IP: ',choices.map(join)):'');input.focus();
   };
   box.redraw=rest;rest();return box;
 }
@@ -388,7 +409,7 @@ async function saveAlias(item,change,control){
     if(!response.ok)throw new Error('저장하지 못했어요. 다시 눌러 주세요.');
     const saved=await response.json(),listed=state.browsers?.find(browser=>browser.visitor_key===saved.visitor_key);if(listed)Object.assign(listed,{nickname:saved.nickname,mine:saved.mine});
     state.aliases=[...state.aliases.filter(alias=>alias.visitor_key!==saved.visitor_key),saved];
-    if(change.mine){state.excludeMine=true;store.set('excludeMine','1');}
+    if(change.mine&&!change.nickname){state.excludeMine=true;store.set('excludeMine','1');}
   });
   if(!ok){control.disabled=false;if('mine' in change)control.checked=!change.mine;return;}
   rebuild();$('excludeMine').checked=excluding();

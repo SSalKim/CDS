@@ -25,7 +25,7 @@
 <label>표출<select name="outcome"><option value="">전체</option><option value="view">조회</option><option value="missing">못 띄움</option></select></label>
 <button type="reset" class="link">거르기 지우기</button>
 </form>
-<div class="table-scroll"><table id="historyTable"><thead><tr><th>최근 조회시각 (KST)</th><th>누가</th><th class="net">접속 IP</th><th class="net">도시 (추정)</th><th>모델</th><th>그림</th><th>초기시각 (UTC)</th><th>예측시간</th><th>유효시각 (KST)</th><th>보기 방식</th><th>환경</th><th>표출</th></tr></thead><tbody id="historyRows"></tbody></table></div>
+<div class="table-scroll"><table id="historyTable"><thead><tr><th>최근 조회시각 (KST)</th><th>누가</th><th class="net">접속 IP, 도시 (추정)</th><th>모델</th><th>그림</th><th>초기시각 (UTC)</th><th>예측시간</th><th>유효시각 (KST)</th><th>보기 방식</th><th>환경</th><th>표출</th></tr></thead><tbody id="historyRows"></tbody></table></div>
 <button id="more" type="button" class="button" hidden>더 보기</button>
 </section>
 <details class="help"><summary>세는 기준 · 도움말</summary>
@@ -33,7 +33,7 @@
 <p><b>저절로 뜬 첫 화면:</b> 메인을 열면 뜨는 KIM_GDAPS 아시아 500 고도에서 예측시간을 넘기지 않은 것은 횟수에서 빼요. 사람과 시간에는 회색 막대로, 조회 이력에는 그대로 나와요.</p>
 <p><b>사람:</b> 브라우저 하나를 한 사람으로 세요. 사람과 시간의 브라우저 목록에서 이름을 같게 붙이면 한 사람으로 합치고, ‘나’로 표시한 브라우저는 ‘나 빼고 보기’에서 빠져요. 통계를 끈 브라우저는 나오지 않아요.</p>
 <p><b>조회 이력:</b> 예측시간이나 지점만 다른 조회, 모델비교로 함께 본 모델, 종합분석으로 함께 본 산출물, 예측경향으로 견준 초기시각은 한 줄로 묶어요. 옆의 [숫자]에 마우스를 올리거나 누르면 목록이 열려요.</p>
-<p><b>만드는 장수:</b> 생산 설정의 리드와 사이클로 계산한 값이에요. 기상청이 만드는 그림은 넣지 않아요. 기록은 30일만 보관해서 계절에 따라 쓰는 그림은 안 본 것으로 나올 수 있어요. IP와 도시도 30일 보관하고, 통신망에 따라 실제와 다를 수 있어요.</p>
+<p><b>만드는 장수:</b> 생산 설정의 리드와 사이클로 계산한 값이에요. 기상청이 만드는 그림은 넣지 않아요. 기록은 30일만 보관해서 계절에 따라 쓰는 그림은 안 본 것으로 나올 수 있어요. IP와 도시도 30일 보관하고, 통신망에 따라 실제와 다를 수 있어요. ‘같은 IP’는 고른 기간에 같은 인터넷을 쓴 브라우저예요. 사무실처럼 여럿이 함께 쓰는 IP도 있어서 저절로 한 사람으로 묶지 않아요.</p>
 </details>
 </main>
 <script src="/admin/icons.bundle.js"></script><script src="/admin/production.js"></script><script src="/admin/report.js"></script><script src="/admin/history.js"></script><script src="/admin/app.js"></script>

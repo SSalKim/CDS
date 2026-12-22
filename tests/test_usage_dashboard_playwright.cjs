@@ -91,7 +91,7 @@ try{
   await page.locator('#clearUser').click();await settle(page);assert.equal(await page.locator('#historyTitle').textContent(),'조회 이력');
   assert(!(await page.locator('#historyRows').textContent()).includes('우진'),'내 조회는 빠져 있다');
   // 유효시각은 초기시각에 예측시간을 더한 것이다(못 띄운 그림도).
-  const times=await page.locator('#historyRows tr').evaluateAll(rows=>rows.map(row=>[6,7,8,11].map(at=>row.cells[at].textContent)));
+  const times=await page.locator('#historyRows tr').evaluateAll(rows=>rows.map(row=>[5,6,7,10].map(at=>row.cells[at].textContent)));
   const stamp=text=>Date.parse(text.slice(0,16).replace(' ','T')+'Z'),leads=times.filter(([,lead])=>/^\+\d/.test(lead));
   assert(leads.length>3&&leads.some(([,lead])=>!lead.startsWith('+000')));
   for(const [run,lead,valid] of leads)assert.equal(stamp(valid)-stamp(run),(parseInt(lead,10)+9)*3600000,`${run} ${lead} ${valid}`);
@@ -104,11 +104,12 @@ try{
   await page.locator('#filters button[type=reset]').click();await settle(page);assert.equal(await page.locator('#filters select[name=menu]').inputValue(),'');
   // 접속 IP와 도시는 처음부터 보이고, 끄면 숨는다. 숨긴 것은 다음에 열 때도 그대로다.
   const place=()=>page.locator('#historyTable th.net').first().isVisible();
-  assert.equal(await place(),true);assert.match(await page.locator('#historyRows').textContent(),/203\.0\.113\.24.*Seoul · KR/);
+  assert.equal(await place(),true);assert.match(await page.locator('#historyRows').textContent(),/203\.0\.113\.24Seoul · KR/);
   await page.locator('label:has(#showNetwork)').click();assert.equal(await place(),false);await page.locator('label:has(#showNetwork)').click();assert.equal(await place(),true);
   // 조회 이력에서 붙인 이름은 같은 브라우저의 줄에 모두 적히고, 이력을 다시 읽지 않는다.
   await page.locator('[data-days="30"]').click();await settle(page);while(await page.locator('#more').isVisible()&&!(await page.locator('#historyRows').textContent()).includes('이름 없음')){await page.locator('#more').click();await settle(page);}
   const nameless=page.locator('#historyRows tr').filter({hasText:'이름 없음'}),many=await nameless.count(),reread=reads('history');assert(many>1);
+  assert.match(await nameless.first().textContent(),/같은 IP: 동료 B에 묶기/);
   await nameless.first().locator('.pencil').click();await page.getByLabel('브라우저 이름').fill('새 사람');await page.getByLabel('이름 저장').click();
   await page.waitForFunction(()=>!document.getElementById('historyRows').textContent.includes('이름 없음'));
   assert.equal(await page.locator('#historyRows tr').filter({hasText:'새 사람'}).count(),many);assert.equal(reads('history'),reread);
@@ -122,6 +123,11 @@ try{
   const row=page.locator('.browser-table tbody tr').filter({hasText:'새 사람'}).first();await row.locator('.pencil').click();await page.getByLabel('브라우저 이름').fill('동료 A');await page.getByLabel('이름 저장').click();
   await page.waitForFunction(()=>![...document.querySelectorAll('.lane-name b')].some(el=>el.textContent==='새 사람'));
   await page.locator('.browser-table tbody tr').filter({hasText:'당직실'}).locator('input[type=checkbox]').click();await page.waitForFunction(()=>document.getElementById('excludeMine').checked&&![...document.querySelectorAll('.lane-name b')].some(el=>el.textContent==='당직실'));
+  // 같은 IP를 쓴 사람과 한 번에 묶는다. 여럿이 쓰는 IP는 저절로 묶지 않고 고르게 한다.
+  const freed=page.locator('.browser-table tbody tr').filter({hasText:'동료 A'}).first();assert.match(await page.locator('.browser-table').textContent(),/같은 IP: /);
+  await freed.locator('.pencil').click();await page.getByLabel('브라우저 이름').fill('');await page.getByLabel('이름 저장').click();
+  await page.locator('.browser-table .join').first().click();await page.waitForFunction(()=>![...document.querySelectorAll('.browser-table .who')].some(el=>el.textContent.includes('이름 없음')));
+  assert.equal(await page.locator('.browser-table .who').filter({hasText:'동료 B'}).count(),2);
   await page.getByLabel('브라우저 찾기').pressSequentially('사무');assert.equal(await page.locator('.browser-table tbody tr').count(),1);
   // 막대 묶음을 누르면 아래 목록이 그 방문으로 바뀐다.
   const visit=page.locator('.visit').first();const label=await visit.getAttribute('title');await visit.click();assert(label.startsWith(await page.locator('.people-bottom h2').first().evaluate(el=>el.firstChild.textContent)));

@@ -20,7 +20,7 @@ const PEOPLE=[
  {key:'e2',ip:'203.0.113.24',city:'Seoul',name:'사무실',device:'desktop',days:.68,size:7,hours:[8,9,9,10,13,14,16]},
  {key:'a3',ip:'198.51.100.71',city:'Gangneung',name:'동료 A',device:'desktop',days:.6,size:5,hours:[8,8,9,13,17]},
  {key:'b4',ip:'2001:db8:4c1f:a0e2:91d7:3bff:fe52:7c60',city:'Seoul',name:'동료 B',device:'mobile',days:.5,size:3,hours:[7,12,19,21,22]},
- {key:'c5',ip:'198.51.100.133',city:'Daejeon',name:'',device:'desktop',days:.24,size:5,hours:[10,14,15]},
+ {key:'c5',ip:'2001:db8:4c1f:a0e2:1c5:88e0:4d2b:9f16',city:'Seoul',name:'',device:'desktop',days:.24,size:5,hours:[10,14,15]},
  {key:'f6',ip:'203.0.113.24',city:'Seoul',name:'우진',device:'desktop',days:.9,size:12,hours:[0,1,9,13,20,23],mine:true},
  {key:'f7',ip:'192.0.2.58',city:'Incheon',name:'우진',device:'mobile',days:.4,size:3,hours:[7,12,22],mine:true}
 ];

@@ -131,20 +131,20 @@ document.addEventListener('keydown',event=>{if(event.key==='Escape'&&leadPopup.e
 window.addEventListener('scroll',event=>{if(leadPopup.el&&!leadPopup.el.contains(event.target))placeLeads();},true);
 window.addEventListener('resize',placeLeads);
 // 휴대폰에서는 표가 줄마다 접히므로 칸 이름을 data-name으로 남긴다(styles.css).
-const NAMES=['','누가','IP','도시','모델','','초기','예측','유효','보기','환경','표출'];
+const NAMES=['','누가','IP','모델','','초기','예측','유효','보기','환경','표출'];
 function showHistory(data,append){
   hideLeads();
   const body=$('historyRows');if(!append)body.replaceChildren();
   for(const item of data.rows){const tr=document.createElement('tr');const stamp=cell(tr,date(item.occurred_at,'Asia/Seoul',true),'when');
     if(item.view_count>1)stamp.title=date(item.first_seen,'Asia/Seoul',true)+' ~ '+date(item.occurred_at,'Asia/Seoul',true);
     cell(tr,'').append(nameCell(item));
-    cell(tr,item.ip_address||'기록 없음','net ip');cell(tr,locationLabel(item),'net');
+    const place=document.createElement('span');place.className='secondary';place.textContent=locationLabel(item);cell(tr,item.ip_address||'기록 없음','net ip').append(place);
     modelCell(tr,item);productCell(tr,item);
     runCell(tr,item);forecastCell(tr,item);
     cell(tr,item.menu==='guidance'?'-':date(shownValid(item)));// 가이던스는 여러 날 치 그래프라 유효시각이 하나가 아니다.
     cell(tr,MODE_NAMES[item.view_mode]||'기본');
     cell(tr,deviceName(item.device_class));cell(tr,item.outcome==='view'?'조회':'못 띄움',item.outcome==='view'?'':'warn');
     [...tr.cells].forEach((td,index)=>{if(NAMES[index])td.dataset.name=NAMES[index];});
-    tr.cells[4].classList.add('model');tr.cells[5].classList.add('chart');body.append(tr);}
-  if(!body.children.length)emptyRow(body,12,'이 조건에 맞는 조회가 없어요.');
+    tr.cells[3].classList.add('model');tr.cells[4].classList.add('chart');body.append(tr);}
+  if(!body.children.length)emptyRow(body,11,'이 조건에 맞는 조회가 없어요.');
 }
