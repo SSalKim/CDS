@@ -57,6 +57,19 @@ assert.deepEqual([...panels.map(panel=>panel.key)],['ecmwf@low','ecmwf@fine','gf
 assert.deepEqual([...panels.slice(0,2).map(panel=>panel.timelineLabel)],['ECMWF 0.25°','ECMWF 0.1°']);
 assert.equal(context.getPanelTimelineKey({key:'ecmwf',kind:'model',modelId:'ecmwf',product,runUTC:run},48),'ecmwf@low');
 
+// 기상청 줄은 240시간에서 끝나고(빗금 칸 없음) 06/18Z 줄은 그대로다.
+const classes=()=>{const set=new Set();return {set,toggle:(name,on)=>{on?set.add(name):set.delete(name);}};};
+const makeRow=()=>{const segments=[0,1,2,3,4].map(index=>({dataset:{index:String(index)},classList:classes()}));
+  return {segments,classList:classes(),querySelectorAll:()=>segments};};
+const marked=(row,name)=>row.segments.flatMap((segment,index)=>segment.classList.set.has(name)?[index]:[]);
+const row=makeRow();
+context.endEcmwfLowRow(row);
+assert.deepEqual([marked(row,'is-past-end'),marked(row,'is-row-end'),row.classList.set.has('ends-early')],[[4],[3],true]);
+run=run06;
+context.endEcmwfLowRow(row);
+assert.deepEqual([marked(row,'is-past-end'),marked(row,'is-row-end'),row.classList.set.has('ends-early')],[[],[],false]);
+run=run00;
+
 context.setEcmwfKoreaFine(false);
 assert.equal(reloads,1);
 assert.equal(saved['cds.viewer.ecmwf-korea-grid'],'low');
