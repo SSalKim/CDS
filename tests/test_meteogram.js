@@ -246,6 +246,16 @@ test('between leads: the value on the line, none outside the forecast or across 
   assert.equal(core.leadsAround([],0,()=>true,12*H),null);
 });
 
+test('value table label: cycle hour and lead, a star when the lead is interpolated',()=>{
+  const H=core.HOUR_MS,cycle='2026122200',base=core.cycleTime(cycle);
+  assert.equal(core.leadLabel(cycle,base+63*H,false),'00Z +63h');
+  assert.equal(core.leadLabel(cycle,base+32*H,true),'00Z +32h*');
+  assert.equal(core.leadLabel('2026122206',base+6*H,false),'06Z +0h');
+  assert.equal(core.leadLabel('2026122206',base,false),'06Z'); // before this cycle: no lead
+  const page=fs.readFileSync(path.join(__dirname,'..','meteogram.js'),'utf8');
+  assert.match(page,/별표\(\*\) 예측시각은 선형보간에 따른 내삽값<\/small>/);
+});
+
 test('snow follows the charts: KMA display windows from the cutover cycle, 3 h-equivalent before it',()=>{
   const cycle=core.KMA_SNOW_WINDOW_CUTOVER,old='2026122206';
   assert.deepEqual([core.kmaSnowWindow(old),core.kmaSnowWindow(cycle),core.kmaSnowWindow(null)],[false,true,false]);
@@ -485,6 +495,11 @@ test('minimap shapes load only when the map is opened, and stay small',()=>{
   assert.doesNotMatch(fs.readFileSync(path.join(root,'meteogram.html'),'utf8'),/meteogram-map\.json/);
   assert.doesNotMatch(fs.readFileSync(path.join(root,'meteogram.js'),'utf8'),/meteogram-map\.json/);
   assert.ok(fs.statSync(path.join(root,'meteogram-map.json')).size<60000);
+});
+
+test('minimap marks redrawn under the mouse never take the press, so a shaky click still counts',()=>{
+  const code=fs.readFileSync(path.join(__dirname,'..','meteogram-map.js'),'utf8');
+  assert.match(code,/marks=node\('g',\{'pointer-events':'none'\}\)/);
 });
 
 test('a partial read never downloads the 1.1 GB terrain file, and replaced files are looked up again',()=>{

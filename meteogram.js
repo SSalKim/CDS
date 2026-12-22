@@ -536,7 +536,7 @@ const pointForm=el('div',{className:'mg-point',role:'group','aria-label':'위경
 onkeydown:event=>{if(event.key==='Enter'){event.preventDefault();applyPoint();}},
 // 세 칸 사이를 옮겨 다니거나 다른 창에 다녀오는 동안에는 아직 적용하지 않는다(초점은 칸에 남아 있다).
 onfocusout:()=>setTimeout(()=>{if(!pointForm.contains(document.activeElement)) applyPoint();})},[
-cell('위도',ui.lat,'mg-coord'),cell('경도',ui.lon,'mg-coord'),cell('해발고도 m',ui.elev,'mg-elev')]);
+cell('위도(°N)',ui.lat,'mg-coord'),cell('경도(°E)',ui.lon,'mg-coord'),cell('해발고도(m)',ui.elev,'mg-elev')]);
 ui.cycle=el('select',{'aria-label':'자료생산시각',onchange:()=>{state.target=ui.cycle.value;reload();}});
 // 예보기간(시간축 길이). 12-22 사용자: 라디오 버튼에서 드롭다운으로.
 ui.days=el('select',{'aria-label':'예보기간',onchange:()=>{
@@ -1603,11 +1603,11 @@ function windText(element,speed,direction){
 return element.knots?fixed(speed*1.943844,0):`${compass(direction)} ${fixed(speed,1)}`;
 }
 
-/* 모델 이름 옆 리드. 그 시각 자료가 없으면 값을 낸 앞뒤 리드를 적는다(+144~150h). */
+/* 모델 이름 옆 생산시각과 리드. 예보가 있는 시각은 밝게, 내삽한 시각은 별표를 붙여 값과 같은 회색으로 적는다. */
 function leadText(s,k,time){
-const hours=t=>(t-C.cycleTime(s.cycle))/HOUR;
-const around=k<0?C.leadsAround(s.times,time,n=>s.leads[n]<=s.lastLead,LINE_GAP):null;
-return around?`+${hours(s.times[around.before])}~${hours(s.times[around.after])}h`:`+${hours(time)}h`;
+const has=n=>s.leads[n]<=s.lastLead;
+const between=k<0 && C.leadsAround(s.times,time,has,LINE_GAP)!==null;
+return `<small${k>=0 && has(k)?' class="mg-lead-own"':between?' class="mg-lead-between"':''}>${C.leadLabel(s.cycle,time,between)}</small>`;
 }
 
 function tooltipCell(element,s,k,time,part){
@@ -1636,16 +1636,16 @@ const columns=shown.flatMap(element=>element.acc?[{element,part:'bar',head:eleme
 :[{element,head:element.short}]);
 const rows=state.visible.filter(s=>s.role==='current').map(s=>{
 const k=valueAt(s,time);
-const lead=s.obs?'':`<small>${leadText(s,k,time)}</small>`;
+const lead=s.obs?'':leadText(s,k,time);
 const day=state.ext&&state.show.has('t2m')?periodsOf(s).find(item=>item.start<=time && time<item.start+24*HOUR):null;
 const extreme=state.ext&&state.show.has('t2m')?`<td class="mg-ext mg-ext-min">${day&&day.min?fixed(day.min.value,1):'-'}</td><td class="mg-ext mg-ext-max">${day&&day.max?fixed(day.max.value,1):'-'}</td>`:'';
-return `<tr><th><i style="background:${s.info.color}"></i>${escapeHtml(s.info.name)}${lead}</th>`+
+return `<tr><th><i style="background:${s.info.color}"></i>${escapeHtml(s.info.short)}${lead}</th>`+
 columns.map(column=>`<td>${tooltipCell(column.element,s,k,time,column.part)}</td>`).join('')+extreme+'</tr>';
 }).join('');
 const extra=state.ext&&state.show.has('t2m');
 const head=columns.map(column=>`<th>${column.head}</th>`).join('')+(extra?'<th class="mg-ext-min">아침최저</th><th class="mg-ext-max">낮최고</th>':'');
 const units=columns.map(column=>`<th class="mg-tip-unit">${column.element.tip||''}</th>`).join('')+(extra?'<th class="mg-tip-unit">℃</th><th class="mg-tip-unit">℃</th>':'');
-ui.tooltip.innerHTML=`<div class="mg-tip-time">${formatKst(time)}</div><table><thead><tr><th></th>${head}</tr><tr><th></th>${units}</tr></thead><tbody>${rows}</tbody></table>`;
+ui.tooltip.innerHTML=`<div class="mg-tip-time">${formatKst(time)}${rows.includes('mg-lead-between')?'<small>별표(*) 예측시각은 선형보간에 따른 내삽값</small>':''}</div><table><thead><tr><th></th>${head}</tr><tr><th></th>${units}</tr></thead><tbody>${rows}</tbody></table>`;
 ui.tooltip.hidden=false;
 // 툴팁은 스크롤하는 그래프 창 안에 있으므로 스크롤한 만큼 더해 위치를 잡는다.
 const scroller=ui.scroller;
@@ -1683,7 +1683,7 @@ if(!entry || entry.complete!==false || Object.keys(cycles).some(cycle=>cycle>s.c
 return Date.now()-Date.parse(entry.updated_at)<6*HOUR;
 }
 
-/* 모델마다 받은 시간·격자 위경도·고도. 관측 지점 고도는 소수 둘째 자리까지, 모델 격자는 정수로 적는다(12-22 사용자). */
+/* 모델마다 생산시각과 받은 예측시간·격자 위경도·해발고도. 관측 지점 고도는 소수 둘째 자리까지, 모델 격자는 정수로 적는다(12-22 사용자). */
 function cardOf(model,s,station){
 const info=infoOf(model),card={model,info,on:!state.off.has(model),making:isMaking(model,s)};
 const place=(lat,lon)=>Number.isFinite(lat) && Number.isFinite(lon)?`${lat.toFixed(3)}N ${lon.toFixed(3)}E`:'-';
@@ -1707,14 +1707,24 @@ const cards=cardModels().map(model=>cardOf(model,by.get(model),station));
 const cycles=new Set(cards.filter(card=>card.cycle).map(card=>card.cycle));
 const same=cycles.size===1?[...cycles][0]:'';
 const timeOf=card=>card.missing?escapeHtml(card.missing):(same||!card.cycle?'':`${card.cycle.slice(6,8)}일 ${card.cycle.slice(8)}Z `)+card.time;
-const button=(card,names)=>`<button type="button" class="mg-model" data-model="${escapeHtml(card.model)}" aria-pressed="${card.on}" title="${card.on?'끄기':'켜기'}"><i style="background:${card.info.color}"></i>${names}${card.making?'<em class="mg-making" role="img" aria-label="생산중" data-tip="생산중" title=""></em>':''}</button>`;
+// 생산중 고리는 이름 바로 뒤에, 체크박스는 칸 오른쪽 끝에(12-22 사용자). 고리는 자리를 차지하지 않아 글자가 밀리지 않는다.
+const ring=card=>card.making?'<em class="mg-making" role="img" aria-label="생산중" data-tip="생산중"></em>':'';
+// 체크박스는 PC에서는 칸 오른쪽 끝, 휴대폰 표에서는 이름 앞(12-22 사용자).
+const bar=card=>`<i style="background:${card.info.color}"></i>`;
+const box=card=>`<em class="mg-box" style="color:${card.info.color}" aria-hidden="true"></em>`;
+const button=(card,names)=>`<button type="button" class="mg-model" data-model="${escapeHtml(card.model)}" aria-pressed="${card.on}" title="${card.on?'끄기':'켜기'}">${names}</button>`;
 const off=card=>card.on?'':' class="off"';
 const all='모델<button type="button" class="mg-all" data-all="on">전체</button><button type="button" class="mg-all" data-all="off">해제</button>';
 const row=(name,value)=>`<tr><th>${name}</th>${cards.map(card=>`<td${off(card)}>${value(card)}</td>`).join('')}</tr>`;
-ui.gridCards.innerHTML=`<table class="mg-columns"><thead><tr><th>${all}</th>${cards.map(card=>`<th${off(card)}>${button(card,`<span class="mg-full">${escapeHtml(card.info.name)}</span><span class="mg-brief">${escapeHtml(card.info.short)}</span>`)}</th>`).join('')}</tr></thead><tbody>${
-row(same?`${Number(same.slice(4,6))}월 ${Number(same.slice(6,8))}일 ${same.slice(8)} UTC부터`:'받은 시간',timeOf)}${row('격자 위경도',card=>card.place)}${row('고도',card=>card.height)}</tbody></table>
-<table class="mg-rows"><thead><tr><th>${all}</th><th>받은 시간</th><th>격자 위경도</th><th>고도</th></tr></thead><tbody>${
-cards.map(card=>`<tr${off(card)}><th>${button(card,`<span>${escapeHtml(card.info.name)}</span>`)}</th><td>${timeOf(card)}</td><td>${card.place}</td><td>${card.height}</td></tr>`).join('')}</tbody></table>`;
+// 표를 새로 그려도 키보드로 고르던 모델에 초점을 남긴다.
+const focused=ui.gridCards.contains(document.activeElement)?document.activeElement:null;
+const again=focused&&(focused.dataset.model?`[data-model="${focused.dataset.model}"]`:`[data-all="${focused.dataset.all}"]`);
+const table=focused&&(focused.closest('.mg-rows')?'.mg-rows ':'.mg-columns ');
+ui.gridCards.innerHTML=`<table class="mg-columns"><thead><tr><th>${all}</th>${cards.map(card=>`<th${off(card)}>${button(card,`${bar(card)}<span class="mg-full">${escapeHtml(card.info.name)}${ring(card)}</span><span class="mg-brief">${escapeHtml(card.info.short)}</span>${box(card)}`)}</th>`).join('')}</tr></thead><tbody>${
+row(same?`${Number(same.slice(4,6))}월 ${Number(same.slice(6,8))}일 ${same.slice(8)} UTC부터`:'모델 생산시각',timeOf)}${row('격자 위경도',card=>card.place)}${row('해발고도',card=>card.height)}</tbody></table>
+<table class="mg-rows"><thead><tr><th>${all}</th><th>모델 생산시각</th><th>격자 위경도</th><th>해발고도</th></tr></thead><tbody>${
+cards.map(card=>`<tr${off(card)}><th>${button(card,`${box(card)}<span>${escapeHtml(card.info.short)}${ring(card)}</span>`)}</th><td>${timeOf(card)}</td><td>${card.place}</td><td>${card.height}</td></tr>`).join('')}</tbody></table>`;
+if(again) ui.gridCards.querySelector(table+again)?.focus();
 }
 
 function renderFooter(){
@@ -1733,7 +1743,7 @@ const rows=[
 ['바람','반깃 5, 깃 10, 삼각기 50 kt.'],
 ['강수·적설','막대는 6시간 합, 선은 누적(오른쪽 축). 적설은 밝은 색 막대. 관측은 가장 먼저 시작하는 모델과 같은 시각부터 쌓음. 모델 적설은 기상청 적설비 식을 일기도와 같은 구간(3·6·12시간)에 적용.'],
 ['▲▼','▲ 낮최고(09~18시), ▼ 아침최저(03~09시). 숫자는 위부터 최고·평균·최저, 「n개」는 남은 모델 수. 모델 종합은 15시와 06시 자리에, 모델 하나와 관측은 값이 나온 시각에 표시.'],
-['옅은 숫자','그 시각 예보가 없는 모델의 앞뒤 예보 사이 값(직선 보간). 이름 옆 +144~150h는 그 앞뒤 예보 시간.'],
+['별표(*)','그 시각 예보가 없는 모델은 앞뒤 예보를 선형보간한 내삽값을 회색으로 적고, 예측시각에 별표를 붙임.'],
 ['예측력','이 지점의 최근 30일 관측과 1~3일 예보를 비교한 결과.'],
 ['관측','기상청 ASOS와 일 기온 통계. 몇 시간 늦을 수 있음.'],
 ['자료 출처',[...sources].join(', ')],
