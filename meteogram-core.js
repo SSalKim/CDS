@@ -488,7 +488,9 @@ return days;
 
 /* 여러 모델의 아침최저·낮최고 종합(12-21 사용자: 극값 표시 [최고-평균-최저]).
    lists: 모델마다 periodExtremes 결과. KST 날짜(start)마다 kind별 {max,mean,min,time,count}.
-   두 모델 이상이 그 날 값을 낼 때만 낸다. time은 모델 발생 시각의 평균(정시로 반올림). */
+   두 모델 이상이 그 날 값을 낼 때만 낸다. time은 표시 위치로, 아침최저 06시·낮최고 15시 KST에 고정한다
+   (12-22 사용자. 발생 시각의 평균이면 자료가 드문 07시·14시에 놓인다). */
+const MARK_HOUR={min:6,max:15};
 function ensembleExtremes(lists){
 const byDay=new Map();
 lists.forEach(list=>(list||[]).forEach(day=>{
@@ -503,11 +505,28 @@ const items=slot[kind];
 if(items.length<2) return;
 const values=items.map(item=>item.value);
 const mean=values.reduce((a,b)=>a+b,0)/values.length;
-const time=Math.round(items.reduce((a,item)=>a+item.time,0)/items.length/HOUR_MS)*HOUR_MS;
+const time=start+MARK_HOUR[kind]*HOUR_MS;
 entry[kind]={max:Math.max(...values),mean,min:Math.min(...values),time,count:items.length,value:mean};
 });
 return entry;
 }).filter(entry=>entry.min || entry.max);
+}
+
+/* 리드 사이의 시각 time을 감싸는 앞뒤 리드(12-22 사용자: 값 표의 빈칸을 그래프 선이 지나는 값으로).
+   has(k)가 참인 리드만 쓴다. 예보 범위 밖이거나 앞뒤가 maxGap(ms)보다 벌어지면(선도 끊긴다) null. ratio는 앞에서 뒤로 간 비율. */
+function leadsAround(times,time,has,maxGap){
+let before=-1,after=-1;
+for(let k=0;k<times.length && after<0;k++){
+if(!has(k)) continue;
+if(times[k]<=time) before=k;
+if(times[k]>=time) after=k;
+}
+if(before<0 || after<0 || times[after]-times[before]>maxGap) return null;
+return {before,after,ratio:after===before?0:(time-times[before])/(times[after]-times[before])};
+}
+
+function mix(a,b,ratio){
+return a+(b-a)*ratio;
 }
 
 /* 모델별 사용 사이클: target이 없으면 자료가 있는 최신 사이클. 있으면 정확히 그 사이클만(없으면 null, 12-19 사용자: 옛 사이클로 대신하지 않는다).
@@ -964,7 +983,7 @@ return objects;
 
 const api={GRID_MAGIC,DEM_MAGIC,BOX,FIELDS,DEFAULT_TIE_M,HOUR_MS,relativeHumidity,zoomWindow,panWindow,barsFrom,normalizeOrder,moveInOrder,
 parseGridHeader,parseDemHeader,bisectRight,distanceKm,insideGrid,selectPoint,pointRange,decodePoint,
-demOffset,readInt16,insideBox,windSpeed,windDirection,cycleTime,cycleKey,previousLeads,precipBars,extremeWindows,periodExtremes,ensembleExtremes,LAPSE_RATE,heightCorrection,correctedPair,shiftPeriods,chooseCycle,previousCycles,OPEN_METEO,openMeteoMetaUrl,openMeteoCycle,openMeteoUrl,openMeteoSeries,
+demOffset,readInt16,insideBox,windSpeed,windDirection,cycleTime,cycleKey,previousLeads,precipBars,extremeWindows,periodExtremes,ensembleExtremes,leadsAround,mix,LAPSE_RATE,heightCorrection,correctedPair,shiftPeriods,chooseCycle,previousCycles,OPEN_METEO,openMeteoMetaUrl,openMeteoCycle,openMeteoUrl,openMeteoSeries,
 niceScale,rangeTicks,zoomRange,obsSeries,obsPrecipBins,obsSnowBins,wetBulb,stationPressure,snowWindows,snowDepth,accumulate,stationFit,fitWithGuest,encodeGrid,buildSample,SAMPLE_STATIONS};
 
 if(typeof module!=='undefined' && module.exports) module.exports=api;

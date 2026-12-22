@@ -38,6 +38,8 @@ const FIT_KEY='verify/stations.json';
 const FIT_WN3_KEY='verify/stations-weathernext.json';
 const TASTAT_KEY=day=>`verify/obs/tastat/${day}.json.gz`;
 const PRECIP_HOURS=6;
+// 모델 선은 리드가 이보다 넓게 비면 끊는다. 값 표의 사이 값도 같은 기준이다.
+const LINE_GAP=12*HOUR;
 // 적설 막대 색에 섞는 흰색 비율
 const SNOW_WHITE=0.5;
 // 처음에 켜 두는 요소가 바뀌어(12-22 사용자) 새 이름을 쓴다. 예전에 저장된 선택은 읽지 않는다.
@@ -1276,7 +1278,7 @@ s.times.forEach((time,k)=>{
 const value=valueOf(element,s,k);
 // 빈 리드는 건너뛰어 잇고(등압면은 CMC·ICON 6시간, KIM·UKUM 3시간 간격, 12-21), 관측은 3시간·모델은 12시간 넘게 비면 끊는다.
 if(value===null) return;
-if(lastTime!==null && time-lastTime>(s.obs?3:12)*HOUR) open=false;
+if(lastTime!==null && time-lastTime>(s.obs?3*HOUR:LINE_GAP)) open=false;
 const px=frame.x(time),py=y(value);
 path+=`${open?'L':'M'}${px.toFixed(1)} ${py.toFixed(1)}`;
 open=true;
@@ -1330,7 +1332,7 @@ out+=panelFit(element,frame,compact,empty?'자료 없음':'');
 return out+'</svg>';
 }
 
-/* 모델 종합 ▲▼: 평균 위치에 표시, 세로 막대는 최저~최고. 값은 「최고 / 평균 / 최저」 한 줄 또는 세 줄(state.extLayout).
+/* 모델 종합 ▲▼: 06시·15시 자리의 평균 높이에 표시, 세로 막대는 최저~최고. 값은 「최고 / 평균 / 최저」 한 줄 또는 세 줄(state.extLayout).
    ▲(낮최고)는 막대 위, ▼(아침최저)는 막대 아래에 적는다. */
 function ensembleMarks(days,frame,y,r,labels){
 let bands='',bars='',up='',down='';
@@ -1520,6 +1522,35 @@ const k=series.times.indexOf(time);
 return k<0?-1:k;
 }
 
+/* 그 시각 자료가 없는 모델의 값(12-22 사용자): 그래프 선이 지나는 값, 곧 앞뒤 리드의 직선 보간. 관측은 채우지 않는다.
+   바람은 풍속을 보간하고 풍향은 앞뒤 바람벡터를 보간해 얻는다(벡터만 쓰면 풍향이 바뀔 때 풍속이 약해진다). */
+function betweenText(element,s,time){
+if(s.obs) return '-';
+const has=element.barbsOnly?k=>windAt(s,element,k).speed!==null:k=>valueOf(element,s,k)!==null;
+const around=C.leadsAround(s.times,time,has,LINE_GAP);
+if(!around) return '-';
+const {before,after,ratio}=around;
+let text;
+if(element.barbsOnly){
+const part=name=>C.mix(s.values[name][before],s.values[name][after],ratio);
+text=windText(element,C.mix(windAt(s,element,before).speed,windAt(s,element,after).speed,ratio),C.windDirection(part(element.u),part(element.v)));
+}
+else text=fixed(C.mix(valueOf(element,s,before),valueOf(element,s,after),ratio),element.digits??1);
+return `<span class="mg-between">${text}</span>`;
+}
+
+/* 지상 바람은 방위와 m/s, 등압면 바람은 knots(12-19 사용자). */
+function windText(element,speed,direction){
+return element.knots?fixed(speed*1.943844,0):`${compass(direction)} ${fixed(speed,1)}`;
+}
+
+/* 모델 이름 옆 리드. 그 시각 자료가 없으면 값을 낸 앞뒤 리드를 적는다(+144~150h). */
+function leadText(s,k,time){
+const hours=t=>(t-C.cycleTime(s.cycle))/HOUR;
+const around=k<0?C.leadsAround(s.times,time,n=>s.leads[n]<=s.lastLead,LINE_GAP):null;
+return around?`+${hours(s.times[around.before])}~${hours(s.times[around.after])}h`:`+${hours(time)}h`;
+}
+
 function tooltipCell(element,s,k,time,part){
 if(element.bars){
 const bar=barsFor(element,s).find(item=>item.start<time && time<=item.end);
@@ -1531,14 +1562,12 @@ return total&&total.value!==null?fixed(total.value,1):'-';
 }
 return bar.value===null?'-':fixed(bar.value,1);
 }
-if(k<0) return '-';
 if(element.barbsOnly){
-const wind=windAt(s,element,k);
-if(wind.speed===null) return '-';
-// 지상 바람은 방위와 m/s, 등압면 바람은 knots(12-19 사용자).
-return element.knots?fixed(wind.speed*1.943844,0):`${compass(wind.direction)} ${fixed(wind.speed,1)}`;
+const wind=k<0?null:windAt(s,element,k);
+return wind && wind.speed!==null?windText(element,wind.speed,wind.direction):betweenText(element,s,time);
 }
-return fixed(valueOf(element,s,k),element.digits??1);
+const value=k<0?null:valueOf(element,s,k);
+return value===null?betweenText(element,s,time):fixed(value,element.digits??1);
 }
 
 function showTooltip(time,event,svg){
@@ -1548,7 +1577,7 @@ const columns=shown.flatMap(element=>element.acc?[{element,part:'bar',head:eleme
 :[{element,head:element.short}]);
 const rows=state.visible.filter(s=>s.role==='current').map(s=>{
 const k=valueAt(s,time);
-const lead=s.obs?'':`<small>+${(time-C.cycleTime(s.cycle))/HOUR}h</small>`;
+const lead=s.obs?'':`<small>${leadText(s,k,time)}</small>`;
 const day=state.ext&&state.show.has('t2m')?periodsOf(s).find(item=>item.start<=time && time<item.start+24*HOUR):null;
 const extreme=state.ext&&state.show.has('t2m')?`<td class="mg-ext mg-ext-min">${day&&day.min?fixed(day.min.value,1):'-'}</td><td class="mg-ext mg-ext-max">${day&&day.max?fixed(day.max.value,1):'-'}</td>`:'';
 return `<tr><th><i style="background:${s.info.color}"></i>${escapeHtml(s.info.name)}${lead}</th>`+
@@ -1557,7 +1586,7 @@ columns.map(column=>`<td>${tooltipCell(column.element,s,k,time,column.part)}</td
 const extra=state.ext&&state.show.has('t2m');
 const head=columns.map(column=>`<th>${column.head}</th>`).join('')+(extra?'<th class="mg-ext-min">아침최저</th><th class="mg-ext-max">낮최고</th>':'');
 const units=columns.map(column=>`<th class="mg-tip-unit">${column.element.tip||''}</th>`).join('')+(extra?'<th class="mg-tip-unit">℃</th><th class="mg-tip-unit">℃</th>':'');
-ui.tooltip.innerHTML=`<div class="mg-tip-time">${formatKst(time)}</div><table><thead><tr><th></th>${head}</tr><tr><th></th>${units}</tr></thead><tbody>${rows}</tbody></table>`;
+ui.tooltip.innerHTML=`<div class="mg-tip-time">${formatKst(time)}${rows.includes('mg-between')?'<small>옅은 숫자는 앞뒤 예보 사이 값</small>':''}</div><table><thead><tr><th></th>${head}</tr><tr><th></th>${units}</tr></thead><tbody>${rows}</tbody></table>`;
 ui.tooltip.hidden=false;
 // 툴팁은 스크롤하는 그래프 창 안에 있으므로 스크롤한 만큼 더해 위치를 잡는다.
 const scroller=ui.scroller;
@@ -1644,7 +1673,8 @@ const rows=[
 ['습도','기온과 이슬점으로 계산. AIGFS는 상층 습도로 추정(점선).'],
 ['바람','반깃 5, 깃 10, 삼각기 50 kt.'],
 ['강수·적설','막대는 6시간 합, 선은 누적(오른쪽 축). 적설은 밝은 색 막대. 관측은 가장 먼저 시작하는 모델과 같은 시각부터 쌓음. 모델 적설은 기상청 적설비 식으로 계산.'],
-['▲▼','▲ 낮최고(09~18시), ▼ 아침최저(03~09시). 숫자는 위부터 최고·평균·최저, 「n개」는 남은 모델 수.'],
+['▲▼','▲ 낮최고(09~18시), ▼ 아침최저(03~09시). 숫자는 위부터 최고·평균·최저, 「n개」는 남은 모델 수. 모델 종합은 15시와 06시 자리에, 모델 하나와 관측은 값이 나온 시각에 표시.'],
+['옅은 숫자','그 시각 예보가 없는 모델의 앞뒤 예보 사이 값(직선 보간). 이름 옆 +144~150h는 그 앞뒤 예보 시간.'],
 ['예측력','이 지점의 최근 30일 관측과 1~3일 예보를 비교한 결과.'],
 ['관측','기상청 ASOS와 일 기온 통계. 몇 시간 늦을 수 있음.'],
 ['자료 출처',[...sources].join(', ')],
