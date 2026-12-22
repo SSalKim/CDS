@@ -89,10 +89,10 @@ function historyParams(){
 const visitorsOf=person=>[...new Set((state.rows||[]).map(row=>row.visitor))].filter(visitor=>personOf(visitor).id===person);
 let historySeq=0;
 async function loadHistory(append=false){
-  const seq=++historySeq,p=historyParams();
+  const seq=++historySeq,p=historyParams(),table=$('historyTable');table.setAttribute('aria-busy','true');
   $('export').href='/admin/api/export.csv?'+p;
   p.set('group','series');if(append&&state.cursor)p.set('cursor',state.cursor);
-  const data=await api('history',p);
+  let data;try{data=await api('history',p);}finally{if(seq===historySeq)table.removeAttribute('aria-busy');}
   if(seq!==historySeq)return;// 그사이 거르기를 바꿨다
   showHistory(data,append);state.cursor=data.next;$('more').hidden=!data.next;
 }
@@ -350,7 +350,7 @@ function timeline(days,order,phone){
 }
 function dayGrid(days,order){
   const table=order.map(person=>days.map(day=>report.looks.filter(look=>look.person===person.id&&look.day===day).length)),most=Math.max(1,...table.flat());
-  return h('div.day-grid',{style:{'--days':String(days.length)}},h('span'),days.map((day,index)=>h('small',{class:dayTone(day)},index===0||day.endsWith('-01')||index%5===0?`${Number(day.slice(5,7))}/${Number(day.slice(8))}`:'')),h('span'),
+  return h('div.day-grid',{style:{'--days':String(days.length)}},h('span'),days.map((day,index)=>h('small',{class:dayTone(day)},index%5===0?`${Number(day.slice(5,7))}/${Number(day.slice(8))}`:'')),h('span'),
     order.map((person,index)=>[h('button.link.person',{type:'button',onclick:()=>openHistory({person:person.id})},report.people.get(person.id).name),
       ...table[index].map((value,at)=>h('button',{type:'button',class:value?'on':'',disabled:value?null:'',title:`${shortDay(days[at])}: ${value}번`,'aria-label':`${report.people.get(person.id).name} ${shortDay(days[at])} ${value}번`,style:value?{'--level':String(.18+.82*value/most)}:null,onclick:()=>{state.days=0;state.start=state.end=days[at];state.visit=null;void changeRange();}})),
       h('b.total',number(person.total))]));

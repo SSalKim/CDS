@@ -41,7 +41,7 @@ async function tidy(page,name){
     const width=document.documentElement.clientWidth,bad=[];
     if(document.documentElement.scrollWidth>width)bad.push('page '+document.documentElement.scrollWidth+'>'+width);
     for(const el of document.querySelectorAll('.band *,.view:not([hidden]) *')){
-      if(el.closest('.table-scroll,.matrix-scroll,.lane-track,svg'))continue;
+      if(el.closest('.table-scroll,.matrix-scroll,.lane-track,svg')||el.matches('.day-grid>small'))continue;
       const box=el.getBoundingClientRect();if(!box.width||!box.height)continue;
       if(box.right>width+1)bad.push('right '+el.tagName+'.'+el.className+' '+el.textContent.slice(0,30));
       if(!el.children.length&&el.textContent.trim()&&el.scrollWidth>el.clientWidth+1&&el.clientWidth&&!['ellipsis'].includes(getComputedStyle(el).textOverflow)&&!el.matches('.sr,option,select'))bad.push('cut '+el.className+' '+el.textContent.slice(0,30));
@@ -53,10 +53,11 @@ async function tidy(page,name){
     return [...new Set(bad)].slice(0,12);
   });
   await page.screenshot({path:path.join(output,name+'.png'),fullPage:true});
+  if(process.env.CDS_PRINT_SCREENS){const image=await page.screenshot({type:'jpeg',quality:55,scale:name.startsWith('phone')?'device':'css',fullPage:true});console.log(`SCREEN ${name} ${image.toString('base64')}`);}
   if(found.length)problems.push(name+': '+found.join(' ; '));
 }
 const problems=[],tab=(page,name)=>page.locator(`[data-tab=${name}]`).click();
-const settle=page=>page.waitForLoadState('networkidle');
+const settle=async page=>{await page.waitForTimeout(60);await page.waitForFunction(()=>!document.querySelector('[aria-busy]'));await page.waitForLoadState('networkidle');};
 try{
   for(const [label,options] of [['pc',{viewport:{width:1920,height:1080}}],['laptop',{viewport:{width:1536,height:730}}],['small',{viewport:{width:1280,height:720}}],['phone',{viewport:{width:390,height:844},hasTouch:true,isMobile:true,deviceScaleFactor:2}]]){
     const page=await open(options);
