@@ -2562,8 +2562,9 @@ if(!token || typeof url!=='string'){
 return url;
 }
 
-let separator=url.includes('?') ? '&' : '?';
-return `${url}${separator}_cds_refresh=${encodeURIComponent(token)}`;
+let [address,...fragment]=url.split('#');
+let separator=address.includes('?') ? '&' : '?';
+return [`${address}${separator}_cds_refresh=${encodeURIComponent(token)}`,...fragment].join('#');
 
 }
 

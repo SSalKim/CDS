@@ -21,6 +21,10 @@ const R2_IMAGE=/^(aifs|gfs|aigfs|cmc|ecmwf|icon|ukmo)_(asia|hkor)_([a-z0-9]+)_s(
 const DRIVE_FILE_ID=/^[A-Za-z0-9_-]{1,200}$/;
 const ZERO_ACRAIN_CUTOVER='2026111612';
 const UKMO_WINTER_CUTOVER='2026111800';
+// 이 사이클부터 가로 합성도(acptot·acrain)는 584x666 패널 3개이고, 세로(acptot1·acrain1)는 같은 패널을 쌓은 것이다.
+// 세로 이미지가 없는 런은 가로 이미지에 이 표시를 붙여 화면에서 쌓는다(chart-utils.js).
+const STACKABLE_CUTOVER='2026120518';
+const STACKED_SUFFIX='#stack3';
 // 이 사이클부터 GFS/AIFS/AIGFS는 360 h까지 돌고, ECMWF 00/12Z는 KMA 이미지(240 h까지)를 360 h까지 이어 간다.
 const EXTENSION_CUTOVER='2026112212';
 
@@ -301,11 +305,16 @@ if(!parseCycle(cycle) || runUTC.getUTCMinutes() || runUTC.getUTCSeconds() || run
 for(const productId of productIds(selection)){
 const entry=entries.get([modelId,cycle,forecastHour,product.category,productId].join('/'));
 if(entry) return [entry.url];
+if(['acptot1','acrain1'].includes(productId) && cycle>=STACKABLE_CUTOVER){
+const horizontal=entries.get([modelId,cycle,forecastHour,product.category,productId.slice(0,-1)].join('/'));
+if(horizontal && isR2ImageUrl(horizontal.url)) return [horizontal.url+STACKED_SUFFIX];
+}
 }
 return [];
 }
 
 function replacementFallbacks(value){
+if(typeof value==='string' && value.endsWith(STACKED_SUFFIX)) value=value.slice(0,-STACKED_SUFFIX.length);
 let id;
 try{id=new URL(value).searchParams.get('id');}catch(error){return [];}
 const row=[...entries.values()].find(row=>row.url===value) ||

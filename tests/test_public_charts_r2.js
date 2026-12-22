@@ -232,6 +232,30 @@ async function main(){
   assert.deepEqual([...onlyStore.resolveUrls(selection('gfs','2026111900',24,'gph500','hkor'))],[onlyUrl],
     'An unreachable index keeps the R2-only images already shown');
 
+  // 세로 합성도가 없는 런은 모델비교에서 가로 합성도를 쌓아 쓰라고 표시한다. 세로가 있으면 그대로 쓴다.
+  now.value=Date.parse('2026-12-22T18:00:00Z');
+  const name=(product,cycle,hour)=>`gfs_hkor_${product}_s${String(hour).padStart(3,'0')}_${cycle}_${sha}.webp`;
+  const chart=(product,cycle,hour)=>[hour,'hkor',product,`r2_${name(product,cycle,hour).slice(0,-5)}`,{r2:name(product,cycle,hour)}];
+  const winter=server();
+  winter.put(`manifest/runs/gfs/2026122200.${REV_A}.json`,fragment('gfs','2026122200',
+    [chart('acptot','2026122200',24),chart('acptot1','2026122200',24),chart('acrain','2026122200',24),chart('acrain1','2026122200',24)]));
+  winter.put(`manifest/runs/gfs/2026122212.${REV_B}.json`,fragment('gfs','2026122212',
+    [chart('acptot','2026122212',24),chart('acrain','2026122212',24),chart('gph500','2026122212',24)]));
+  winter.index({'gfs/2026122200':{rev:REV_A,count:4},'gfs/2026122212':{rev:REV_B,count:3}},'2026-12-22T18:00:00Z');
+  const winterStore=api.createStore({fetchImpl:winter.fetch,r2Base:BASE});
+  await winterStore.load();
+  const compare=(cycle,id,hour=24)=>[...winterStore.resolveUrls({...selection('gfs',cycle,hour,id),variant:'compare'})];
+  const image=(product,cycle)=>`${BASE}charts/gfs/${cycle}/${name(product,cycle,24)}`;
+  assert.deepEqual(compare('2026122200','acptot'),[image('acptot1','2026122200')],'A saved vertical composite is still used');
+  assert.deepEqual(compare('2026122200','acrain'),[image('acrain1','2026122200')]);
+  assert.deepEqual(compare('2026122212','acptot'),[image('acptot','2026122212')+'#stack3']);
+  assert.deepEqual(compare('2026122212','surfce'),[image('acptot','2026122212')+'#stack3']);
+  assert.deepEqual(compare('2026122212','acrain'),[image('acrain','2026122212')+'#stack3']);
+  assert.deepEqual(compare('2026122212','gph500'),[image('gph500','2026122212')]);
+  assert.deepEqual(compare('2026122212','acptot',6),[],'Nothing to stack without the horizontal composite');
+  assert.deepEqual([...winterStore.resolveUrls(selection('gfs','2026122212',24,'acptot'))],[image('acptot','2026122212')],
+    'The single view keeps the horizontal composite as it is');
+
   // 버킷에서 이미 만료된 조각은 새 페이지에서도 그 런만 숨긴다.
   const expired=server();
   expired.put(`manifest/runs/gfs/2026111900.${REV_A}.json`,fragment('gfs','2026111900',[[24,'hkor','gph500','FileA']]));

@@ -2166,7 +2166,22 @@ if(typeof CDSCompareAutoLayout!=='undefined') CDSCompareAutoLayout.apply();
 revealPreparedImages(chartImages);
 scheduleCompareImageItemHeightSync();
 items.forEach(item=>trackCompareProductViewAnalytics(item._cdsAnalyticsPayload));
+prepareNeighbourStackedImages(panels,index);
 
+}
+
+// 세로로 쌓아 보여 주는 겨울 강수 합성도는 다음·이전 시간을 미리 쌓아, 시간을 넘길 때 바로 나오게 한다.
+function prepareNeighbourStackedImages(panels,index){
+if(typeof chartImageLoader==='undefined') return;
+let count=currentForecastList.length;
+let hours=[1,2,-1,3].map(step=>currentForecastList[(index+step+count)%count]);
+let urls=[...new Set(hours)].flatMap(hour=>panels.flatMap(panel=>{
+if(getCompareBlockedMessage(panel,hour)) return [];
+let token=compareImageRefreshTokens.get(getCompareAvailabilityKey(panel.key,hour));
+let panelUrls=buildPanelImageUrls(panel,hour);
+return token ? addImageRefreshTokenToUrls(panelUrls,token) : panelUrls;
+}));
+chartImageLoader.prepareStackedImages(urls);
 }
 
 function updateCompareChart(){

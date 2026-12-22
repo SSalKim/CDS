@@ -92,6 +92,9 @@ const summer=image(0,0,400,300,'https://data.example/kim_gdps_erly_asia_acptot_f
 assert.deepEqual({...magnifier._layoutFor(vertical)},{count:3,vertical:true},'acptot1 stacks three panels');
 assert.deepEqual({...magnifier._layoutFor(horizontal)},{count:3,vertical:false},'Single-view winter composite is a horizontal triptych');
 assert.deepEqual({...magnifier._layoutFor(ecmwf)},{count:3,vertical:true},'ECMWF 601x1986 is also three panels');
+const stacked=image(0,0,200,684,'blob:https://cds.example/1',584,1998);
+stacked.dataset={chartUrl:'https://cds.example/202612/gfs_hkor_acptot_s024_2026122212_abc.webp?_cds_refresh=1#stack3'};
+assert.deepEqual({...magnifier._layoutFor(stacked)},{count:3,vertical:true},'A composite stacked in the browser is known by its chart address');
 assert.deepEqual({...magnifier._layoutFor(onePanel)},{count:1,vertical:false},'KMA one-panel fallback after 48 h is not split');
 assert.deepEqual({...magnifier._layoutFor(summer)},{count:1,vertical:false},'Ordinary charts are not split');
 
