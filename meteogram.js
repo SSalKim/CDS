@@ -536,7 +536,7 @@ const pointForm=el('div',{className:'mg-point',role:'group','aria-label':'위경
 onkeydown:event=>{if(event.key==='Enter'){event.preventDefault();applyPoint();}},
 // 세 칸 사이를 옮겨 다니거나 다른 창에 다녀오는 동안에는 아직 적용하지 않는다(초점은 칸에 남아 있다).
 onfocusout:()=>setTimeout(()=>{if(!pointForm.contains(document.activeElement)) applyPoint();})},[
-cell('위도',ui.lat,'mg-coord'),cell('경도',ui.lon,'mg-coord'),cell('해발고도 m',ui.elev,'mg-elev')]);
+cell('위도(°N)',ui.lat,'mg-coord'),cell('경도(°E)',ui.lon,'mg-coord'),cell('해발고도(m)',ui.elev,'mg-elev')]);
 ui.cycle=el('select',{'aria-label':'자료생산시각',onchange:()=>{state.target=ui.cycle.value;reload();}});
 // 예보기간(시간축 길이). 12-22 사용자: 라디오 버튼에서 드롭다운으로.
 ui.days=el('select',{'aria-label':'예보기간',onchange:()=>{
@@ -1603,11 +1603,11 @@ function windText(element,speed,direction){
 return element.knots?fixed(speed*1.943844,0):`${compass(direction)} ${fixed(speed,1)}`;
 }
 
-/* 모델 이름 옆 리드. 그 시각 자료가 없으면 값을 낸 앞뒤 리드를 적는다(+144~150h). */
+/* 모델 이름 옆 생산시각과 리드. 예보가 있는 시각은 밝게, 내삽한 시각은 별표를 붙여 값과 같은 회색으로 적는다. */
 function leadText(s,k,time){
-const hours=t=>(t-C.cycleTime(s.cycle))/HOUR;
-const around=k<0?C.leadsAround(s.times,time,n=>s.leads[n]<=s.lastLead,LINE_GAP):null;
-return around?`+${hours(s.times[around.before])}~${hours(s.times[around.after])}h`:`+${hours(time)}h`;
+const has=n=>s.leads[n]<=s.lastLead;
+const between=k<0 && C.leadsAround(s.times,time,has,LINE_GAP)!==null;
+return `<small${k>=0 && has(k)?' class="mg-lead-own"':between?' class="mg-lead-between"':''}>${C.leadLabel(s.cycle,time,between)}</small>`;
 }
 
 function tooltipCell(element,s,k,time,part){
@@ -1636,16 +1636,16 @@ const columns=shown.flatMap(element=>element.acc?[{element,part:'bar',head:eleme
 :[{element,head:element.short}]);
 const rows=state.visible.filter(s=>s.role==='current').map(s=>{
 const k=valueAt(s,time);
-const lead=s.obs?'':`<small>${leadText(s,k,time)}</small>`;
+const lead=s.obs?'':leadText(s,k,time);
 const day=state.ext&&state.show.has('t2m')?periodsOf(s).find(item=>item.start<=time && time<item.start+24*HOUR):null;
 const extreme=state.ext&&state.show.has('t2m')?`<td class="mg-ext mg-ext-min">${day&&day.min?fixed(day.min.value,1):'-'}</td><td class="mg-ext mg-ext-max">${day&&day.max?fixed(day.max.value,1):'-'}</td>`:'';
-return `<tr><th><i style="background:${s.info.color}"></i>${escapeHtml(s.info.name)}${lead}</th>`+
+return `<tr><th><i style="background:${s.info.color}"></i>${escapeHtml(s.info.short)}${lead}</th>`+
 columns.map(column=>`<td>${tooltipCell(column.element,s,k,time,column.part)}</td>`).join('')+extreme+'</tr>';
 }).join('');
 const extra=state.ext&&state.show.has('t2m');
 const head=columns.map(column=>`<th>${column.head}</th>`).join('')+(extra?'<th class="mg-ext-min">아침최저</th><th class="mg-ext-max">낮최고</th>':'');
 const units=columns.map(column=>`<th class="mg-tip-unit">${column.element.tip||''}</th>`).join('')+(extra?'<th class="mg-tip-unit">℃</th><th class="mg-tip-unit">℃</th>':'');
-ui.tooltip.innerHTML=`<div class="mg-tip-time">${formatKst(time)}</div><table><thead><tr><th></th>${head}</tr><tr><th></th>${units}</tr></thead><tbody>${rows}</tbody></table>`;
+ui.tooltip.innerHTML=`<div class="mg-tip-time">${formatKst(time)}${rows.includes('mg-lead-between')?'<small>별표(*) 예측시각은 선형보간에 따른 내삽값</small>':''}</div><table><thead><tr><th></th>${head}</tr><tr><th></th>${units}</tr></thead><tbody>${rows}</tbody></table>`;
 ui.tooltip.hidden=false;
 // 툴팁은 스크롤하는 그래프 창 안에 있으므로 스크롤한 만큼 더해 위치를 잡는다.
 const scroller=ui.scroller;
@@ -1733,7 +1733,7 @@ const rows=[
 ['바람','반깃 5, 깃 10, 삼각기 50 kt.'],
 ['강수·적설','막대는 6시간 합, 선은 누적(오른쪽 축). 적설은 밝은 색 막대. 관측은 가장 먼저 시작하는 모델과 같은 시각부터 쌓음. 모델 적설은 기상청 적설비 식을 일기도와 같은 구간(3·6·12시간)에 적용.'],
 ['▲▼','▲ 낮최고(09~18시), ▼ 아침최저(03~09시). 숫자는 위부터 최고·평균·최저, 「n개」는 남은 모델 수. 모델 종합은 15시와 06시 자리에, 모델 하나와 관측은 값이 나온 시각에 표시.'],
-['옅은 숫자','그 시각 예보가 없는 모델의 앞뒤 예보 사이 값(직선 보간). 이름 옆 +144~150h는 그 앞뒤 예보 시간.'],
+['별표(*)','그 시각 예보가 없는 모델은 앞뒤 예보를 선형보간한 내삽값을 회색으로 적고, 예측시각에 별표를 붙임. 별표가 없는 줄에서 일부 값만 회색이면 그 요소만 내삽값.'],
 ['예측력','이 지점의 최근 30일 관측과 1~3일 예보를 비교한 결과.'],
 ['관측','기상청 ASOS와 일 기온 통계. 몇 시간 늦을 수 있음.'],
 ['자료 출처',[...sources].join(', ')],

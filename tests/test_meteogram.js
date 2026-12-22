@@ -246,6 +246,16 @@ test('between leads: the value on the line, none outside the forecast or across 
   assert.equal(core.leadsAround([],0,()=>true,12*H),null);
 });
 
+test('value table label: cycle hour and lead, a star when the lead is interpolated',()=>{
+  const H=core.HOUR_MS,cycle='2026122200',base=core.cycleTime(cycle);
+  assert.equal(core.leadLabel(cycle,base+63*H,false),'00Z +63h');
+  assert.equal(core.leadLabel(cycle,base+32*H,true),'00Z +32h*');
+  assert.equal(core.leadLabel('2026122206',base+6*H,false),'06Z +0h');
+  assert.equal(core.leadLabel('2026122206',base,false),'06Z'); // before this cycle: no lead
+  const page=fs.readFileSync(path.join(__dirname,'..','meteogram.js'),'utf8');
+  assert.match(page,/별표\(\*\) 예측시각은 선형보간에 따른 내삽값<\/small>/);
+});
+
 test('snow follows the charts: KMA display windows from the cutover cycle, 3 h-equivalent before it',()=>{
   const cycle=core.KMA_SNOW_WINDOW_CUTOVER,old='2026122206';
   assert.deepEqual([core.kmaSnowWindow(old),core.kmaSnowWindow(cycle),core.kmaSnowWindow(null)],[false,true,false]);
