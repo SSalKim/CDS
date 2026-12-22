@@ -265,7 +265,7 @@ if(!place) return {...base,missing:'이 지점 자료 없음'};
 try{
 const json=await cached(state.caches.point,`${WN3}/${cycle}#${place.lat},${place.lon}`,()=>remoteJson(C.openMeteoUrl(place.lat,place.lon,cycle),15000));
 return finish({...base,...C.openMeteoSeries(json,cycle),elevationHint:locationElevation(),terrainText:'앙상블 평균',
-attribution:'WeatherNext 3: Weather data by Open-Meteo.com, 원자료 Google WeatherNext 3(앙상블 64개 평균). 습도·습구온도·6시간 강수·누적은 CDS가 계산. 강수는 평균이라 약한 비가 넓고 강한 비가 약하게 나올 수 있음. 등압면 자료가 없어 850 hPa 요소와 적설은 비움. 격자 고도를 주지 않으면 기온 고도 보정을 하지 않음.'});
+attribution:'WeatherNext 3: Weather data by Open-Meteo.com, 원자료 Google WeatherNext 3(앙상블 64개 평균). 실험용 AI 예보이며 공식 예보가 아님. 습도·습구온도·6시간 강수·누적은 CDS가 계산. 강수는 평균이라 약한 비가 넓고 강한 비가 약하게 나올 수 있음. 등압면 자료가 없어 850 hPa 요소와 적설은 비움. 격자 고도를 주지 않으면 기온 고도 보정을 하지 않음.'});
 }
 catch(error){
 return {...base,missing:'Open-Meteo를 읽지 못함'};
@@ -546,9 +546,6 @@ ui.charts=el('div',{className:'mg-charts'});
 ui.tooltip=el('div',{className:'mg-tooltip',hidden:true});
 ui.footer=el('footer',{className:'mg-footer'});
 ui.notice=el('div',{className:'mg-notice',hidden:true});
-// WeatherNext 3을 켠 동안 그래프 바로 위에 붙어 있는 안내(12-22 사용자: 재배포·공유 금지). Open-Meteo 링크는 그 약관이 요구한다.
-ui.wn3Notice=el('div',{className:'mg-notice mg-wn3-notice',role:'note',hidden:true});
-ui.wn3Notice.innerHTML='<b>WeatherNext 3 재배포·공유 절대 금지</b> 이 모델의 값과 그래프를 다른 사람에게 보내거나 다른 곳에 올리지 마세요. 구글의 실험용 AI 예보로, 공식 예보가 아니니 위험기상은 기상청 발표를 확인하세요. <a href="https://open-meteo.com/" target="_blank" rel="noopener">Weather data by Open-Meteo.com</a>';
 const corrLabel=el('label',{className:'mg-check',title:'모델 격자 고도와 지점 고도의 차이만큼 100 m에 0.65 °C로 지상기온과 아침최저·낮최고를 보정합니다. 끄면 모델 격자 값 그대로입니다.'},[ui.corr,el('span',{text:'기온 고도 보정'})]);
 const extLabel=el('label',{className:'mg-check',title:'하루(KST)마다 아침 최저기온(03:01~09:00)을 ▼, 낮 최고기온(09:01~18:00)을 ▲로 기온 그래프에 찍습니다. 모델을 하나만 켜면 값도 적습니다. AIFS·AIGFS는 구간 극값이 없어 시간별 값에서만 고릅니다.'},[ui.ext,el('span',{text:'아침최저·낮최고'})]);
 const stationText=option=>!option.value && state.location && state.location.type==='point'?'사용자 지점':option.textContent;
@@ -567,7 +564,7 @@ el('div',{className:'mg-opts'},[
 ...ELEMENT_ROWS.map(([name,ids])=>optionGroup(name,ids.map(elementBox))),
 optionGroup('표시',[extLabel,ui.extModelField,corrLabel,ui.prevLabel,ui.zoomReset])])
 ]),
-ui.notice,ui.wn3Notice,ui.status,
+ui.notice,ui.status,
 el('section',{className:'mg-chart-wrap'},[ui.scroller]));
 bindZoom(ui.charts);
 // 창 크기뿐 아니라 세로 스크롤바가 생겨 폭이 줄 때도 다시 그린다(그래프가 가로로 넘치지 않게).
@@ -870,7 +867,6 @@ ui.prev.disabled=!one;
 ui.prevLabel.classList.toggle('disabled',!one);
 fillExtModel();
 syncPicks();
-ui.wn3Notice.hidden=!visibleSeries().some(series=>series.model===WN3);
 renderCharts();
 renderGridCards();
 renderFooter();
@@ -1575,7 +1571,9 @@ const rows=[
 ['자료 출처',[...sources].join(', ')],
 ...[...extra].map(text=>['',text])
 ];
-ui.footer.innerHTML='<dl>'+rows.filter(row=>row[1]).map(([name,text])=>`<dt>${escapeHtml(name)}</dt><dd>${escapeHtml(text)}</dd>`).join('')+'</dl>';
+// 재배포 금지 안내는 가이던스에 띄우지 않는다(12-22 사용자: 나중에 일기도 페이지에서만). Open-Meteo 링크는 그 약관이 요구해 여기에 남긴다.
+const linked=text=>escapeHtml(text).replace('Weather data by Open-Meteo.com','<a href="https://open-meteo.com/" target="_blank" rel="noopener">Weather data by Open-Meteo.com</a>');
+ui.footer.innerHTML='<dl>'+rows.filter(row=>row[1]).map(([name,text])=>`<dt>${escapeHtml(name)}</dt><dd>${linked(text)}</dd>`).join('')+'</dl>';
 }
 
 /* ---------- 시작 ---------- */
