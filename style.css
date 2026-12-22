@@ -7027,8 +7027,16 @@ select option.unsupported-option{
   .model-cell{padding-top:4px;padding-bottom:4px;}
   .view-mode-option{min-height:24px;}
   .radar-analysis-launcher,.typhoon-guidance-launcher{min-height:36px;}
-  .radar-analysis-section{margin-top:0;}
   .typhoon-guidance-section,.meteogram-section{margin-top:-4px;}
+  /* 메뉴 버튼과 모델 상자 사이, 분석모드 묶음 위아래, 레이더 버튼 위 구분선 둘레를 더 좁힌다(12-22 사용자).
+     v3.14의 .model-compare-section이 !important라 같은 값으로 덮는다. */
+  .model-box{margin-top:-4px;}
+  .model-grid:has(> .view-mode-section){margin-top:0;}
+  .view-mode-section{padding-bottom:5px !important;margin-bottom:-6px !important;}
+  .view-mode-section > .model-section-title:not(.model-section-toggle){font-size:12px;line-height:15px;padding-left:0;text-align:center;}
+  .radar-analysis-section{margin-top:-3px;padding-top:5px;}
+  /* 접힌 '종료모델'은 글자 아래 여백이 있어 2px 더 붙여야 구분선이 가운데로 보인다. */
+  .collapsible-model-section:has(> .model-button-list.hidden) + .radar-analysis-section{margin-top:-5px;}
 }
 
 /* 툴팁 공통 디자인: 흰 반투명 바탕, 검은 글자, 강조는 진한 파랑 */
