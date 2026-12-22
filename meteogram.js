@@ -180,6 +180,7 @@ catch(error){}
 return R2_BASE;
 }
 
+const WHOLE_FILE_MAX=64*1024*1024;
 function httpStore(base){
 const whole=new Map();
 return {
@@ -203,15 +204,22 @@ return JSON.parse(await new Response(stream).text());
 },
 async range(key,start,end){
 if(whole.has(key)) return (await whole.get(key)).slice(start,end+1);
-const response=await fetch(base+key,{headers:{Range:`bytes=${start}-${end}`}});
+for(let tries=1;;tries++){
+const control=new AbortController();
+const response=await fetch(base+key,{headers:{Range:`bytes=${start}-${end}`},signal:control.signal});
 if(response.status===206) return response.arrayBuffer();
-if(response.status===200){
-// Range를 무시하는 서버: 한 번 통째로 받아 두고 잘라 쓴다.
+if(response.status!==200) throw new Error(`${key}: HTTP ${response.status}`);
+// 가끔 Range를 무시하고 파일 전체를 보낸다(12-22: 1.1 GB 지형자료가 열두 번에 한 번쯤). 큰 파일이면 바로 끊고 다시 묻는다.
+if(Number(response.headers.get('content-length'))>WHOLE_FILE_MAX){
+control.abort();
+if(tries<3) continue;
+throw new Error(`${key}: 부분 읽기 실패`);
+}
+// Range를 모르는 서버: 한 번 통째로 받아 두고 잘라 쓴다.
 const body=response.arrayBuffer();
 whole.set(key,body);
 return (await body).slice(start,end+1);
 }
-throw new Error(`${key}: HTTP ${response.status}`);
 }
 };
 }
@@ -306,7 +314,8 @@ const entry=state.index.models[model].cycles[cycle];
 const base={model,cycle,role,info:infoOf(model)};
 if(location.type==='station'){
 const pack=await loadJson(entry.stations);
-const station=pack && pack.stations && pack.stations[location.id];
+if(!pack) throw new Error(`${entry.stations}: HTTP 404`);
+const station=pack.stations && pack.stations[location.id];
 if(!station) return {...base,missing:'이 지점 자료 없음'};
 const values={};
 C.FIELDS.forEach(field=>{values[field.name]=station[field.name]||[];});
@@ -774,7 +783,17 @@ ui.status.textContent=text||'';
 ui.status.classList.toggle('error',Boolean(error));
 }
 
-async function reload(){
+/* 페이지를 연 뒤 생산이 이어져 색인의 파일이 새 파일로 바뀌었을 때(HTTP 404) 색인을 다시 읽는다. */
+async function refreshIndex(){
+const index=await state.store.json(INDEX_KEY,true);
+if(!index || !index.models) return false;
+if(state.index.models[WN3]) index.models[WN3]=state.index.models[WN3];
+state.index=index;
+fillCycles();
+return true;
+}
+
+async function reload(retried){
 syncUrl();
 syncPicks();
 const loc=state.location;
@@ -809,6 +828,11 @@ jobs.push(loadSeries(model,cycle,loc,'previous').then(series=>({...series,age:in
 });
 const results=await Promise.allSettled(jobs);
 if(seq!==state.loadSeq) return;
+if(retried!==true && results.some(result=>result.status==='rejected' && /HTTP 404$/.test(result.reason&&result.reason.message))
+&& await refreshIndex().catch(()=>false)){
+if(seq===state.loadSeq) reload(true);
+return;
+}
 state.series=[...missingCycle];
 state.errors=[];
 results.forEach(result=>{

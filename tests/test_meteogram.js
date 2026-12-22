@@ -448,3 +448,19 @@ test('minimap shapes load only when the map is opened, and stay small',()=>{
   assert.doesNotMatch(fs.readFileSync(path.join(root,'meteogram.js'),'utf8'),/meteogram-map\.json/);
   assert.ok(fs.statSync(path.join(root,'meteogram-map.json')).size<60000);
 });
+
+test('a partial read never downloads the 1.1 GB terrain file, and replaced files are looked up again',()=>{
+  const page=fs.readFileSync(path.join(__dirname,'..','meteogram.js'),'utf8');
+  const store=page.slice(page.indexOf('const WHOLE_FILE_MAX='),page.indexOf('function sampleStore(){'));
+  const calls=[];
+  const answer=(status,size)=>({status,headers:new Map([['content-length',String(size)]]),arrayBuffer:async()=>new Uint8Array([1,2,3,4]).buffer});
+  const run=answers=>new Function('fetch',store+"return httpStore('https://x.test/');")(async(url,options)=>{calls.push(options.signal);return answers.shift();});
+  return (async()=>{
+    const big=1108080928;
+    assert.equal((await run([answer(200,big),answer(206,2)]).range('dem',0,1)).byteLength,4);
+    assert.deepEqual(calls.map(signal=>signal.aborted),[true,false]);
+    await assert.rejects(run([answer(200,big),answer(200,big),answer(200,big)]).range('dem',0,1),/부분 읽기 실패/);
+    assert.equal((await run([answer(200,4)]).range('small',1,2)).byteLength,2);
+    await assert.rejects(run([answer(404,0)]).range('grid',0,1),/HTTP 404$/);
+  })();
+});
