@@ -62,7 +62,8 @@ function getTimelinePanels(){
 if(typeof isTrendCalendarMode==='function' && isTrendCalendarMode()){
 return [getTrendTimelinePanel()];
 }
-return getComparePanels();
+let panels=getComparePanels();
+return typeof splitEcmwfTimelinePanels==='function'?splitEcmwfTimelinePanels(panels):panels;
 }
 
 function getComparePanelCount(){
@@ -787,7 +788,7 @@ let maxLead=Math.max(...modelHours);
 return expandProductSteps(productScheme,maxLead);
 }
 
-return modelHours;
+return panel.source==='low' && runUTC.getUTCHours()%12===0 ? modelHours.filter(hour=>hour<=240) : modelHours;
 
 }
 
@@ -838,6 +839,11 @@ function getCompareAvailabilityKey(panelKey,forecastHour){
 
 return `${panelKey}|${Number(forecastHour)}`;
 
+}
+
+// ECMWF 한반도 칸은 지금 보이는 자료(0.25°/0.1°)의 줄로 이미지 상태를 찾는다.
+function getShownPanelKey(panel,forecastHour){
+return typeof getPanelTimelineKey==='function'?getPanelTimelineKey(panel,forecastHour):panel.key;
 }
 
 function getCompareAvailabilityContextKey(){
@@ -930,7 +936,7 @@ let key=getCompareAvailabilityKey(panel.key,forecastHour);
 if(
 panelHasForecastHour(panel,forecastHour) &&
 (retryMissing ? compareImageAvailabilityMap.get(key)==='missing'
-: !compareImageAvailabilityMap.has(key))
+: !compareImageAvailabilityMap.has(key) || (panel.source==='fine' && compareImageAvailabilityMap.get(key)==='missing'))
 ){
 jobs.push({
 panel,
@@ -1339,6 +1345,7 @@ forecastHour,
 detailToken,
 patterns,
 variant:useWinterVariant?'compare':'normal',
+source:panel.source,
 checkAvailability:true
 });
 
@@ -1759,6 +1766,7 @@ createCompareTimelineLabel('lead',activeIndex,count,activeForecastHour)
 );
 }
 
+if(typeof markShownEcmwfRow==='function') markShownEcmwfRow();
 updateCompareHoverVisuals();
 
 }
@@ -1806,6 +1814,7 @@ let row=document.createElement('div');
 row.className='compare-timeline-row';
 row.dataset.panelKey=panel.key;
 row.dataset.modelId=panel.modelId;
+if(panel.source) row.dataset.source=panel.source;
 
 let info=document.createElement('div');
 info.className='compare-row-info';
@@ -1878,6 +1887,7 @@ list.appendChild(row);
 
 syncCompareRowLabelWidth(list,panels);
 forecastTimeline.appendChild(list);
+if(typeof markShownEcmwfRow==='function') markShownEcmwfRow();
 updateCompareHoverVisuals();
 
 }
@@ -2082,7 +2092,7 @@ return item;
 let product=panel.product;
 let runUTC=panel.runUTC;
 let urls=buildPanelImageUrls(panel,fh);
-let refreshToken=compareImageRefreshTokens.get(getCompareAvailabilityKey(panel.key,fh));
+let refreshToken=compareImageRefreshTokens.get(getCompareAvailabilityKey(getShownPanelKey(panel,fh),fh));
 if(refreshToken) urls=addImageRefreshTokenToUrls(urls,refreshToken);
 
 if(!urls.length){
@@ -2177,7 +2187,7 @@ let count=currentForecastList.length;
 let hours=[1,2,-1,3].map(step=>currentForecastList[(index+step+count)%count]);
 let urls=[...new Set(hours)].flatMap(hour=>panels.flatMap(panel=>{
 if(getCompareBlockedMessage(panel,hour)) return [];
-let token=compareImageRefreshTokens.get(getCompareAvailabilityKey(panel.key,hour));
+let token=compareImageRefreshTokens.get(getCompareAvailabilityKey(getShownPanelKey(panel,hour),hour));
 let panelUrls=buildPanelImageUrls(panel,hour);
 return token ? addImageRefreshTokenToUrls(panelUrls,token) : panelUrls;
 }));

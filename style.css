@@ -6949,6 +6949,8 @@ select option.unsupported-option{
 
 /* 줄 이름이 긴 경우(종합분석 산출물 이름) 이름 폭만큼 슬라이더를 줄인다. */
 .compare-timeline-list.wide-row-labels .compare-timeline-row{grid-template-columns:var(--compare-row-label-width,70px) minmax(120px,1fr) !important;}
+/* ECMWF 한반도 두 줄(0.25°/0.1°) 가운데 지금 보이지 않는 자료의 이름 */
+.compare-timeline-row.is-other-source .compare-row-model{color:#94a3b8;font-weight:700;}
 
 @media (max-width: 700px) and (orientation: portrait){
   .app-shell .trend-controls{grid-column:1 / -1;grid-row:3;height:28px;}

@@ -14,10 +14,10 @@ const R2_SCHEMA=2;
 const R2_FETCH_CONCURRENCY=6;
 // AIGFS 겨울철 합성도(acptot1/acrain1 포함)는 이 사이클부터 생산된다.
 const AIGFS_WINTER_START_CYCLE='2026120412';
-const R2_RUN=/^(aifs|gfs|aigfs|cmc|ecmwf|icon|ukmo)\/(\d{10})$/;
+const R2_RUN=/^(aifs|gfs|aigfs|cmc|ecmwf|ecmwf01|icon|ukmo)\/(\d{10})$/;
 const R2_EXTRA_FIELDS=['kma_confirmed_at','kma_reference_hour'];
 // charts/{model}/{cycle}/ 아래 생산 쪽 객체 이름. 별칭 행은 재사용하는 이미지를 가리킨다.
-const R2_IMAGE=/^(aifs|gfs|aigfs|cmc|ecmwf|icon|ukmo)_(asia|hkor)_([a-z0-9]+)_s(\d{3})_(\d{10})_([a-f0-9]{16})\.webp$/;
+const R2_IMAGE=/^(aifs|gfs|aigfs|cmc|ecmwf|ecmwf01|icon|ukmo)_(asia|hkor)_([a-z0-9]+)_s(\d{3})_(\d{10})_([a-f0-9]{16})\.webp$/;
 const DRIVE_FILE_ID=/^[A-Za-z0-9_-]{1,200}$/;
 const ZERO_ACRAIN_CUTOVER='2026111612';
 const UKMO_WINTER_CUTOVER='2026111800';
@@ -27,8 +27,11 @@ const STACKABLE_CUTOVER='2026120518';
 const STACKED_SUFFIX='#stack3';
 // 이 사이클부터 GFS/AIFS/AIGFS는 360 h까지 돌고, ECMWF 00/12Z는 KMA 이미지(240 h까지)를 360 h까지 이어 간다.
 const EXTENSION_CUTOVER='2026112212';
-// 이 사이클부터 ECMWF 00/12Z 한반도는 KMA가 내는 0~240 h도 0.1도로 직접 만든다. 기본은 KMA 이미지이고, 고르면 쓴다.
+// 이 사이클부터 ECMWF 00/12Z 한반도는 KMA가 내는 0~240 h도 0.1도로 직접 만든다.
 const KOREA_HIRES_CUTOVER='2026122212';
+// 06/18Z 한반도 0.1도는 0.25도 차트(ecmwf)와 따로 생산 쪽 모델 'ecmwf01'로 오고, 뷰어에서는 ECMWF의 고해상도로 쓴다.
+const FINE_MODEL='ecmwf01';
+const KOREA_FINE_CUTOVER='2026122218';
 
 // R2 색인으로 보아 기기 시계가 확실히 틀렸을 때 Date.now()에 더하는 보정값.
 let clockOffsetMs=0;
@@ -118,7 +121,7 @@ return Number.isFinite(runUTC?.getTime?.()) && [0,12].includes(runUTC.getUTCHour
 cycleFromDate(runUTC)>=EXTENSION_CUTOVER && forecastHour>240;
 }
 
-// KMA 이미지 대신 고를 수 있는 0.1도 한반도 이미지의 자리인지(만들어졌는지는 koreaHiresState).
+// 00/12Z에 KMA 이미지와 함께 있는 0.1도 한반도 이미지의 자리인지(만들어졌는지는 koreaHiresState).
 function koreaHiresLead(runUTC,forecastHour){
 return Number.isFinite(runUTC?.getTime?.()) && [0,12].includes(runUTC.getUTCHours()) &&
 cycleFromDate(runUTC)>=KOREA_HIRES_CUTOVER && forecastHour<=240;
@@ -156,7 +159,7 @@ return cycleFromDate(runUTC)>=ZERO_ACRAIN_CUTOVER;
 function validHour(model,hour,runUTC){
 const extended=cycleFromDate(runUTC)>=EXTENSION_CUTOVER;
 const maximum=model==='ukmo'?([6,18].includes(runUTC?.getUTCHours?.())?69:168):
-model==='ecmwf'?([0,12].includes(runUTC?.getUTCHours?.())&&extended?360:144):
+model===FINE_MODEL?144:model==='ecmwf'?([0,12].includes(runUTC?.getUTCHours?.())&&extended?360:144):
 model==='icon'?([6,18].includes(runUTC?.getUTCHours?.())?120:180):
 ['gfs','aifs','aigfs'].includes(model)&&extended?360:240;
 if(!Number.isInteger(hour) || hour<0 || hour>maximum) return false;
@@ -249,12 +252,14 @@ for(const [run,leads] of Object.entries(manifest?.leads || {})){
 if(R2_RUN.test(run) && Array.isArray(leads)) nextLeads.set(run,new Set(leads.filter(Number.isInteger)));
 }
 for(const row of Array.isArray(manifest?.charts)?manifest.charts:[]){
-if(!row || !SOURCE_MODEL_IDS.has(row.model) || published?.[row.model]?.published!==true ||
+const fine=row?.model===FINE_MODEL;
+if(!row || !(SOURCE_MODEL_IDS.has(row.model) || fine) || published?.[row.model]?.published!==true ||
 !hourAllowed(row.model,row.hour,parseCycle(row.cycle),nextLeads) || !ROW_PRODUCTS.has(row.product) ||
 !['asia','hkor'].includes(row.domain) || !(validUrl(row.url) || isR2ImageUrl(row.url))) continue;
 const run=parseCycle(row.cycle);
 if(!run || !(row.model==='cmc'?[0,12]:[0,6,12,18]).includes(run.getUTCHours())) continue;
-const hires=row.model==='ecmwf' && row.domain==='hkor' && koreaHiresLead(run,row.hour);
+if(fine && (row.domain!=='hkor' || ![6,18].includes(run.getUTCHours()) || !publicWindowCurrent('ecmwf',run))) continue;
+const hires=fine || (row.model==='ecmwf' && row.domain==='hkor' && koreaHiresLead(run,row.hour));
 if(row.model==='ecmwf' && (!(usesSource(row.model,run,row.hour) || hires) || row.cycle<'2026111606' || !publicWindowCurrent('ecmwf',run))) continue;
 if(row.model==='icon' && row.cycle<'2026111612') continue;
 if(row.model==='ukmo'){
@@ -266,9 +271,10 @@ row.hour>144 && row.kma_reference_hour!==144)) continue;
 if(row.domain==='asia' && ['acptot','acptot1','acrain','acrain1'].includes(row.product)) continue;
 if(row.model==='aigfs' && row.cycle<AIGFS_WINTER_START_CYCLE && ['acptot1','acrain1'].includes(row.product)) continue;
 if(row.hour===0 && ['acrain','acrain1'].includes(row.product) && !supportsZeroAccumulation(run)) continue;
-const key=[row.model,row.cycle,row.hour,row.domain,row.product].join('/');
+const model=fine?'ecmwf':row.model;
+const key=[model,row.cycle,row.hour,row.domain,row.product].join('/');
 // 뷰어가 쓰는 필드만 남겨 Git과 R2 소스가 같은 스냅숏을 만들게 한다.
-const entry={model:row.model,cycle:row.cycle,hour:row.hour,domain:row.domain,
+const entry={model,cycle:row.cycle,hour:row.hour,domain:row.domain,
 product:row.product,url:row.url,...(validUrl(row.fallback)?{fallback:row.fallback}:{})};
 // 키가 충돌할 때 마지막에 나열된 업로드가 조용히 선택되면 안 된다.
 const target=hires?nextHires:next;
@@ -331,20 +337,22 @@ if(horizontal && isR2ImageUrl(horizontal.url)) return [horizontal.url+STACKED_SU
 return [];
 }
 
-// 고해상도(0.1도) ECMWF 한반도 이미지. 'none': 고를 자리가 아님, 'expired': 48시간 지남, 'missing': 아직 없음, 'ready'.
+// 고해상도(0.1도) ECMWF 한반도 이미지. 'none': 만들지 않는 자리, 'expired': 48시간 지남, 'missing': 아직 없음, 'ready'.
 function koreaHiresState(product,runUTC){
-if(product?.category!=='hkor' || !supportsProduct('ecmwf',product) || ![0,12].includes(runUTC?.getUTCHours?.())) return 'none';
-if(!publicWindowCurrent('ecmwf',runUTC)) return 'expired';
+if(product?.category!=='hkor' || !supportsProduct('ecmwf',product) || !Number.isFinite(runUTC?.getTime?.())) return 'none';
 const cycle=cycleFromDate(runUTC);
-if(cycle<KOREA_HIRES_CUTOVER) return 'missing';
+if(cycle<([0,12].includes(runUTC.getUTCHours())?KOREA_HIRES_CUTOVER:KOREA_FINE_CUTOVER)) return 'none';
+if(!publicWindowCurrent('ecmwf',runUTC)) return 'expired';
 const products=new Set([...productIds({modelId:'ecmwf',product,runUTC}),...productIds({modelId:'ecmwf',product,runUTC,forecastHour:3})]);
 return [...hiresEntries.values()].some(row=>row.cycle===cycle && products.has(row.product))?'ready':'missing';
 }
 
 function resolveKoreaHires(selection){
 const cycle=cycleFromDate(selection.runUTC);
-if(!koreaHiresLead(selection.runUTC,selection.forecastHour || 0) || !publicWindowCurrent('ecmwf',selection.runUTC)) return [];
-return urlsFrom(hiresEntries,{...selection,modelId:'ecmwf'},cycle);
+if(selection.product?.category!=='hkor' || !publicWindowCurrent('ecmwf',selection.runUTC)) return [];
+// 00/12Z 252~360 h는 처음부터 0.1도 하나뿐이다.
+const extension=ecmwfExtension(selection.runUTC,selection.forecastHour || 0);
+return urlsFrom(extension?entries:hiresEntries,{...selection,modelId:'ecmwf'},cycle);
 }
 
 function replacementFallbacks(value){
@@ -546,7 +554,7 @@ return load();
 return load();
 }
 
-return {isModel,usesSource,ukmoFullCatalog,ukmoCurrent,publicWindowCurrent,publicWindowExpired,isReplacementProduct,supportsReplacement,supportsProduct,supportsZeroAccumulation,hasPublishedCharts,resolveUrls,koreaHiresState,resolveKoreaHires,replacementFallbacks,readyHours,readyCycles,
+return {isModel,usesSource,ukmoFullCatalog,ukmoCurrent,publicWindowCurrent,publicWindowExpired,isReplacementProduct,supportsReplacement,supportsProduct,supportsZeroAccumulation,hasPublishedCharts,resolveUrls,ecmwfExtension,koreaHiresState,resolveKoreaHires,replacementFallbacks,readyHours,readyCycles,
 load,startPolling,stopPolling,getRevision:()=>revision,getStatus:()=>status,getSource:()=>source,getR2Base:()=>r2Origin};
 }
 

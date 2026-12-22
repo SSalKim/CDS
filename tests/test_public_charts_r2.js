@@ -256,33 +256,44 @@ async function main(){
   assert.deepEqual([...winterStore.resolveUrls(selection('gfs','2026122212',24,'acptot'))],[image('acptot','2026122212')],
     'The single view keeps the horizontal composite as it is');
 
-  // ECMWF 00/12Z 한반도 0~240 h의 0.1도 이미지는 따로 두고, 고를 때만 준다(기본은 KMA 이미지).
+  // ECMWF 한반도의 0.1도 이미지(00/12Z 0~240 h와 06/18Z)는 0.25도와 따로 두고 준다.
   now.value=Date.parse('2026-12-22T20:00:00Z');
   const hiresName=(product,hour)=>`ecmwf_hkor_${product}_s${String(hour).padStart(3,'0')}_2026122212_${sha}.webp`;
   const hiresChart=(product,hour,extra)=>[hour,'hkor',product,`r2_${hiresName(product,hour).slice(0,-5)}`,{r2:hiresName(product,hour),...extra}];
   const korea=server();
   korea.put(`manifest/runs/ecmwf/2026122212.${REV_A}.json`,fragment('ecmwf','2026122212',
     [hiresChart('gph500',24),hiresChart('acptot',24),hiresChart('gph500',240),hiresChart('gph500',252)]));
-  korea.index({'ecmwf/2026122212':{rev:REV_A,count:4}},'2026-12-22T20:00:00Z',{ecmwf:{published:true}});
+  const off=(model,product,hour)=>[hour,'hkor',product,`r2_${model}_${product}_${hour}`,{r2:`${model}_hkor_${product}_s${String(hour).padStart(3,'0')}_2026122218_${sha}.webp`}];
+  korea.put(`manifest/runs/ecmwf/2026122218.${REV_A}.json`,fragment('ecmwf','2026122218',[off('ecmwf','gph500',24),off('ecmwf','gph500',48)],[0,24,48]));
+  korea.put(`manifest/runs/ecmwf01/2026122218.${REV_A}.json`,fragment('ecmwf01','2026122218',[off('ecmwf01','gph500',24)],[0,24,48]));
+  korea.index({'ecmwf/2026122212':{rev:REV_A,count:4},'ecmwf/2026122218':{rev:REV_A,count:2},'ecmwf01/2026122218':{rev:REV_A,count:1}},
+    '2026-12-22T20:00:00Z',{ecmwf:{published:true},ecmwf01:{published:true}});
   const koreaStore=api.createStore({fetchImpl:korea.fetch,r2Base:BASE});
   await koreaStore.load();
   const ecmwf=(id,hour,extra={},cycle='2026122212')=>({...selection('ecmwf',cycle,hour,id),...extra});
   const hiresUrl=(product,hour)=>`${BASE}charts/ecmwf/2026122212/${hiresName(product,hour)}`;
-  assert.deepEqual([...koreaStore.resolveUrls(ecmwf('gph500',24))],[],'KMA stays the default for its own leads');
+  assert.deepEqual([...koreaStore.resolveUrls(ecmwf('gph500',24))],[],'KMA leads have no 0.25 degree image of ours');
   assert.deepEqual([...koreaStore.readyHours(ecmwf('gph500',0))],[252]);
   assert.deepEqual([...koreaStore.resolveUrls(ecmwf('gph500',252))],[hiresUrl('gph500',252)]);
   assert.deepEqual([...koreaStore.resolveKoreaHires(ecmwf('gph500',24))],[hiresUrl('gph500',24)]);
   assert.deepEqual([...koreaStore.resolveKoreaHires(ecmwf('gph500',240))],[hiresUrl('gph500',240)]);
-  assert.deepEqual([...koreaStore.resolveKoreaHires(ecmwf('gph500',252))],[],'Past 240 h there is nothing to choose');
+  assert.deepEqual([...koreaStore.resolveKoreaHires(ecmwf('gph500',252))],[hiresUrl('gph500',252)],'Past 240 h the 0.1 degree image is the only one');
   assert.deepEqual([...koreaStore.resolveKoreaHires(ecmwf('gph500',48))],[],'A chart not made yet falls back to KMA');
   assert.deepEqual([...koreaStore.resolveKoreaHires(ecmwf('acptot',24,{variant:'compare'}))],[hiresUrl('acptot',24)+'#stack3']);
   const state=(id,cycle='2026122212',category='hkor')=>koreaStore.koreaHiresState({id,category},date(cycle));
   assert.equal(state('gph500'),'ready');
   assert.equal(state('gph700'),'missing');
-  assert.equal(state('gph500','2026122200'),'missing');
-  assert.equal(state('gph500','2026122218'),'none','06/18Z is ours at every lead');
+  assert.equal(state('gph500','2026122200'),'none','Never made before the cutover');
+  assert.equal(state('gph500','2026122206'),'none');
   assert.equal(state('gph500','2026122212','asia'),'none');
-  assert.equal(state('gph500','2026122012'),'expired');
+  now.value=Date.parse('2026-12-23T04:00:00Z');
+  const offUrl=(model,hour)=>`${BASE}charts/${model}/2026122218/${model}_hkor_gph500_s${String(hour).padStart(3,'0')}_2026122218_${sha}.webp`;
+  const offCycle=hour=>ecmwf('gph500',hour,{},'2026122218');
+  assert.equal(state('gph500','2026122218'),'ready');
+  assert.deepEqual([...koreaStore.resolveUrls(offCycle(24))],[offUrl('ecmwf',24)],'0.25 degrees keeps its own image');
+  assert.deepEqual([...koreaStore.resolveKoreaHires(offCycle(24))],[offUrl('ecmwf01',24)]);
+  assert.deepEqual([...koreaStore.resolveKoreaHires(offCycle(48))],[],'Not made yet at 0.1 degrees');
+  assert.deepEqual([...koreaStore.readyHours(offCycle(0))],[24,48]);
   now.value=Date.parse('2026-12-24T13:00:00Z');
   assert.equal(state('gph500'),'expired');
   assert.deepEqual([...koreaStore.resolveKoreaHires(ecmwf('gph500',24))],[]);

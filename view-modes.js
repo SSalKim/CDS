@@ -589,39 +589,140 @@ return section;
 비교시점은 select라서 눌러 목록에서 고를 수 있다(목록은 select-picker.js).
 */
 /*
-ECMWF 00/12Z 한반도(0~240 h)는 기상청 이미지와 직접 만든 0.1도 이미지 가운데 고른다. 기본은 기상청.
-고해상도가 없는 시각(48시간 지남, 아직 안 만들어짐)과 예측경향은 고른 값과 상관없이 기상청 이미지를 쓴다.
+ECMWF 한반도는 격자가 다른 두 이미지가 있다: 0.25도(00/12Z 기상청, 06/18Z 자체 생산)와 0.1도(자체 생산).
+기본은 고해상도(0.1도)이고, 그 시각에 없으면 0.25도를 쓴다. 타임라인은 자료마다 한 줄씩 보여 준다.
+예측경향은 이전 cycle에 고해상도가 없으므로 늘 0.25도를 쓴다.
 */
-const ECMWF_SOURCE_KEY='cds.viewer.ecmwf-korea-source';
-let ecmwfKoreaHires=false;
-try{ecmwfKoreaHires=localStorage.getItem(ECMWF_SOURCE_KEY)==='hires';}catch(error){}
+const ECMWF_SOURCE_KEY='cds.viewer.ecmwf-korea-grid';
+const ECMWF_SOURCE_ROWS=[['low','ECMWF 0.25°'],['fine','ECMWF 0.1°']];
+let ecmwfKoreaFine=true;
+try{ecmwfKoreaFine=localStorage.getItem(ECMWF_SOURCE_KEY)!=='low';}catch(error){}
 
-function resolveChosenEcmwfKoreaUrls(selection){
-if(!ecmwfKoreaHires || trendMode || selection.modelId!=='ecmwf' || typeof CDSPublicCharts==='undefined') return [];
-return CDSPublicCharts.resolveKoreaHires(selection);
+function getEcmwfKoreaState(modelId,product,runUTC){
+return modelId==='ecmwf' && currentMainMenu==='forecast' && !trendMode && typeof CDSPublicCharts!=='undefined'
+?CDSPublicCharts.koreaHiresState(product,runUTC):'none';
+}
+
+// 두 자료를 한 줄씩 보여 줄 선택인지.
+function hasEcmwfTwoSources(modelId,product,runUTC){
+return ['ready','missing'].includes(getEcmwfKoreaState(modelId,product,runUTC));
+}
+
+// source를 주면 그 자료만, 없으면 고른 자료(없는 시각은 다른 자료). null이면 원래 규칙(0.25도)을 따른다.
+function resolveEcmwfKoreaUrls(selection,source=null){
+if(!hasEcmwfTwoSources(selection.modelId,selection.product,selection.runUTC)) return null;
+if((source || (ecmwfKoreaFine?'fine':'low'))==='fine'){
+let urls=CDSPublicCharts.resolveKoreaHires(selection);
+return urls.length || source?urls:null;
+}
+return source && CDSPublicCharts.ecmwfExtension(selection.runUTC,selection.forecastHour)?[]:null;
+}
+
+// 이 시각에 실제로 보이는 자료: 'low' 또는 'fine'.
+function getShownEcmwfSource(product,runUTC,forecastHour){
+if(CDSPublicCharts.ecmwfExtension(runUTC,forecastHour)) return 'fine';
+return ecmwfKoreaFine && CDSPublicCharts.resolveKoreaHires({modelId:'ecmwf',product,runUTC,forecastHour}).length?'fine':'low';
+}
+
+function splitEcmwfTimelinePanels(panels){
+return panels.flatMap(panel=>panel.kind==='model' && hasEcmwfTwoSources(panel.modelId,panel.product,panel.runUTC)
+?ECMWF_SOURCE_ROWS.map(([source,label])=>({...panel,key:`${panel.key}@${source}`,source,label,timelineLabel:label})):[panel]);
+}
+
+// 칸에 보이는 이미지가 어느 타임라인 줄의 것인지.
+function getPanelTimelineKey(panel,forecastHour){
+return panel.kind==='model' && !panel.source && hasEcmwfTwoSources(panel.modelId,panel.product,panel.runUTC)
+?`${panel.key}@${getShownEcmwfSource(panel.product,panel.runUTC,forecastHour)}`:panel.key;
+}
+
+// 기본 화면의 두 줄. 보이는 자료는 불러온 결과를, 다른 자료는 공개 색인이나 기상청 이미지 확인 결과를 쓴다.
+let ecmwfLowStates=new Map();
+let ecmwfLowContext='';
+let ecmwfLowSeq=0;
+
+function hasEcmwfSourceRows(){
+return !isPanelGridMode() && hasEcmwfTwoSources(currentModel,getCurrentProduct(),getSelectedUTCDate());
+}
+
+function getEcmwfRowState(source,index){
+let product=getCurrentProduct(),runUTC=getSelectedUTCDate(),forecastHour=Number(currentForecastList[index] || 0);
+if(source===getShownEcmwfSource(product,runUTC,forecastHour)) return forecastTimelineState.getLoadState(index);
+let selection={modelId:'ecmwf',product,runUTC,forecastHour};
+if(source==='fine') return CDSPublicCharts.resolveKoreaHires(selection).length?'available':'missing';
+if(CDSPublicCharts.ecmwfExtension(runUTC,forecastHour)) return 'unsupported';
+if(isPublicChartModel('ecmwf',runUTC,forecastHour)) return CDSPublicCharts.resolveUrls(selection).length?'available':'missing';
+return ecmwfLowStates.get(forecastHour) || 'loading';
+}
+
+// 고해상도를 보는 동안 기상청 이미지가 나왔는지 확인한다(이미 나온 시각은 다시 확인하지 않는다).
+async function probeEcmwfLowRow({imageRefreshToken=''}={}){
+if(!hasEcmwfSourceRows()) return;
+let product=getCurrentProduct(),runUTC=getSelectedUTCDate();
+if(isPublicChartModel('ecmwf',runUTC)) return;
+let context=[product.id,runUTC.getTime()].join('|');
+if(context!==ecmwfLowContext){
+ecmwfLowContext=context;
+ecmwfLowStates=new Map();
+}
+let seq=++ecmwfLowSeq,isCurrent=()=>seq===ecmwfLowSeq && document.visibilityState!=='hidden' &&
+hasEcmwfSourceRows() && context===[getCurrentProduct()?.id,getSelectedUTCDate().getTime()].join('|');
+let hours=currentForecastList.map(Number).filter(hour=>!CDSPublicCharts.ecmwfExtension(runUTC,hour) &&
+getShownEcmwfSource(product,runUTC,hour)==='fine' && ecmwfLowStates.get(hour)!=='available');
+await CDSImagePipeline.runConcurrentRange({
+count:hours.length,
+concurrency:2,
+isCancelled:()=>!isCurrent(),
+task:async order=>{
+let forecastHour=hours[order];
+let urls=makeChartImageUrls({product,modelId:'ecmwf',runUTC,forecastHour,source:'low'});
+let exists=urls.length>0 && await urlsExist(urls,{existenceMode:getProductExistenceMode(product,'ecmwf'),imageRefreshToken});
+if(!isCurrent()) return false;
+ecmwfLowStates.set(forecastHour,exists?'available':'missing');
+updateForecastSegmentState(currentForecastList.findIndex(hour=>Number(hour)===forecastHour));
+return true;
+}
+});
+}
+
+// 지금 보이는 자료의 줄 이름만 진하게 둔다.
+function markShownEcmwfRow(){
+let forecastHour=Number(currentForecastList[Number(slider.value || 0)] || 0),product=null;
+forecastTimeline?.querySelectorAll('.compare-timeline-row[data-source]').forEach(row=>{
+product=product || (isPanelGridMode()?getCompareProductForModel('ecmwf'):getCurrentProduct());
+row.classList.toggle('is-other-source',row.dataset.source!==getShownEcmwfSource(product,getSelectedUTCDate(),forecastHour));
+});
 }
 
 // 지금 화면의 ECMWF 한반도 이미지 상태: null(고를 것이 없음), 'expired', 'missing', 'ready'.
-function getEcmwfKoreaSourceState(){
+function getEcmwfKoreaSourcePanel(){
 if(trendMode || currentMainMenu!=='forecast' || typeof CDSPublicCharts==='undefined') return null;
 let panels=isPanelGridMode()?getComparePanels():[{modelId:currentModel,product:getCurrentProduct(),runUTC:getSelectedUTCDate()}];
-let states=panels.filter(panel=>panel.modelId==='ecmwf')
-.map(panel=>CDSPublicCharts.koreaHiresState(panel.product,panel.runUTC)).filter(state=>state!=='none');
-return states.includes('ready')?'ready':states[0] || null;
+let found=panels.map(panel=>({...panel,state:getEcmwfKoreaState(panel.modelId,panel.product,panel.runUTC)}))
+.filter(panel=>panel.state!=='none');
+return found.find(panel=>panel.state==='ready') || found[0] || null;
 }
 
-function setEcmwfKoreaHires(hires){
-if(ecmwfKoreaHires===hires) return;
-ecmwfKoreaHires=hires;
-try{localStorage.setItem(ECMWF_SOURCE_KEY,hires?'hires':'kma');}catch(error){}
+function getEcmwfKoreaSourceState(){
+return getEcmwfKoreaSourcePanel()?.state || null;
+}
+
+function setEcmwfKoreaFine(fine){
+if(ecmwfKoreaFine===fine) return;
+ecmwfKoreaFine=fine;
+try{localStorage.setItem(ECMWF_SOURCE_KEY,fine?'fine':'low');}catch(error){}
 reloadForecastView();
 }
 
 function renderEcmwfSourceControls(){
 let wrap=document.getElementById('ecmwfSourceControls');
 if(!wrap) return;
-let state=getEcmwfKoreaSourceState();
-let signature=`${state}|${ecmwfKoreaHires}`;
+let panel=getEcmwfKoreaSourcePanel(),state=panel?.state || null;
+let kma=[0,12].includes(panel?.runUTC?.getUTCHours?.());
+let forecastHour=panel?Number(currentForecastList[Number(slider.value || 0)] || 0):0;
+let extension=!!panel && state!=='expired' && CDSPublicCharts.ecmwfExtension(panel.runUTC,forecastHour);
+let fineReady=state==='ready' && CDSPublicCharts.resolveKoreaHires({modelId:'ecmwf',product:panel.product,runUTC:panel.runUTC,forecastHour}).length>0;
+let fineShown=extension || (ecmwfKoreaFine && fineReady);
+let signature=[state,kma,extension,fineReady,fineShown].join('|');
 if(wrap.dataset.state===signature) return;
 wrap.dataset.state=signature;
 wrap.hidden=!state;
@@ -629,20 +730,20 @@ if(!state){
 wrap.replaceChildren();
 return;
 }
-let hiresShown=ecmwfKoreaHires && state==='ready';
-let reason={expired:'고해상도 그림은 최근 48시간 자료만 볼 수 있어요.',missing:'이 자료시각은 고해상도 그림이 아직 없어요.'}[state];
+let fineReason=fineReady || extension?'':{expired:'고해상도 그림은 최근 48시간 자료만 볼 수 있어요.',
+missing:'이 자료시각은 고해상도 그림이 아직 없어요.',ready:'이 예측시각은 고해상도 그림이 아직 없어요.'}[state];
+let lowReason=extension?'기상청 그림은 240시간까지만 있어요.':'';
 let group=document.createElement('div');
 group.className='trend-control-group';
 group.setAttribute('role','radiogroup');
 group.setAttribute('aria-label','ECMWF 한반도 이미지');
-[['kma','기상청(0.25°)',false],['hires','고해상도(0.1°)',true]].forEach(([value,label,hires])=>{
-let disabled=hires && state!=='ready';
+[['low',kma?'기상청(0.25°)':'저해상도(0.25°)',false,lowReason],['fine','고해상도(0.1°)',true,fineReason]].forEach(([value,label,fine,reason])=>{
 let option=document.createElement('label'),radio=document.createElement('input');
-option.className='trend-segment ecmwf-source-option'+(disabled?' is-disabled':'');
-if(disabled) option.dataset.tip=reason;
+option.className='trend-segment ecmwf-source-option'+(reason?' is-disabled':'');
+if(reason) option.dataset.tip=reason;
 radio.type='radio';radio.name='ecmwf-korea-source';radio.value=value;
-radio.checked=hires===hiresShown;radio.disabled=disabled;
-radio.onchange=()=>setEcmwfKoreaHires(hires);
+radio.checked=fine===fineShown;radio.disabled=!!reason;
+radio.onchange=()=>setEcmwfKoreaFine(fine);
 option.append(radio,document.createTextNode(label));
 group.append(option);
 });
