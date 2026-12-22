@@ -62,4 +62,33 @@ assert.equal(reloads,1);
 assert.equal(saved['cds.viewer.ecmwf-korea-grid'],'low');
 assert.equal(urls(24),null);
 assert.deepEqual([24,252].map(shown),['low','fine']);
+
+// 줄의 칸 누르기: 그 줄의 자료로 바꾸고 그 시각으로 간다. 그림이 없는 칸은 자료를 바꾸지 않는다.
+let charts=0;
+const states=['available','available','available','missing','loading'];
+Object.assign(context,{updateForecastLabel(){},updateChart:()=>{charts++;},isPanelGridMode:()=>false});
+context.forecastTimelineState={getLoadState:index=>states[index],clampIndex:index=>index};
+const pick=(source,index)=>context.pickEcmwfSource(source,index);
+assert.equal(pick('low',2),false,'Already on this row: only the time moves');
+assert.equal(pick('fine',2),false,'No 0.1 degree picture there');
+assert.equal(evaluate('ecmwfKoreaFine'),false);
+assert.equal(pick('fine',1),true);
+assert.equal(evaluate('ecmwfKoreaFine'),true);
+assert.equal(context.slider.value,'1');
+assert.equal(charts,1);
+assert.equal(context.getEcmwfRowState('low',1),'available','The KMA cells seen before the switch stay available');
+assert.equal(pick('low',4),false,'A hatched cell keeps the 0.1 degree choice');
+assert.equal(pick('low',1),true);
+assert.equal(saved['cds.viewer.ecmwf-korea-grid'],'low');
+assert.equal(charts,2);
+
+// 현재 위치의 노란색은 보이는 자료의 줄에만 있다.
+const appSource=fs.readFileSync(path.join(root,'app.js'),'utf8');
+vm.runInContext(appSource.match(/function isShownTimelineRow[\s\S]*?\n}\n/)[0],context);
+const yellow=index=>{context.slider.value=String(index);return ['low','fine'].filter(context.isShownTimelineRow);};
+assert.deepEqual([0,2,4].map(yellow),[['low'],['low'],['fine']]);
+assert.equal(pick('fine',0),true);
+assert.deepEqual([0,2,4].map(yellow),[['fine'],['low'],['fine']],'A lead without the chosen picture marks the row that is shown');
+assert.equal(context.isShownTimelineRow(null),true);
+
 console.log('ECMWF Korea: 0.1 degree default, per-lead fallback, two timeline rows and the saved choice passed');

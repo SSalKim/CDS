@@ -1650,7 +1650,8 @@ segments.forEach(seg=>{
 seg.classList.remove('hover-sync','hover-time-label','hover-lead-label');
 });
 
-if(!isHovering){
+// 두 자료의 줄: 현재 위치에 손을 올려도 노란색은 보이는 자료의 줄 하나만 남긴다.
+if(!isHovering || (list?.classList.contains('source-timeline-list') && Number(compareHoverIndex)===activeIndex)){
 return;
 }
 
@@ -1734,9 +1735,10 @@ let rows=[...forecastTimeline.querySelectorAll('.compare-timeline-row')];
 rows.forEach((row,rowIndex)=>{
 let isFirstRow=rowIndex===0;
 let isLastRow=rowIndex===rows.length-1;
+let isShownRow=!row.dataset?.source || isShownTimelineRow(row.dataset.source);
 
 row.querySelectorAll('.compare-segment').forEach(seg=>{
-let isActive=Number(seg.dataset.index)===activeIndex;
+let isActive=isShownRow && Number(seg.dataset.index)===activeIndex;
 seg.classList.toggle('active',isActive);
 seg.classList.remove('active-time-label','active-lead-label');
 

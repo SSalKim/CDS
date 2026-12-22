@@ -1622,6 +1622,7 @@ let rows=typeof hasEcmwfSourceRows==='function' && hasEcmwfSourceRows() ? ECMWF_
 // 두 줄이면 모델비교와 같은 줄 간격을 쓴다.
 if(rows.length>1){
 list.classList.remove('single-timeline-list');
+list.classList.add('source-timeline-list');
 forecastTimeline.classList.remove('single-timeline');
 }
 
@@ -1649,7 +1650,7 @@ let classes=[
 'forecast-segment',
 `state-${state}`
 ];
-if(i===activeIndex){
+if(i===activeIndex && isShownTimelineRow(source)){
 classes.push('active');
 if(rowIndex===0){classes.push('active-time-label');}
 if(rowIndex===rows.length-1){classes.push('active-lead-label');}
@@ -1663,7 +1664,7 @@ seg.dataset.lead=getForecastLeadLabel(i);
 setTimelineSegmentAvailability(seg,state);
 seg.onclick=()=>{
 focusTimelineForKeyboardControl();
-setForecastIndex(i);
+pickTimelineCell(source,i);
 };
 seg.onmouseenter=()=>setCompareHoverIndex(i);
 track.appendChild(seg);
@@ -1677,7 +1678,7 @@ track.appendChild(createCompareTimelineLabel('lead',activeIndex,count,activeFore
 }
 
 track.onmouseleave=()=>setCompareHoverIndex(null);
-bindForecastTimelinePointer(track);
+bindForecastTimelinePointer(track,source);
 
 row.appendChild(info);
 row.appendChild(track);
@@ -1739,43 +1740,53 @@ updateCompareTimelineActiveLabels();
 }
 
 
-function bindForecastTimelinePointer(track){
+// 두 자료를 한 줄씩 보여 줄 때는 지금 보이는 자료의 줄에만 현재 위치를 칠한다.
+function isShownTimelineRow(source){
 
-let dragging=false;
+return !source || isPanelGridMode() ||
+source===getShownEcmwfSource(getCurrentProduct(),getSelectedUTCDate(),Number(currentForecastList[Number(slider.value || 0)] || 0));
 
-function indexFromEvent(e){
-let rect=track.getBoundingClientRect();
-let x=Math.max(0,Math.min(e.clientX-rect.left,rect.width));
-let count=currentForecastList.length || 1;
-return Math.max(0,Math.min(count-1,Math.floor((x/rect.width)*count)));
 }
 
-function apply(e){
-setForecastIndex(indexFromEvent(e));
+
+// 줄의 칸을 고른다: 시각을 옮기고, 자료가 두 줄이면 누른 줄의 자료로 바꾼다.
+function pickTimelineCell(source,index){
+
+if(source && !slider.disabled && pickEcmwfSource(source,index)){
+return;
+}
+
+setForecastIndex(index);
+
+}
+
+
+// 끌기 상태는 타임라인 자체에 둔다: 끄는 도중 자료가 바뀌면 줄을 다시 그리므로 트랙은 사라진다.
+let timelineDrag=null;
+
+function bindForecastTimelinePointer(track,source=null){
+
+function apply(e,drag){
+let rect=(track.isConnected ? track : forecastTimeline.querySelector('.compare-track'))?.getBoundingClientRect();
+if(!rect?.width) return;
+let count=currentForecastList.length || 1;
+let x=Math.max(0,Math.min(e.clientX-rect.left,rect.width));
+let index=Math.max(0,Math.min(count-1,Math.floor((x/rect.width)*count)));
+if(drag.index===index) return;
+drag.index=index;
+pickTimelineCell(source,index);
 }
 
 track.onpointerdown=e=>{
 e.preventDefault();
 focusTimelineForKeyboardControl();
-dragging=true;
-track.setPointerCapture?.(e.pointerId);
-apply(e);
+timelineDrag={pointerId:e.pointerId,index:null};
+forecastTimeline.setPointerCapture?.(e.pointerId);
+forecastTimeline.onpointermove=move=>{
+if(timelineDrag?.pointerId===move.pointerId) apply(move,timelineDrag);
 };
-
-track.onpointermove=e=>{
-if(!dragging){
-return;
-}
-apply(e);
-};
-
-track.onpointerup=e=>{
-dragging=false;
-track.releasePointerCapture?.(e.pointerId);
-};
-
-track.onpointercancel=()=>{
-dragging=false;
+forecastTimeline.onpointerup=forecastTimeline.onpointercancel=()=>{timelineDrag=null;};
+apply(e,timelineDrag);
 };
 
 }

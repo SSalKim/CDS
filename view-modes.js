@@ -646,12 +646,26 @@ return !isPanelGridMode() && hasEcmwfTwoSources(currentModel,getCurrentProduct()
 
 function getEcmwfRowState(source,index){
 let product=getCurrentProduct(),runUTC=getSelectedUTCDate(),forecastHour=Number(currentForecastList[index] || 0);
-if(source===getShownEcmwfSource(product,runUTC,forecastHour)) return forecastTimelineState.getLoadState(index);
+if(source===getShownEcmwfSource(product,runUTC,forecastHour)){
+let loaded=forecastTimelineState.getLoadState(index);
+if(loaded!=='loading') return loaded;
+}
 let selection={modelId:'ecmwf',product,runUTC,forecastHour};
 if(source==='fine') return CDSPublicCharts.resolveKoreaHires(selection).length?'available':'missing';
 if(CDSPublicCharts.ecmwfExtension(runUTC,forecastHour)) return 'unsupported';
 if(isPublicChartModel('ecmwf',runUTC,forecastHour)) return CDSPublicCharts.resolveUrls(selection).length?'available':'missing';
-return ecmwfLowStates.get(forecastHour) || 'loading';
+return (getEcmwfLowContext()===ecmwfLowContext && ecmwfLowStates.get(forecastHour)) || 'loading';
+}
+
+function getEcmwfLowContext(){
+return [getCurrentProduct()?.id,getSelectedUTCDate().getTime()].join('|');
+}
+
+function useEcmwfLowContext(){
+let context=getEcmwfLowContext();
+if(context===ecmwfLowContext) return;
+ecmwfLowContext=context;
+ecmwfLowStates=new Map();
 }
 
 // 고해상도를 보는 동안 기상청 이미지가 나왔는지 확인한다(이미 나온 시각은 다시 확인하지 않는다).
@@ -659,13 +673,10 @@ async function probeEcmwfLowRow({imageRefreshToken=''}={}){
 if(!hasEcmwfSourceRows()) return;
 let product=getCurrentProduct(),runUTC=getSelectedUTCDate();
 if(isPublicChartModel('ecmwf',runUTC)) return;
-let context=[product.id,runUTC.getTime()].join('|');
-if(context!==ecmwfLowContext){
-ecmwfLowContext=context;
-ecmwfLowStates=new Map();
-}
+useEcmwfLowContext();
+let context=ecmwfLowContext;
 let seq=++ecmwfLowSeq,isCurrent=()=>seq===ecmwfLowSeq && document.visibilityState!=='hidden' &&
-hasEcmwfSourceRows() && context===[getCurrentProduct()?.id,getSelectedUTCDate().getTime()].join('|');
+hasEcmwfSourceRows() && context===getEcmwfLowContext();
 let hours=currentForecastList.map(Number).filter(hour=>!CDSPublicCharts.ecmwfExtension(runUTC,hour) &&
 getShownEcmwfSource(product,runUTC,hour)==='fine' && ecmwfLowStates.get(hour)!=='available');
 await CDSImagePipeline.runConcurrentRange({
@@ -706,10 +717,33 @@ function getEcmwfKoreaSourceState(){
 return getEcmwfKoreaSourcePanel()?.state || null;
 }
 
-function setEcmwfKoreaFine(fine){
-if(ecmwfKoreaFine===fine) return;
+function chooseEcmwfKoreaFine(fine){
+// 보고 있던 0.25도 그림의 확인 결과를 남겨, 자료를 바꿔도 그 줄의 칸이 다시 회색이 되지 않게 한다.
+if(fine && hasEcmwfSourceRows()){
+useEcmwfLowContext();
+currentForecastList.forEach((hour,index)=>{
+if(getShownEcmwfSource(getCurrentProduct(),getSelectedUTCDate(),Number(hour))==='low' &&
+forecastTimelineState.getLoadState(index)==='available') ecmwfLowStates.set(Number(hour),'available');
+});
+}
 ecmwfKoreaFine=fine;
 try{localStorage.setItem(ECMWF_SOURCE_KEY,fine?'fine':'low');}catch(error){}
+}
+
+// 타임라인 줄의 칸을 눌러 그 자료로 바꾼다. 그 시각에 그림이 없는 칸은 시각만 옮기도록 false를 돌려준다.
+function pickEcmwfSource(source,index){
+let fine=source==='fine';
+if(ecmwfKoreaFine===fine || ['missing','unsupported'].includes(getEcmwfRowState(source,index))) return false;
+chooseEcmwfKoreaFine(fine);
+slider.value=String(forecastTimelineState.clampIndex(index));
+updateForecastLabel();
+updateChart();
+return true;
+}
+
+function setEcmwfKoreaFine(fine){
+if(ecmwfKoreaFine===fine) return;
+chooseEcmwfKoreaFine(fine);
 reloadForecastView();
 }
 
