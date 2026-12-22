@@ -267,7 +267,7 @@ function drawCharts(){
     const seen=table.cell(model.id,region.id,product),made=P.daily(model.id,region.id,product,state.end).reduce((sum,value)=>sum+value,0),name=`${model.name} ${region.name} ${label}`;
     if(!seen)return h('td',h('span',{class:made?'cell-box unseen':'cell-box none',title:made?`${name}: 안 봄, 하루 ${made}장 만듦`:`${name}: 안 봄, 기상청 그림`},made?h('span.sr','안 봄'):'0'));
     const level=Math.pow(seen.total/most,.62),grids=[...seen.grids].map(([grid,total])=>`${grid} ${total}번`).join(', ');
-    return h('td',h('button.cell-box',{type:'button',class:'cell-box seen'+(level>.52?' dark':''),style:{'--level':String(.08+.92*level)},title:`${name}: ${seen.total}번, ${seen.people.size}명${grids?` (${grids})`:''}${made?`, 하루 ${made}장 만듦`:''}`,
+    return h('td',h('button.cell-box',{type:'button',class:'cell-box seen'+(level>.77?' dark':''),style:{'--level':String(.08+.92*level)},title:`${name}: ${seen.total}번, ${seen.people.size}명${grids?` (${grids})`:''}${made?`, 하루 ${made}장 만듦`:''}`,
       onclick:()=>openHistory({menu:'forecast',region:region.id,model_id:model.id,product_id:product,label})},number(seen.total)));
   };
   const body=table.regions.flatMap(region=>[h('tr.region',h('th',{colspan:9},region.name),h('td.sum',{colspan:2})),...[...region.products,...region.extra.map(([id,label])=>[id,SHORT.get(id)||label])].map(([product,label])=>{

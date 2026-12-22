@@ -53,7 +53,7 @@ async function tidy(page,name){
     return [...new Set(bad)].slice(0,12);
   });
   await page.screenshot({path:path.join(output,name+'.png'),fullPage:true});
-  if(process.env.CDS_PRINT_SCREENS){const image=await page.screenshot({type:'jpeg',quality:55,scale:name.startsWith('phone')?'device':'css',fullPage:true});console.log(`SCREEN ${name} ${image.toString('base64')}`);}
+  if(process.env.CDS_PRINT_SCREENS){const image=await page.screenshot({type:'jpeg',quality:80,scale:name.startsWith('phone')?'device':'css',fullPage:true});console.log(`SCREEN ${name} ${image.toString('base64')}`);}
   if(found.length)problems.push(name+': '+found.join(' ; '));
 }
 const problems=[],tab=(page,name)=>page.locator(`[data-tab=${name}]`).click();
