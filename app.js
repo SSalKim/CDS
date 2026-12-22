@@ -355,10 +355,12 @@ let affected=isPublicChartModel(currentModel,getSelectedUTCDate(),selectedHour) 
 panelsUsePublicCharts(panel=>isPublicChartModel(panel.modelId,panel.runUTC,getPanelLeadHour(panel,selectedHour))) ||
 (typeof CDSPublicCharts!=='undefined' && (CDSPublicCharts.isReplacementProduct?.(currentModel,getCurrentProduct()) ||
 panelsUsePublicCharts(panel=>CDSPublicCharts.isReplacementProduct?.(panel.modelId,panel.product)))) ||
-(ecmwfKoreaHires && getEcmwfKoreaSourceState()==='ready');
+(ecmwfKoreaFine && getEcmwfKoreaSourceState()==='ready');
 if(!affected){
 renderModels();
 renderEcmwfSourceControls();
+if(hasEcmwfSourceRows()) renderForecastTimeline();
+else if(isPanelGridMode() && getEcmwfKoreaSourceState()) probeCompareImageAvailability();
 return;
 }
 return reloadForecastView();
@@ -669,8 +671,14 @@ forecastHour=0,
 detailToken=null,
 requireDetailToken=true,
 checkAvailability=false,
-variant='normal'
+variant='normal',
+source=null
 }={}){
+
+if(typeof resolveEcmwfKoreaUrls==='function'){
+let chosen=resolveEcmwfKoreaUrls({modelId,product,runUTC,forecastHour,variant},source);
+if(chosen) return chosen;
+}
 
 if(isPublicChartModel(modelId,runUTC,forecastHour)){
 return CDSPublicCharts.resolveUrls({modelId,product,runUTC,forecastHour,variant});
@@ -679,11 +687,6 @@ return CDSPublicCharts.resolveUrls({modelId,product,runUTC,forecastHour,variant}
 if(typeof CDSPublicCharts!=='undefined' && CDSPublicCharts.supportsReplacement?.(modelId,product,runUTC)){
 let replacement=CDSPublicCharts.resolveUrls({modelId,product,runUTC,forecastHour,variant});
 if(replacement.length) return replacement;
-}
-
-if(typeof resolveChosenEcmwfKoreaUrls==='function'){
-let hires=resolveChosenEcmwfKoreaUrls({modelId,product,runUTC,forecastHour,variant});
-if(hires.length) return hires;
 }
 
 let resolvedPatterns=patterns ?? CDSChartUtils.getProductPatternsForDetail(
@@ -1613,22 +1616,32 @@ list.className='compare-timeline-list single-timeline-list';
 
 renderTimelineTopControls();
 
+compareHoverIndex=null;
+let activeForecastHour=currentForecastList[activeIndex] ?? 0;
+let rows=typeof hasEcmwfSourceRows==='function' && hasEcmwfSourceRows() ? ECMWF_SOURCE_ROWS : [[null,getModelTimelineLabel(currentModel)]];
+// 두 줄이면 모델비교와 같은 줄 간격을 쓴다.
+if(rows.length>1){
+list.classList.remove('single-timeline-list');
+forecastTimeline.classList.remove('single-timeline');
+}
+
+rows.forEach(([source,label],rowIndex)=>{
+
 let row=document.createElement('div');
-row.className='compare-timeline-row single-timeline-row';
+row.className=rows.length>1 ? 'compare-timeline-row' : 'compare-timeline-row single-timeline-row';
+if(source) row.dataset.source=source;
 
 let info=document.createElement('div');
 info.className='compare-row-info';
-info.innerHTML=`<div class="compare-row-model">${getModelTimelineLabel(currentModel)}</div>`;
-info.title=getModelDisplayLabel(currentModel);
+info.innerHTML=`<div class="compare-row-model">${label}</div>`;
+info.title=source ? label : getModelDisplayLabel(currentModel);
 
 let track=document.createElement('div');
 track.className='compare-track single-forecast-track';
 track.style.gridTemplateColumns=`repeat(${count}, minmax(4px, 1fr))`;
 
-compareHoverIndex=null;
-
 for(let i=0;i<count;i++){
-let state=forecastTimelineState.getLoadState(i);
+let state=source ? getEcmwfRowState(source,i) : forecastTimelineState.getLoadState(i);
 let seg=document.createElement('button');
 seg.type='button';
 let classes=[
@@ -1637,7 +1650,9 @@ let classes=[
 `state-${state}`
 ];
 if(i===activeIndex){
-classes.push('active','active-time-label','active-lead-label');
+classes.push('active');
+if(rowIndex===0){classes.push('active-time-label');}
+if(rowIndex===rows.length-1){classes.push('active-lead-label');}
 }
 if(i===0){classes.push('edge-start');}
 if(i===count-1){classes.push('edge-end');}
@@ -1654,13 +1669,12 @@ seg.onmouseenter=()=>setCompareHoverIndex(i);
 track.appendChild(seg);
 }
 
-let activeForecastHour=currentForecastList[activeIndex] ?? 0;
-track.appendChild(
-createCompareTimelineLabel('time',activeIndex,count,activeForecastHour)
-);
-track.appendChild(
-createCompareTimelineLabel('lead',activeIndex,count,activeForecastHour)
-);
+if(rowIndex===0){
+track.appendChild(createCompareTimelineLabel('time',activeIndex,count,activeForecastHour));
+}
+if(rowIndex===rows.length-1){
+track.appendChild(createCompareTimelineLabel('lead',activeIndex,count,activeForecastHour));
+}
 
 track.onmouseleave=()=>setCompareHoverIndex(null);
 bindForecastTimelinePointer(track);
@@ -1668,7 +1682,14 @@ bindForecastTimelinePointer(track);
 row.appendChild(info);
 row.appendChild(track);
 list.appendChild(row);
+
+});
+
 forecastTimeline.appendChild(list);
+if(rows.length>1){
+syncCompareRowLabelWidth(list,rows.map(([,timelineLabel])=>({timelineLabel})));
+markShownEcmwfRow();
+}
 
 }
 
@@ -1679,13 +1700,10 @@ if(!forecastTimeline){
 return;
 }
 
-let seg=forecastTimeline.querySelector(`.forecast-segment[data-index="${index}"]`) || forecastTimeline.querySelector(`.compare-segment[data-index="${index}"]`);
-
-if(!seg){
-return;
-}
-
-setTimelineSegmentAvailability(seg,forecastTimelineState.getLoadState(index));
+forecastTimeline.querySelectorAll(`.forecast-segment[data-index="${index}"],.compare-segment[data-index="${index}"]`).forEach(seg=>{
+let source=seg.closest?.('[data-source]')?.dataset.source;
+setTimelineSegmentAvailability(seg,source ? getEcmwfRowState(source,index) : forecastTimelineState.getLoadState(index));
+});
 
 }
 
@@ -2225,6 +2243,7 @@ return;
 }
 
 displayCurrentForecastImage();
+if(typeof probeEcmwfLowRow==='function') probeEcmwfLowRow();
 
 }
 
@@ -2471,6 +2490,7 @@ return true;
 if(isCurrent() && newlyAvailable.has(Number(slider.value || 0))){
 await displayCurrentForecastImage();
 }
+if(isCurrent() && typeof probeEcmwfLowRow==='function') await probeEcmwfLowRow({imageRefreshToken});
 return newlyAvailable.size>0;
 }
 
