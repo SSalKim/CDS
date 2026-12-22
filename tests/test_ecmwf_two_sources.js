@@ -52,17 +52,22 @@ run=run06;
 assert.deepEqual([1,2,3].map(index=>context.getEcmwfRowState('low',index)),['available','loaded2','loaded3'],'06/18Z reads our own index');
 run=run00;
 
-const panels=context.splitEcmwfTimelinePanels([{key:'ecmwf',kind:'model',modelId:'ecmwf',product,runUTC:run},
-  {key:'gfs',kind:'model',modelId:'gfs',product,runUTC:run},{key:'o1',kind:'overview',modelId:'ecmwf',product,runUTC:run}]);
-assert.deepEqual([...panels.map(panel=>panel.key)],['ecmwf@low','ecmwf@fine','gfs','o1']);
-assert.deepEqual([...panels.slice(0,2).map(panel=>panel.timelineLabel)],['ECMWF 0.25°','ECMWF 0.1°']);
-assert.equal(context.getPanelTimelineKey({key:'ecmwf',kind:'model',modelId:'ecmwf',product,runUTC:run},48),'ecmwf@low');
+// 모델비교는 ECMWF 한 줄이고, 이름은 지금 시각에 보이는 자료를 따른다.
+const twoSource={key:'ecmwf',kind:'model',modelId:'ecmwf',product,runUTC:run,timelineLabel:'ECMWF'};
+const rows=index=>{context.slider.value=String(index);return [...context.nameEcmwfTimelinePanels([twoSource,
+  {...twoSource,key:'gfs',modelId:'gfs',timelineLabel:'GFS'},{...twoSource,product:asia},{...twoSource,key:'o1',kind:'overview'}])];};
+assert.deepEqual(rows(1).map(panel=>[panel.key,panel.timelineLabel,!!panel.twoSources]),
+  [['ecmwf','ECMWF 0.1°',true],['gfs','GFS',false],['ecmwf','ECMWF',false],['o1','ECMWF',false]]);
+assert.equal(rows(2)[0].timelineLabel,'ECMWF 0.25°','A lead without it is named after the picture shown');
+assert.equal(rows(1)[0].source,undefined,'The row checks the picture that will be shown, stand-ins included');
 
 context.setEcmwfKoreaFine(false);
 assert.equal(reloads,1);
 assert.deepEqual(saved,{},'The choice is not kept for the next visit');
 assert.equal(urls(24),null);
 assert.deepEqual([24,252].map(shown),['low','fine']);
+assert.deepEqual([1,4].map(index=>rows(index)[0].timelineLabel),['ECMWF 0.25°','ECMWF 0.1°']);
+context.slider.value='1';
 
 // 줄의 칸 누르기: 그 줄의 자료로 바꾸고 그 시각으로 간다. 그림이 없는 칸은 자료를 바꾸지 않는다.
 let charts=0;
@@ -94,10 +99,12 @@ assert.equal(context.isShownTimelineRow(null),true);
 
 // 고른 0.25도는 ECMWF 한반도를 보는 동안만 남는다: 사이클을 바꿔도 그대로, 다른 모델에 다녀오면 0.1도.
 const wrap={dataset:{},replaceChildren(){}};
-const node=()=>({dataset:{},setAttribute(){},append(){}});
+const texts=[];
+const node=()=>({dataset:{},setAttribute(){},append(...children){texts.push(...children.filter(child=>typeof child==='string'));}});
 context.document={getElementById:()=>wrap,createElement:node,createTextNode:node};
 assert.equal(pick('low',1),true);
 context.renderEcmwfSourceControls();
+assert(texts.includes('ECMWF 모델 생산 안내') && texts.includes('252~360'),'The ? button lists what is made');
 run=run06;
 context.renderEcmwfSourceControls();
 assert.equal(evaluate('ecmwfKoreaFine'),false,'Another cycle keeps the choice');

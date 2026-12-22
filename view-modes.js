@@ -590,7 +590,8 @@ return section;
 */
 /*
 ECMWF 한반도는 격자가 다른 두 이미지가 있다: 0.25도(00/12Z 기상청, 06/18Z 자체 생산)와 0.1도(자체 생산).
-기본은 고해상도(0.1도)이고, 그 시각에 없으면 0.25도를 쓴다. 타임라인은 자료마다 한 줄씩 보여 준다.
+기본은 고해상도(0.1도)이고, 그 시각에 없으면 0.25도를 쓴다. 기본 화면의 타임라인은 자료마다 한 줄씩 보여 주고,
+모델비교는 고른 자료 한 줄만 보여 준다.
 예측경향은 이전 cycle에 고해상도가 없으므로 늘 0.25도를 쓴다.
 */
 const ECMWF_SOURCE_ROWS=[['low','ECMWF 0.25°'],['fine','ECMWF 0.1°']];
@@ -603,7 +604,7 @@ return modelId==='ecmwf' && currentMainMenu==='forecast' && !trendMode && typeof
 ?CDSPublicCharts.koreaHiresState(product,runUTC):'none';
 }
 
-// 두 자료를 한 줄씩 보여 줄 선택인지.
+// 고를 자료가 둘인 선택인지.
 function hasEcmwfTwoSources(modelId,product,runUTC){
 return ['ready','missing'].includes(getEcmwfKoreaState(modelId,product,runUTC));
 }
@@ -631,15 +632,16 @@ let shown=getShownEcmwfSource(product,runUTC,Number(forecastHour) || 0);
 return {token:shown==='fine'?'0p1':'0p25',label:ECMWF_SOURCE_ROWS.find(([source])=>source===shown)[1]};
 }
 
-function splitEcmwfTimelinePanels(panels){
-return panels.flatMap(panel=>panel.kind==='model' && hasEcmwfTwoSources(panel.modelId,panel.product,panel.runUTC)
-?ECMWF_SOURCE_ROWS.map(([source,label])=>({...panel,key:`${panel.key}@${source}`,source,label,timelineLabel:label})):[panel]);
+// 모델비교의 ECMWF 한반도 줄은 하나이고, 이름은 지금 보이는 자료를 따른다. 고른 자료가 없는 시각은 다른 자료가 나오므로
+// 칸의 상태도 실제로 나올 그림을 따른다(고른 자료만 따로 확인하지 않는다).
+function getShownEcmwfLabel(product,runUTC){
+let source=getShownEcmwfSource(product,runUTC,Number(currentForecastList[Number(slider.value || 0)] || 0));
+return ECMWF_SOURCE_ROWS.find(([row])=>row===source)[1];
 }
 
-// 칸에 보이는 이미지가 어느 타임라인 줄의 것인지.
-function getPanelTimelineKey(panel,forecastHour){
-return panel.kind==='model' && !panel.source && hasEcmwfTwoSources(panel.modelId,panel.product,panel.runUTC)
-?`${panel.key}@${getShownEcmwfSource(panel.product,panel.runUTC,forecastHour)}`:panel.key;
+function nameEcmwfTimelinePanels(panels){
+return panels.map(panel=>panel.kind==='model' && hasEcmwfTwoSources(panel.modelId,panel.product,panel.runUTC)
+?{...panel,twoSources:true,timelineLabel:getShownEcmwfLabel(panel.product,panel.runUTC),widestTimelineLabel:ECMWF_SOURCE_ROWS[0][1]}:panel);
 }
 
 // 기본 화면의 두 줄. 보이는 자료는 불러온 결과를, 다른 자료는 공개 색인이나 기상청 이미지 확인 결과를 쓴다.
@@ -702,13 +704,15 @@ return true;
 });
 }
 
-// 지금 보이는 자료의 줄 이름만 진하게 둔다.
+// 두 줄이면 지금 보이는 자료의 줄 이름만 진하게 두고, 모델비교의 한 줄이면 이름을 보이는 자료로 바꾼다.
 function markShownEcmwfRow(){
-let forecastHour=Number(currentForecastList[Number(slider.value || 0)] || 0),product=null;
+let runUTC=getSelectedUTCDate();
 forecastTimeline?.querySelectorAll('.compare-timeline-row[data-source]').forEach(row=>{
-product=product || (isPanelGridMode()?getCompareProductForModel('ecmwf'):getCurrentProduct());
-row.classList.toggle('is-other-source',row.dataset.source!==getShownEcmwfSource(product,getSelectedUTCDate(),forecastHour));
+row.classList.toggle('is-other-source',row.dataset.source!==
+getShownEcmwfSource(getCurrentProduct(),runUTC,Number(currentForecastList[Number(slider.value || 0)] || 0)));
 });
+let name=forecastTimeline?.querySelector('.compare-timeline-row[data-two-sources] .compare-row-model');
+if(name) name.textContent=getShownEcmwfLabel(getCompareProductForModel('ecmwf'),runUTC);
 }
 
 // 지금 화면의 ECMWF 한반도 이미지 상태: null(고를 것이 없음), 'expired', 'missing', 'ready'.
@@ -788,7 +792,59 @@ radio.onchange=()=>setEcmwfKoreaFine(fine);
 option.append(radio,document.createTextNode(label));
 group.append(option);
 });
+let tip=document.createElement('span');
+tip.className='trend-help-tip ecmwf-help-tip';
+fillEcmwfHelpTip(tip);
+group.append(makeHelpButton('ECMWF 모델 생산 안내',tip));
 wrap.replaceChildren(group);
+}
+
+// 물음표 버튼의 생산 안내. 한 묶음 안에서 앞줄과 같은 시각은 비워 둔다.
+const ECMWF_PRODUCTION_GUIDE=[
+['기본예상도(아시아)',[
+['00/12Z','0.25°','000~240','기상청'],
+['00/12Z','0.25°','252~360','자체생산'],
+['06/18Z','0.25°','000~144','자체생산']]],
+['기본예상도(한반도)',[
+['00/12Z','0.25°','000~240','기상청'],
+['00/12Z','0.1°','000~360','자체생산'],
+['06/18Z','0.25°','000~144','자체생산'],
+['06/18Z','0.1°','000~144','자체생산']]]
+];
+
+function fillEcmwfHelpTip(tip){
+let make=(tag,className,...children)=>{
+let element=document.createElement(tag);
+if(className) element.className=className;
+element.append(...children);
+return element;
+};
+let row=(cells,tag='td',className='')=>make('tr',className,...cells.map(text=>make(tag,'',text)));
+let table=make('table','',make('thead','',row(['시각','해상도','예측시간(h)','자료'],'th')));
+for(let [area,rows] of ECMWF_PRODUCTION_GUIDE){
+let title=make('th','',area);
+title.colSpan=4;
+table.append(make('tbody','',make('tr','ecmwf-help-area',title),...rows.map(([time,...cells],index)=>{
+let repeated=rows[index-1]?.[0]===time;
+return row([repeated?'':time,...cells],'td',index && !repeated?'ecmwf-help-next':'');
+})));
+}
+tip.append(make('strong','ecmwf-help-title','ECMWF 모델 생산 안내'),table);
+}
+
+// 버튼 묶음 끝의 ? 버튼. 마우스를 올리거나 누르면 설명이 뜬다.
+function makeHelpButton(label,tip){
+let help=document.createElement('button');
+help.type='button';
+help.className='trend-segment trend-help';
+let mark=document.createElement('span');
+mark.className='trend-help-mark';
+mark.textContent='?';
+mark.setAttribute('aria-hidden','true');
+help.setAttribute('aria-label',label);
+tip.setAttribute('role','tooltip');
+help.append(mark,tip);
+return help;
 }
 
 function renderTrendControls(){
@@ -859,23 +915,12 @@ next.type='button';next.className='trend-segment trend-step';next.textContent='�
 next.dataset.tip='다음 비교시점';next.setAttribute('aria-label','다음 비교시점');
 next.onclick=()=>stepTrendValidTime(1);
 
-let help=document.createElement('button');
-help.type='button';
-help.className='trend-segment trend-help';
-let mark=document.createElement('span');
-mark.className='trend-help-mark';
-mark.textContent='?';
-mark.setAttribute('aria-hidden','true');
-help.appendChild(mark);
-help.setAttribute('aria-label','예측경향 설명');
 let tip=document.createElement('span');
 tip.className='trend-help-tip';
-tip.setAttribute('role','tooltip');
 fillTrendHelpTip(tip);
 tip.setAttribute('aria-label',getTrendHelpText());
-help.appendChild(tip);
 
-group.append(prev,valid,next,help);
+group.append(prev,valid,next,makeHelpButton('예측경향 설명',tip));
 wrap.appendChild(group);
 }
 

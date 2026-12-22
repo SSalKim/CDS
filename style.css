@@ -6982,8 +6982,19 @@ select option.unsupported-option{
 .trend-help-tip{white-space:nowrap;}
 .trend-help-line{display:block;}
 .trend-help-time{color:#1d4ed8;font-weight:800;}
+/* ECMWF 모델 생산 안내 표 */
+.ecmwf-help-tip{max-width:none;padding:10px 12px;font-variant-numeric:tabular-nums;}
+.ecmwf-help-title{display:block;margin-bottom:4px;font-size:12px;font-weight:800;}
+.ecmwf-help-tip table{border-collapse:collapse;}
+.ecmwf-help-tip th,.ecmwf-help-tip td{padding:2px 14px 2px 0;text-align:left;font-weight:600;}
+.ecmwf-help-tip tr>:last-child{padding-right:0;}
+.ecmwf-help-tip thead th{color:#64748b;}
+.ecmwf-help-tip .ecmwf-help-area th{padding-top:7px;border-bottom:1px solid #cbd5e1;color:#1d4ed8;font-weight:800;}
+.ecmwf-help-tip .ecmwf-help-next td{border-top:1px solid #eaf0f6;}
 @media (max-width: 700px) and (orientation: portrait){
   .app-shell .trend-help-tip{white-space:normal;}
+  /* 표는 길어서 버튼 아래에 두면 화면 밖으로 잘린다. */
+  .app-shell .ecmwf-help-tip{top:auto;bottom:calc(100% + 6px);white-space:nowrap;}
 }
 
 /* 분석 모드: 기본·모델비교·종합분석·예측경향 중 하나를 고르는 묶음(흰 목록 + 고른 칸 파란 강조선) */
