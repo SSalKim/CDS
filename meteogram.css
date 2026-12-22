@@ -106,10 +106,17 @@ h1,h2,p{margin:0;font-size:inherit;font-weight:inherit;}
 .mg-model i{display:inline-block;height:3px;vertical-align:middle;}
 .mg-model[aria-pressed="false"]{opacity:.34;}
 .mg-columns .mg-model{width:100%;}
+.mg-columns .mg-full{margin-right:20px;}
 .mg-columns .mg-model i{display:block;width:100%;margin-bottom:6px;}
 .mg-model:focus-visible,.mg-all:focus-visible,.mg-button:focus-visible,.mg-link:focus-visible,.mg-fold:focus-visible,summary:focus-visible{outline:2px solid currentColor;outline-offset:2px;}
+/* 모델 켜고 끄기: 얇은 네모 안에 채운 네모(12-22 사용자). 아래 요소 칸과 같은 초록. */
+.mg-box{position:absolute;right:0;bottom:3px;width:13px;height:13px;border:1px solid #a9b2b7;background:#fff;}
+.mg-model[aria-pressed="true"] .mg-box{border-color:var(--mg-key);background:var(--mg-key);box-shadow:inset 0 0 0 2px #fff;}
+.mg-model:hover .mg-box{border-color:var(--mg-key);}
+.mg-grid-cards .mg-model[aria-pressed="false"]{opacity:1;}
+.mg-grid-cards .mg-model[aria-pressed="false"]>:not(.mg-box){opacity:.34;}
 /* 생산중: 천천히 도는 작은 고리(12-22 사용자: 너무 눈에 띄지 않게) */
-.mg-making{position:absolute;top:14px;right:0;width:11px;height:11px;border:1.5px solid #cfd5d8;border-top-color:#8b959b;border-radius:50%;animation:mg-making 3.2s linear infinite;}
+.mg-making{position:absolute;margin:5px 0 0 6px;width:10px;height:10px;border:1.5px solid #cfd5d8;border-top-color:#8b959b;border-radius:50%;animation:mg-making 3.2s linear infinite;}
 .mg-making::before{content:'';position:absolute;top:-8px;left:-8px;width:24px;height:24px;}
 @keyframes mg-making{to{transform:rotate(360deg);}}
 @media (prefers-reduced-motion:reduce){.mg-making{animation:none;}}
@@ -118,6 +125,8 @@ h1,h2,p{margin:0;font-size:inherit;font-weight:inherit;}
 @media (max-width:1500px){
 .mg-grid-cards table{font-size:12.5px;}
 .mg-grid-cards th,.mg-grid-cards td{padding-right:10px;}
+.mg-columns tr>:first-child{width:124px;}
+.mg-making{width:8px;height:8px;margin:6px 0 0 3px;}
 }
 
 .mg-opts{margin-top:4px;padding:8px 0 10px;border-top:1px solid #d5dadc;font-size:13.5px;line-height:27px;}
@@ -241,7 +250,7 @@ h1,h2,p{margin:0;font-size:inherit;font-weight:inherit;}
 /* 모델: 색 막대와 이름만 한 줄로 */
 .mg-grid-cards{order:8;grid-column:1 / 3;margin-top:12px;overflow:visible;}
 .mg-columns,.mg-columns thead{display:block;}
-.mg-columns tbody,.mg-columns thead th:first-child,.mg-columns .mg-making{display:none;}
+.mg-columns tbody,.mg-columns thead th:first-child,.mg-columns .mg-box{display:none;}
 .mg-columns tr{display:flex;justify-content:space-between;gap:6px;overflow-x:auto;scrollbar-width:none;}
 .mg-columns thead th{display:block;width:auto;height:auto;padding:0;}
 .mg-columns .mg-model{width:auto;margin:0;padding:2px 0 6px;font-size:12px;font-weight:600;line-height:1.4;letter-spacing:-.02em;}
@@ -259,7 +268,10 @@ h1,h2,p{margin:0;font-size:inherit;font-weight:inherit;}
 .mg-rows tbody tr:first-child>*{border-top:1px solid var(--mg-rule);}
 .mg-rows .mg-model{font-size:13.5px;line-height:35px;}
 .mg-rows .mg-model i{width:14px;margin-right:8px;}
-.mg-rows .mg-making{position:static;display:inline-block;margin-left:7px;vertical-align:-1px;}
+.mg-rows .mg-model span{display:inline-block;min-width:53px;}
+.mg-rows .mg-box{position:static;display:inline-block;margin-left:6px;vertical-align:-2px;}
+.mg-rows td:nth-child(2){padding-right:12px;}
+.mg-rows .mg-making{margin-top:6px;}
 #meteogramApp .open .mg-opts{order:7;grid-column:1 / 3;display:block;margin:14px 0 0;padding:0;font-size:14.5px;border-top:1px solid var(--mg-rule);}
 #meteogramApp .open .mg-opts .mg-group{display:block;margin:18px 0 0;}
 .mg-opts .mg-group-name,.open .mg-label{display:block;margin:0 0 4px;font-size:12px;line-height:1.4;}

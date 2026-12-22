@@ -1683,7 +1683,7 @@ if(!entry || entry.complete!==false || Object.keys(cycles).some(cycle=>cycle>s.c
 return Date.now()-Date.parse(entry.updated_at)<6*HOUR;
 }
 
-/* 모델마다 받은 시간·격자 위경도·고도. 관측 지점 고도는 소수 둘째 자리까지, 모델 격자는 정수로 적는다(12-22 사용자). */
+/* 모델마다 생산시각과 받은 예측시간·격자 위경도·해발고도. 관측 지점 고도는 소수 둘째 자리까지, 모델 격자는 정수로 적는다(12-22 사용자). */
 function cardOf(model,s,station){
 const info=infoOf(model),card={model,info,on:!state.off.has(model),making:isMaking(model,s)};
 const place=(lat,lon)=>Number.isFinite(lat) && Number.isFinite(lon)?`${lat.toFixed(3)}N ${lon.toFixed(3)}E`:'-';
@@ -1706,15 +1706,22 @@ const station=state.location&&state.location.type==='station'?state.stationById.
 const cards=cardModels().map(model=>cardOf(model,by.get(model),station));
 const cycles=new Set(cards.filter(card=>card.cycle).map(card=>card.cycle));
 const same=cycles.size===1?[...cycles][0]:'';
-const timeOf=card=>card.missing?escapeHtml(card.missing):(same||!card.cycle?'':`${card.cycle.slice(6,8)}일 ${card.cycle.slice(8)}Z `)+card.time;
-const button=(card,names)=>`<button type="button" class="mg-model" data-model="${escapeHtml(card.model)}" aria-pressed="${card.on}" title="${card.on?'끄기':'켜기'}"><i style="background:${card.info.color}"></i>${names}${card.making?'<em class="mg-making" role="img" aria-label="생산중" data-tip="생산중" title=""></em>':''}</button>`;
+// 생산중 고리는 예측시간 바로 뒤에 자리를 차지하지 않고 붙어, 생기거나 사라져도 글자가 밀리지 않는다.
+const timeOf=card=>(card.missing?escapeHtml(card.missing):(same||!card.cycle?'':`${card.cycle.slice(6,8)}일 ${card.cycle.slice(8)}Z `)+card.time)+
+(card.making?'<em class="mg-making" role="img" aria-label="생산중" data-tip="생산중"></em>':'');
+const button=(card,names)=>`<button type="button" class="mg-model" data-model="${escapeHtml(card.model)}" aria-pressed="${card.on}" title="${card.on?'끄기':'켜기'}"><i style="background:${card.info.color}"></i>${names}<em class="mg-box" aria-hidden="true"></em></button>`;
 const off=card=>card.on?'':' class="off"';
 const all='모델<button type="button" class="mg-all" data-all="on">전체</button><button type="button" class="mg-all" data-all="off">해제</button>';
 const row=(name,value)=>`<tr><th>${name}</th>${cards.map(card=>`<td${off(card)}>${value(card)}</td>`).join('')}</tr>`;
+// 표를 새로 그려도 키보드로 고르던 모델에 초점을 남긴다.
+const focused=ui.gridCards.contains(document.activeElement)?document.activeElement:null;
+const again=focused&&(focused.dataset.model?`[data-model="${focused.dataset.model}"]`:`[data-all="${focused.dataset.all}"]`);
+const table=focused&&(focused.closest('.mg-rows')?'.mg-rows ':'.mg-columns ');
 ui.gridCards.innerHTML=`<table class="mg-columns"><thead><tr><th>${all}</th>${cards.map(card=>`<th${off(card)}>${button(card,`<span class="mg-full">${escapeHtml(card.info.name)}</span><span class="mg-brief">${escapeHtml(card.info.short)}</span>`)}</th>`).join('')}</tr></thead><tbody>${
-row(same?`${Number(same.slice(4,6))}월 ${Number(same.slice(6,8))}일 ${same.slice(8)} UTC부터`:'받은 시간',timeOf)}${row('격자 위경도',card=>card.place)}${row('고도',card=>card.height)}</tbody></table>
-<table class="mg-rows"><thead><tr><th>${all}</th><th>받은 시간</th><th>격자 위경도</th><th>고도</th></tr></thead><tbody>${
-cards.map(card=>`<tr${off(card)}><th>${button(card,`<span>${escapeHtml(card.info.name)}</span>`)}</th><td>${timeOf(card)}</td><td>${card.place}</td><td>${card.height}</td></tr>`).join('')}</tbody></table>`;
+row(same?`${Number(same.slice(4,6))}월 ${Number(same.slice(6,8))}일 ${same.slice(8)} UTC부터`:'모델 생산시각',timeOf)}${row('격자 위경도',card=>card.place)}${row('해발고도',card=>card.height)}</tbody></table>
+<table class="mg-rows"><thead><tr><th>${all}</th><th>모델 생산시각</th><th>격자 위경도</th><th>해발고도</th></tr></thead><tbody>${
+cards.map(card=>`<tr${off(card)}><th>${button(card,`<span>${escapeHtml(card.info.short)}</span>`)}</th><td>${timeOf(card)}</td><td>${card.place}</td><td>${card.height}</td></tr>`).join('')}</tbody></table>`;
+if(again) ui.gridCards.querySelector(table+again)?.focus();
 }
 
 function renderFooter(){
