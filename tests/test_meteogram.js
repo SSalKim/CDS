@@ -339,3 +339,18 @@ test('WeatherNext 3 is off for everyone until sharing is allowed',()=>{
   const page=fs.readFileSync(path.join(__dirname,'..','meteogram.js'),'utf8');
   assert.match(page,/const WN3_PUBLIC=false;/);
 });
+
+test('station fit with WeatherNext 3: its own ranking once ready, the usual one until then',()=>{
+  const file=core.buildSample(Date.UTC(2026,11,22)).get('verify/stations.json');
+  const before=JSON.stringify(file);
+  const rank=order=>({t2m:{order,score:[1,2],near:[1,0]}});
+  const guest=ready=>({format:1,min_days:14,groups:{d1_3:{leads:[6,72],models:['aifs','weathernext'],days:14,ready},d4_7:{leads:[78,168],models:[],days:3,ready:false}},
+    stations:ready?{'47108':{d1_3:rank(['weathernext','aifs'])}}:{}});
+  assert.equal(core.fitWithGuest(file,null),file);
+  assert.equal(core.fitWithGuest(null,guest(true)),null);
+  assert.equal(core.fitWithGuest(file,guest(false)),file);
+  const [near,middle]=core.stationFit(core.fitWithGuest(file,guest(true)),'47108');
+  assert.deepEqual(near.elements,{t2m:{best:'weathernext',second:null}});
+  assert.deepEqual(middle,core.stationFit(file,'47108')[1]);
+  assert.equal(JSON.stringify(file),before);
+});
