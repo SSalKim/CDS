@@ -216,7 +216,7 @@ test('12-21 additions: wet bulb, snow ratio parity, accumulation, multi-model ex
   assert.ok(Math.abs(core.snowDepth(3, -2, 90, -10, 3) - 3 * (-3.738 * Math.log(3) + 20.784) / 10) < 1e-9);
   assert.strictEqual(core.snowDepth(3, 3, 95, -3, 3), 0);
   // Hourly leads are summed into 3 h windows; T850 every 3 h is interpolated where missing.
-  const w = core.snowWindows([0, 1, 2, 3, 6], [0, 1, 1, 1, 2], [-2, -2, -2, -2, -2], [-3, -3, -3, -3, -3], [-10, null, null, -10, null]);
+  const w = core.snowWindows('2026122100', [0, 1, 2, 3, 6], [0, 1, 1, 1, 2], [-2, -2, -2, -2, -2], [-3, -3, -3, -3, -3], [-10, null, null, -10, null]);
   assert.deepStrictEqual(w.leads, [0, 3, 6]);
   assert.ok(w.values[1] > 0);
   assert.strictEqual(w.values[2], null); // no T850 after +3 h
@@ -244,6 +244,44 @@ test('between leads: the value on the line, none outside the forecast or across 
   assert.equal(at(24),null);    // 18 h gap: the line breaks
   assert.deepEqual([at(-1),at(37)],[null,null]);
   assert.equal(core.leadsAround([],0,()=>true,12*H),null);
+});
+
+test('snow follows the charts: KMA display windows from the cutover cycle, 3 h-equivalent before it',()=>{
+  const cycle=core.KMA_SNOW_WINDOW_CUTOVER,old='2026122206';
+  assert.deepEqual([core.kmaSnowWindow(old),core.kmaSnowWindow(cycle),core.kmaSnowWindow(null)],[false,true,false]);
+  const leads=[],precip=[],t=[],td=[],t850=[];
+  for(let lead=0;lead<=120;lead+=3){
+    leads.push(lead);precip.push(lead?1+lead%9/10:0);t.push(-4+5*Math.sin(lead/17));td.push(-6+5*Math.sin(lead/17));t850.push(-8+4*Math.cos(lead/23));
+  }
+  const at=lead=>lead/3;
+  const rain=(a,b)=>leads.reduce((sum,lead,k)=>lead>a && lead<=b?sum+precip[k]:sum,0);
+  const depth=(a,b,hours)=>core.snowDepth(rain(a,b),t[at(b)],core.relativeHumidity(t[at(b)],td[at(b)]),t850[at(b)],hours);
+  const snow=core.snowWindows(cycle,leads,precip,t,td,t850);
+  assert.deepEqual(snow.leads,[...Array.from({length:29},(_,k)=>3*k),90,96,102,108,114,120]);
+  const value=lead=>snow.values[snow.leads.indexOf(lead)];
+  assert.equal(value(84),depth(81,84,null));
+  assert.equal(value(90),depth(84,90,null));
+  for(const end of [108,120]) assert.ok(Math.abs(value(end-6)+value(end)-depth(end-12,end,null))<1e-9);
+  // The two 6 h bars of a 12 h window add up to the chart's window.
+  const bars=core.precipBars(cycle,snow.leads,snow.values,6);
+  assert.equal(bars.length,20);
+  assert.ok(bars.every(bar=>bar.value!==null));
+  const before=core.snowWindows(old,leads,precip,t,td,t850);
+  assert.equal(before.leads.length,leads.length);
+  assert.equal(before.values[at(90)],depth(87,90,3));
+  // Without scaling 12 mm in 12 h gives less snow than the same rate over 3 h.
+  assert.ok(core.snowDepth(12,-3,80,-10,null)<core.snowDepth(12,-3,80,-10,12));
+});
+
+test('a 12 h window puts its snow in the half that could snow',()=>{
+  const cycle=core.KMA_SNOW_WINDOW_CUTOVER;
+  const run=(t102,precip)=>core.snowWindows(cycle,[96,102,108],[null,...precip],[-2,t102,-2],[-4,t102-2,-4],[-10,-10,-10]).values;
+  const total=core.snowDepth(8,-2,core.relativeHumidity(-2,-4),-10,null);
+  assert.deepEqual(run(8,[6,2]),[0,0,total]); // rain first, snow after
+  const both=run(-1,[6,2]);
+  assert.ok(Math.abs(both[1]-total*0.75)<1e-9 && Math.abs(both[2]-total*0.25)<1e-9);
+  assert.deepEqual(run(-1,[0,0]),[0,0,0]);
+  assert.deepEqual(run(-1,[null,2]),[0,null,null]);
 });
 
 test('observed sums start with the forecast: the bars before it are left out',()=>{
@@ -380,7 +418,7 @@ test('Open-Meteo answer becomes hourly leads; lead 0 belongs to an earlier run a
   assert.equal(bars.length,60);
   assert.ok(bars.every(bar=>bar.value===3));
   // 850 hPa 기온이 없으면 적설은 0이 아니라 빈 값
-  const snow=core.snowWindows(leads,values.precip,values.t2m,values.td2m,values.t850);
+  const snow=core.snowWindows(cycle,leads,values.precip,values.t2m,values.td2m,values.t850);
   assert.ok(core.precipBars(cycle,snow.leads,snow.values,6).every(bar=>bar.value===null));
 });
 
