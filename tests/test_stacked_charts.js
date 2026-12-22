@@ -7,14 +7,16 @@ const vm=require('node:vm');
 const HORIZONTAL='https://cds.example/charts/gfs/2026122212/gfs_hkor_acptot_s024_2026122212_abc.webp';
 const STACKED=HORIZONTAL+'#stack3';
 
-function setup({corsFails=false,tainted=false,size=[1752,666]}={}){
+function setup({corsFails=false,tainted=false,size=[1752,666],files=null}={}){
   const loads=[],draws=[],revoked=[],shown=[];
   let blobs=0;
   class Image{
-    constructor(){this.dataset={};this.classList={add(){},remove(){}};this.parentNode=null;}
+    constructor(){this.dataset={};this.classList={add(){},remove(){}};this.parentNode=null;this.handlers={};}
+    addEventListener(name,run){(this.handlers[name]??=[]).push(run);}
+    fire(name){for(const run of this.handlers[name]||[]) run({type:name});}
     set src(value){
       this._src=value;loads.push({url:value,cors:this.crossOrigin||''});
-      const local=value.startsWith('blob:');
+      const local=/^(blob|filesystem):/.test(value);
       [this.naturalWidth,this.naturalHeight]=local?[584,1998]:size;
       queueMicrotask(()=>corsFails && this.crossOrigin ? this.onerror?.() : this.onload?.());
     }
@@ -25,11 +27,19 @@ function setup({corsFails=false,tainted=false,size=[1752,666]}={}){
   }
   const document={images:shown,createElement:()=>({
     getContext:()=>({drawImage:(...args)=>draws.push(args.slice(1))}),
-    toBlob(done){if(tainted) throw new Error('SecurityError');done({});}
+    toBlob(done,type){if(tainted) throw new Error('SecurityError');done({type,size:9});}
   })};
   const context={console,Image,document,setTimeout,clearTimeout,queueMicrotask,
     URL:{createObjectURL:()=>`blob:${++blobs}`,revokeObjectURL:url=>revoked.push(url)}};
   context.window=context;
+  // 이름 있는 임시 파일을 쓰는 크로미움 계열 파일 시스템 흉내
+  if(files) context.webkitRequestFileSystem=(type,size,done)=>done({root:{
+    createReader:()=>{let rest=Object.values(files);return {readEntries(next){const batch=rest;rest=[];next(batch);}};},
+    getFile(name,options,found){
+      files[name]={getMetadata:next=>next({modificationTime:new Date()}),remove(){delete files[name];}};
+      found({toURL:()=>`filesystem:https://site/temporary/${name}`,createWriter(ready){
+        const writer={length:0,write(blob){writer.length=blob.size;queueMicrotask(()=>writer.onwriteend());}};ready(writer);}});
+    }}});
   vm.createContext(context);
   vm.runInContext(fs.readFileSync(path.join(__dirname,'..','chart-utils.js'),'utf8'),context);
   return {loader:context.CDSChartUtils.createImageLoader(),loads,draws,revoked,shown};
@@ -86,6 +96,29 @@ async function main(){
   await old;
   assert(page.draws.length<=6,'A newer request stops the older one');
 
-  console.log("Stacked winter composites: panel order, reuse, preparing ahead, fallback and release passed");
+  // 저장할 때는 예전 세로 파일의 이름이 나와야 한다. 누르는 순간에만 이름 있는 임시 파일 주소로 바꾼다.
+  const hour=60*60*1000;
+  const files={};
+  for(const [name,age] of [['old.webp',30],['recent.webp',2]]) files[name]={
+    getMetadata:next=>next({modificationTime:new Date(Date.now()-age*hour)}),remove(){delete files[name];}};
+  page=setup({files});
+  img=await page.loader.createDecodedDisplayImage(STACKED);
+  const shownAddress=img.src;
+  img.fire('contextmenu');
+  assert.equal(img.src,shownAddress,'Nothing changes until the named copy is ready');
+  await new Promise(resolve=>setTimeout(resolve,20));
+  assert.deepEqual(Object.keys(files).sort(),['gfs_hkor_acptot1_s024_2026122212_abc.webp','recent.webp'],'Copies of earlier days are removed');
+  img.fire('contextmenu');
+  assert.equal(img.src,'filesystem:https://site/temporary/gfs_hkor_acptot1_s024_2026122212_abc.webp');
+  assert.equal(img.dataset.stackedSrc,shownAddress,'Capture still reads the stacked image');
+  assert.equal((await page.loader.createDecodedDisplayImage(STACKED)).src,shownAddress,'Showing it again starts from the stacked image');
+  assert.equal(img.dataset.stackedSrc,undefined);
+
+  // 임시 파일을 지원하지 않는 브라우저에서는 그대로 둔다.
+  page=setup();
+  img=await page.loader.createDecodedDisplayImage(STACKED);
+  assert.deepEqual(img.handlers,{});
+
+  console.log("Stacked winter composites: panel order, reuse, preparing ahead, fallback, release and saved name passed");
 }
 main().catch(error=>{console.error(error);process.exitCode=1;});
