@@ -2050,6 +2050,13 @@ option.group-header{
   line-height:1.05;
 }
 
+.meteogram-launcher-text small{
+  margin-top:2px;
+  font-size:10px;
+  font-weight:900;
+  color:#7c3aed;
+}
+
 .typhoon-page-body{
   background:#fff;
 }
@@ -5317,13 +5324,15 @@ select option.unsupported-option{
   }
 
   .app-shell .model-section[data-model-group="regional"]{
-    grid-column:5;
+    grid-column:5 / span 2;
     grid-row:1;
   }
 
-  .app-shell .model-section[data-model-group="local"]{
-    grid-column:6;
-    grid-row:1;
+  .app-shell .model-section[data-model-group="regional"] .model-button-list{
+    display:grid;
+    grid-template-columns:repeat(2,minmax(0,1fr));
+    align-content:start;
+    gap:4px;
   }
 
   .app-shell .model-section[data-model-group="nowcast"]{
@@ -5438,7 +5447,8 @@ select option.unsupported-option{
   }
 
   .app-shell .radar-launcher-text small,
-  .app-shell .typhoon-launcher-text small{
+  .app-shell .typhoon-launcher-text small,
+  .app-shell .meteogram-launcher-text small{
     margin:0;
     font-size:8px;
   }
@@ -6983,8 +6993,7 @@ select option.unsupported-option{
   .app-shell .view-mode-option.active{border-left-color:#eef2f7;border-bottom-color:#2563eb;}
   .app-shell .view-mode-option:first-child.active{border-left-color:transparent;}
   .app-shell .model-grid:has(> .view-mode-section) > .model-section[data-model-group="global"]{grid-column:1 / span 6;grid-row:2;}
-  .app-shell .model-grid:has(> .view-mode-section) > .model-section[data-model-group="regional"]{grid-column:7 / span 2;grid-row:2;}
-  .app-shell .model-grid:has(> .view-mode-section) > .model-section[data-model-group="local"]{grid-column:9 / span 2;grid-row:2;}
+  .app-shell .model-grid:has(> .view-mode-section) > .model-section[data-model-group="regional"]{grid-column:7 / span 4;grid-row:2;}
   .app-shell .model-grid:has(> .view-mode-section) > .model-section[data-model-group="nowcast"]{grid-column:1 / span 2;grid-row:3;}
   .app-shell .model-grid:has(> .view-mode-section) > .model-section[data-model-group="ended"]{grid-column:3 / 11;grid-row:3;}
   .app-shell .model-grid:has(> .view-mode-section) > .model-section[data-model-group="gens"]{grid-column:1 / span 4;}
@@ -7000,12 +7009,26 @@ select option.unsupported-option{
   .app-shell .model-grid:has(> .view-mode-section) > .radar-analysis-section:last-child,
   .app-shell .model-grid:has(> .view-mode-section) > .typhoon-guidance-section:not(.radar-analysis-section + .typhoon-guidance-section){grid-column:1 / -1;}
   .app-shell .model-grid:has(> .view-mode-section) > .radar-analysis-section:last-child::after{display:none;}
-  /* 지점 예보 그래프 버튼이 있으면 세 버튼을 한 줄에 둔다(4:3:3). */
-  .app-shell .model-grid:has(> .view-mode-section):has(> .meteogram-section) > .radar-analysis-section{grid-column:1 / span 4;}
-  .app-shell .model-grid:has(> .view-mode-section):has(> .meteogram-section) > .typhoon-guidance-section{grid-column:5 / span 3;position:relative;}
-  .app-shell .model-grid:has(> .view-mode-section) > .typhoon-guidance-section + .meteogram-section{grid-column:8 / span 3;grid-row:auto;}
+  /* 주간예보가이던스 버튼이 있으면 세 버튼을 한 줄에 둔다(3:3:4, 글자가 가장 긴 가이던스를 넓게). */
+  .app-shell .model-grid:has(> .view-mode-section):has(> .meteogram-section) > .radar-analysis-section{grid-column:1 / span 3;}
+  .app-shell .model-grid:has(> .view-mode-section):has(> .meteogram-section) > .typhoon-guidance-section{grid-column:4 / span 3;position:relative;}
+  .app-shell .model-grid:has(> .view-mode-section) > .typhoon-guidance-section + .meteogram-section{grid-column:7 / span 4;grid-row:auto;}
   .app-shell .model-grid:has(> .view-mode-section):has(> .meteogram-section) > .typhoon-guidance-section::after{content:'';position:absolute;top:-1px;left:100%;width:4px;height:1px;background:var(--line);}
   .app-shell .model-grid:has(> .view-mode-section) > .meteogram-section:not(.typhoon-guidance-section + .meteogram-section){grid-column:1 / -1;}
+}
+
+/* PC 왼쪽 사이드바: 위아래 여백을 줄여 한 화면에 더 많이 보이게 한다(12-22 사용자). 휴대폰 세로 화면은 위 규칙을 그대로 쓴다. */
+@media (min-width: 701px), (orientation: landscape){
+  .sidebar{gap:8px;}
+  .main-menu{gap:4px;}
+  .menu-btn{padding-top:6px;padding-bottom:6px;border-radius:10px;}
+  .model-grid{gap:8px;margin-top:4px;}
+  .model-section,.view-mode-section{gap:3px;}
+  .model-cell{padding-top:4px;padding-bottom:4px;}
+  .view-mode-option{min-height:24px;}
+  .radar-analysis-launcher,.typhoon-guidance-launcher{min-height:36px;}
+  .radar-analysis-section{margin-top:0;}
+  .typhoon-guidance-section,.meteogram-section{margin-top:-4px;}
 }
 
 /* 툴팁 공통 디자인: 흰 반투명 바탕, 검은 글자, 강조는 진한 파랑 */
