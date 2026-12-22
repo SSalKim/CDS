@@ -2,32 +2,39 @@
 <html lang="ko">
 <head><meta charset="utf-8"><meta name="robots" content="noindex, nofollow"><meta name="viewport" content="width=device-width,initial-scale=1"><title>CDS 이용 통계</title><link rel="stylesheet" href="/admin/styles.css"></head>
 <body>
-<header><div class="brand"><i data-lucide="chart-no-axes-combined"></i><h1>CDS 이용 통계</h1></div><div class="account"><span id="owner"></span><a href="/cdn-cgi/access/logout" title="로그아웃" aria-label="로그아웃"><i data-lucide="log-out"></i></a></div></header>
-<main>
-<form id="filters" class="filters">
-<div class="presets" role="group" aria-label="조회기간"><button type="button" data-days="1" class="selected">오늘</button><button type="button" data-days="7">7일</button><button type="button" data-days="30">30일</button></div>
-<label>시작일<input type="date" name="start" required></label><label>종료일<input type="date" name="end" required></label>
-<label>모델<select name="model_id"><option value="">전체 모델</option></select></label>
-<label>대분류<select name="menu"><option value="">전체 대분류</option><option value="edit">편집일기도</option><option value="analysis">분석장</option><option value="forecast">예보장</option><option value="hazard">위험기상</option><option value="ensemble">앙상블</option><option value="radar">레이더</option><option value="typhoon">태풍 모델예측</option><option value="guidance">주간예보가이던스</option></select></label>
-<label>분류<select name="category"><option value="">전체 분류</option></select></label>
-<label>보기 방식<select name="mode"><option value="">전체 방식</option><option value="single">기본</option><option value="compare">모델비교</option><option value="overview">종합분석</option><option value="trend">예측경향</option></select></label>
-<button class="primary icon-button" title="조회" aria-label="조회"><i data-lucide="refresh-cw"></i></button>
-<a id="export" class="icon-button" title="조회 이력 CSV 내보내기 (최대 5,000건)" aria-label="CSV 내보내기"><i data-lucide="download"></i></a>
-</form>
-<div class="status-row"><span id="status" role="status" aria-live="polite">불러오는 중</span><label id="autoLabel" class="auto"><input id="auto" type="checkbox">5분 자동 갱신</label></div>
-<nav class="tabs" aria-label="통계 보기"><button type="button" data-tab="overview" aria-selected="true">요약·산출물 TOP</button><button type="button" data-tab="users" aria-selected="false">사용자별 이력</button><button type="button" data-tab="history" aria-selected="false">전체 조회 이력</button></nav>
+<header class="band">
+<h1>이용 통계</h1>
+<nav class="tabs" aria-label="통계 보기"><button type="button" data-tab="summary">요약</button><button type="button" data-tab="charts">생산표</button><button type="button" data-tab="people">사람과 시간</button><button type="button" data-tab="history">조회 이력</button></nav>
+<div class="cell period"><span class="label">기간</span><div class="presets" role="group" aria-label="조회기간"><button type="button" data-days="1">오늘</button><button type="button" data-days="7">7일</button><button type="button" data-days="30">30일</button><span class="dates"><input type="date" id="start" aria-label="시작일" required><i>~</i><input type="date" id="end" aria-label="종료일" required></span></div></div>
+<div class="cell who"><span class="label">보는 사람</span><label class="check"><input id="excludeMine" type="checkbox"><span>나 빼고 보기</span></label></div>
+<div class="cell fresh"><span class="label"><span id="status" role="status" aria-live="polite">불러오는 중</span></span><div><button type="button" id="reload" class="plain"><i data-lucide="refresh-cw"></i>새로고침</button><label class="check small" id="autoLabel"><input id="auto" type="checkbox"><span>5분마다</span></label><a href="/cdn-cgi/access/logout" id="logout" class="plain">로그아웃</a></div></div>
+</header>
 <div id="error" role="alert" hidden></div>
-<section id="overview" class="view">
-<div class="metrics"><div><span>산출물 조회</span><strong id="views">0</strong><small id="viewsNote"></small></div><div><span>순 브라우저</span><strong id="usersCount">0</strong></div><div><span>중복 제외 조회</span><strong id="series">0</strong></div><div><span>이미지 미표출</span><strong id="missing">0</strong></div><div><span>평균 로딩</span><strong id="load">-</strong></div></div>
-<section class="menus"><div class="section-heading"><h2>대분류별 조회</h2><span>중복 제외 조회 · 누르면 그 대분류만 봅니다</span></div><div id="menuTiles" class="menu-tiles"></div></section>
-<section class="menus"><div class="section-heading"><h2>보기 방식별 조회</h2><span>중복 제외 조회 · 누르면 그 방식만 봅니다</span></div><div id="modeTiles" class="menu-tiles mode-tiles"></div></section>
-<section class="daily"><h2>일별 조회</h2><div id="dailyBars" class="daily-bars"></div></section>
-<section><div class="section-heading"><h2>산출물 TOP</h2><span>예측시간 중복 제외</span></div><div class="table-scroll"><table><thead><tr><th>#</th><th>대분류</th><th>모델</th><th>분류</th><th>산출물</th><th class="num">조회</th><th class="num">브라우저</th><th class="num">초기시각 수</th></tr></thead><tbody id="topRows"></tbody></table></div><p class="hint">모델 이름을 누르면 그 모델만 봅니다. 한 번 더 누르면 해제됩니다.</p></section>
-<section class="details"><div class="section-heading"><h2>보조 선택 TOP</h2><span>우측 보조 패널(지점·고도·기준값 등) · 예측시간 중복 제외</span></div><div class="table-scroll"><table><thead><tr><th>#</th><th>대분류</th><th>분류</th><th>산출물</th><th>보조 선택 (많이 본 값)</th><th class="num">조회</th><th class="num">브라우저</th><th class="num">모델 수</th></tr></thead><tbody id="detailRows"></tbody></table></div></section>
-<p class="note">산출물 조회: 화면에 표출된 일기도 수이며, 비교 화면은 모델마다 1회씩 셉니다. 주간예보가이던스는 지점이나 기준 사이클을 바꿔 그래프가 그려질 때마다 1회이고, 모델·기간·요소를 바꾸는 것은 세지 않습니다. 보조 선택 TOP은 산출물마다 한 줄이며 [숫자]를 누르면 선택값별 횟수가 열립니다. 중복 제외 조회: 선택한 기간 안에서 같은 브라우저·모델·초기시각·대분류·분류·산출물·보조 선택은 예측시간과 관계없이 1회입니다. 분석장·편집일기도·예측경향은 슬라이더가 초기시각을 넘기고 레이더·태풍 모델예측은 시각이 계속 바뀌므로, 초기시각과 관계없이 하루(KST)에 1회입니다. 주간예보가이던스는 같은 지점·기준 사이클이 1회이며, 직접 넣은 위경도는 저장하지 않아 ‘사용자 지점’ 하나로 셉니다. 브라우저는 사람 수와 다르며, 통계를 끈 브라우저는 포함되지 않습니다.</p>
+<main>
+<section id="summary" class="view" hidden></section>
+<section id="charts" class="view" hidden></section>
+<section id="people" class="view" hidden></section>
+<section id="history" class="view" hidden>
+<div class="title-row"><h2 id="historyTitle">조회 이력</h2><button id="clearUser" type="button" class="link" hidden>모든 사람 보기</button><span class="grow"></span><label class="check small"><input id="showNetwork" type="checkbox"><span>접속 IP·도시</span></label><a id="export" class="plain" title="조회 이력 CSV 내보내기 (최대 5,000건)"><i data-lucide="download"></i>CSV</a></div>
+<form id="filters" class="filters">
+<label>모델<select name="model_id"><option value="">전체</option></select></label>
+<label>대분류<select name="menu"><option value="">전체</option></select></label>
+<label>분류<select name="category"><option value="">전체</option></select></label>
+<label>산출물<select name="product_id"><option value="">전체</option></select></label>
+<label>보기 방식<select name="mode"><option value="">전체</option><option value="single">기본</option><option value="compare">모델비교</option><option value="overview">종합분석</option><option value="trend">예측경향</option></select></label>
+<label>표출<select name="outcome"><option value="">전체</option><option value="view">조회</option><option value="missing">못 띄움</option></select></label>
+<button type="reset" class="link">거르기 지우기</button>
+</form>
+<div class="table-scroll"><table id="historyTable"><thead><tr><th>최근 조회시각 (KST)</th><th>누가</th><th class="net">접속 IP</th><th class="net">도시 (추정)</th><th>모델</th><th>그림</th><th>초기시각 (UTC)</th><th>예측시간</th><th>유효시각 (KST)</th><th>보기 방식</th><th>환경</th><th>표출</th></tr></thead><tbody id="historyRows"></tbody></table></div>
+<button id="more" type="button" class="button" hidden>더 보기</button>
 </section>
-<section id="users" class="view" hidden><div class="section-heading"><h2>사용자별 이력</h2><span>브라우저 기준 · 최근 100개</span></div><div class="user-search"><input id="userSearch" type="search" placeholder="별칭·IP·도시·사용자 ID" aria-label="최근 100개 사용자 검색"></div><div class="table-scroll"><table><thead><tr><th>별칭·사용자 ID</th><th>최근 접속 IP</th><th>도시 (추정)</th><th>환경</th><th>조회</th><th>중복 제외</th><th>세션</th><th>첫 조회시각 (KST)</th><th>최근 조회시각 (KST)</th></tr></thead><tbody id="userRows"></tbody></table></div><p class="note">IP·도시는 통계 전송 요청 기준이며 30일 동안 보관합니다. VPN·통신망에 따라 도시가 다를 수 있고, 같은 IP라도 서로 다른 사용자일 수 있습니다. 적용 전 기록에는 접속 정보가 없습니다.</p></section>
-<section id="history" class="view" hidden><div class="section-heading"><h2 id="historyTitle">전체 조회 이력</h2><button id="clearUser" type="button" hidden>전체 브라우저</button></div><div class="table-scroll"><table><thead><tr><th>최근 조회시각 (KST)</th><th>별칭·사용자 ID</th><th>접속 IP</th><th>도시 (추정)</th><th>보기 방식</th><th>모델</th><th>산출물 (대분류 › 분류 · 보조 선택)</th><th>초기시각 (UTC)</th><th>예측시간</th><th>유효시각 (KST)</th><th>환경</th><th>표출</th></tr></thead><tbody id="historyRows"></tbody></table></div><p class="note">초기시각·예측시간·보조 선택 옆 [숫자]에 마우스를 올리거나 누르면 조회한 목록이 열립니다. 리드타임·보조 선택(지점 등)만 다른 조회는 한 줄로 묶습니다. 모델비교는 함께 본 모델을, 종합분석은 함께 본 산출물을, 예측경향은 비교한 초기시각을, 분석장·편집일기도는 슬라이더로 넘겨 본 초기시각을, 레이더·태풍 모델예측은 본 시각을 날짜별로 한 줄에 모읍니다. 누르면 고정되고, 다시 누르거나 바깥을 누르거나 Esc로 닫습니다. 접속 IP·도시는 묶음의 최근 조회 기준입니다. 정보가 없거나 보관기간이 지나면 ‘기록 없음’으로 표시됩니다.</p><button id="more" type="button" hidden>더 보기</button></section>
-</main><footer>CDS · 조회 이력·접속 IP·도시 30일 보관</footer>
-<script src="/admin/icons.bundle.js"></script><script src="/admin/app.js"></script>
+<details class="help"><summary>세는 기준 · 도움말</summary>
+<p><b>1번:</b> 한 사람이 하루에 같은 그림(모델·산출물·초기시각·보조 선택)을 본 것이에요. 예측시간을 넘기거나 다시 열어도 1번이에요. 분석장·편집일기도·레이더·태풍과 예측경향은 슬라이더가 초기시각을 넘기므로 초기시각이 달라도 1번이고, 주간예보가이던스는 지점과 기준 사이클이 같으면 1번이에요. 요약·생산표·사람과 시간의 숫자는 모두 이 기준이에요.</p>
+<p><b>저절로 뜬 첫 화면:</b> 메인을 열면 뜨는 KIM_GDAPS 아시아 500 고도에서 예측시간을 넘기지 않은 것은 횟수에서 빼요. 사람과 시간에는 회색 막대로, 조회 이력에는 그대로 나와요.</p>
+<p><b>사람:</b> 브라우저 하나를 한 사람으로 세요. 사람과 시간의 브라우저 목록에서 이름을 같게 붙이면 한 사람으로 합치고, ‘나’로 표시한 브라우저는 ‘나 빼고 보기’에서 빠져요. 통계를 끈 브라우저는 나오지 않아요.</p>
+<p><b>조회 이력:</b> 예측시간이나 지점만 다른 조회, 모델비교로 함께 본 모델, 종합분석으로 함께 본 산출물, 예측경향으로 견준 초기시각은 한 줄로 묶어요. 옆의 [숫자]에 마우스를 올리거나 누르면 목록이 열려요.</p>
+<p><b>만드는 장수:</b> 생산 설정의 리드와 사이클로 계산한 값이에요. 기상청이 만드는 그림은 넣지 않아요. 기록은 30일만 보관해서 계절에 따라 쓰는 그림은 안 본 것으로 나올 수 있어요. IP와 도시도 30일 보관하고, 통신망에 따라 실제와 다를 수 있어요.</p>
+</details>
+</main>
+<script src="/admin/icons.bundle.js"></script><script src="/admin/production.js"></script><script src="/admin/report.js"></script><script src="/admin/history.js"></script><script src="/admin/app.js"></script>
 </body></html>

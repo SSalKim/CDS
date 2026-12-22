@@ -1,0 +1,51 @@
+name: Usage dashboard
+
+# Opens the usage statistics page in a real browser with made-up views (tests/test_usage_dashboard_playwright.cjs)
+# and keeps the screenshots. Not a required check; it runs only when the page or its test changes.
+on:
+  pull_request:
+    paths:
+      - 'analytics_service/**'
+      - 'tests/test_usage_dashboard_playwright.cjs'
+      - '.github/workflows/usage_dashboard.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: usage-dashboard-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/data/
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      # playwright-core drives the Chrome that the runner image already has; nothing is downloaded but the package.
+      - name: Install jose and playwright-core
+        run: |
+          (cd analytics_service && npx --yes pnpm@10 install --prod --frozen-lockfile --ignore-scripts)
+          npm install --prefix "$RUNNER_TEMP/browser" --ignore-scripts --no-audit --no-fund playwright-core@1.66.1
+      - name: Open the dashboard
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/browser/node_modules/playwright-core
+          PLAYWRIGHT_CHANNEL: chrome
+          CDS_TEST_OUTPUT: ${{ runner.temp }}/screens
+        run: node tests/test_usage_dashboard_playwright.cjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: usage-dashboard-screens
+          path: ${{ runner.temp }}/screens
+          retention-days: 7
