@@ -760,6 +760,7 @@ else state.errors.push(result.reason&&result.reason.message||String(result.reaso
 const starts=state.series.filter(s=>!s.missing&&s.times&&s.times.length&&s.role==='current').map(s=>s.times[0]);
 if(starts.length){
 renderAll();
+trackView(loc);
 try{
 const obs=await loadObs(loc,Math.min(...starts)-PAST_HOURS*HOUR);
 if(seq!==state.loadSeq) return;
@@ -773,6 +774,24 @@ const failed=state.errors.length?`읽기 실패 ${state.errors.length}건: ${sta
 showStatus(failed,Boolean(failed));
 renderAll();
 loadFit();
+}
+
+/* 이용 통계(통계 페이지의 「주간예보가이던스」): 지점이나 기준 사이클이 바뀌어 그래프가 그려질 때 한 번.
+   모델 켜고 끄기, 기간, 요소는 세지 않는다. 사용자 지점의 위경도는 연속 중복을 거르는 데만 쓰고 보내지 않는다. */
+function trackView(loc){
+if(state.store.sample || dataBase()!==R2_BASE || !window.CDSAnalytics) return;
+const cycle=state.series.filter(s=>s.role==='current' && !s.obs && !s.missing && s.model!==WN3).map(s=>s.cycle).sort().pop();
+if(!cycle) return;
+const station=loc.type==='station'?state.stationById.get(loc.id):null;
+try{
+window.CDSAnalytics.trackGuidanceView({
+analytics_key:station?station.id:`${loc.lat},${loc.lon}`,
+station_id:station?station.id:'',
+station_label:station?`${pad(station.stn).padStart(3,'0')} ${station.name}`:'',
+run_utc:new Date(C.cycleTime(cycle)).toISOString()
+});
+}
+catch(error){}
 }
 
 /* ---------- 이 지점에서 최근 예측력이 높은 모델(12-22 사용자) ---------- */

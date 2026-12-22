@@ -121,7 +121,7 @@ export default {
       const url=new URL(request.url);
       if(url.pathname==='/collect') return await collect(request,env);
       if(url.pathname==='/chart-image') return await chartImage(request,env);
-      if(url.pathname==='/health') return json({service:'cds-usage-analytics',version:4});
+      if(url.pathname==='/health') return json({service:'cds-usage-analytics',version:5});
       if(url.pathname==='/admin' || url.pathname.startsWith('/admin/')) return await admin(request,env);
       return json({error:'Not found'},404);
     }catch{return json({error:'Service temporarily unavailable'},503);}

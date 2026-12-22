@@ -215,8 +215,8 @@ test('grouped history merges rows that differ only by aux selection and lists th
 test('main menu and first-dropdown category names match the viewer catalogs',()=>{
  const read=file=>readFileSync(new URL('../../'+file,import.meta.url),'utf8');
  const menus=[...read('index.html').matchAll(/data-menu="([a-z]+)">([^<]+)</g)].map(match=>[match[1],match[2]]);
- // 레이더와 태풍 모델예측은 대분류 버튼이 아닌 별도 화면이다.
- assert.deepEqual(Object.entries(MENU_LABELS),[...menus,['radar','레이더'],['typhoon','태풍 모델예측']]);
+ // 레이더, 태풍 모델예측, 주간예보가이던스는 대분류 버튼이 아닌 별도 화면이다.
+ assert.deepEqual(Object.entries(MENU_LABELS),[...menus,['radar','레이더'],['typhoon','태풍 모델예측'],['guidance','주간예보가이던스']]);
  const radar=read('radar-analysis.js'),catalog=radar.slice(radar.indexOf('const RADAR_PRODUCT_CATALOG=['));
  assert.deepEqual(Object.entries(CATEGORY_LABELS.radar),
   [...catalog.slice(0,catalog.indexOf('\n];')).matchAll(/^\{\s*id:'([^']+)',\s*label:'([^']+)'/gm)].map(match=>[match[1],match[2]]));
@@ -234,7 +234,7 @@ test('statistics, history and CSV carry main menu and category names; every menu
  const data=await statistics(db,scope);
  assert.deepEqual(data.top.map(row=>[row.menu_label,row.category_label,row.product_id]),[['분석장','분석일기도','surf'],['예보장','기본예상도','gph500'],['예보장','연직시계열','city']]);
  assert.deepEqual(data.details.map(row=>[row.menu_label,row.category_label,row.options[0].token]),[['예보장','연직시계열','47108']]);
- assert.deepEqual(data.menus.map(row=>[row.menu_label,row.series_views,row.users]),[['편집일기도',0,0],['분석장',1,1],['예보장',2,1],['위험기상',0,0],['앙상블',0,0],['레이더',0,0],['태풍 모델예측',0,0]]);
+ assert.deepEqual(data.menus.map(row=>[row.menu_label,row.series_views,row.users]),[['편집일기도',0,0],['분석장',1,1],['예보장',2,1],['위험기상',0,0],['앙상블',0,0],['레이더',0,0],['태풍 모델예측',0,0],['주간예보가이던스',0,0]]);
  const rows=(await groupedHistory(db,scope,null,10)).rows;
  assert.deepEqual(rows.map(row=>row.category_label).sort(),['기본예상도','분석일기도','연직시계열']);
  assert.match(csv((await history(db,scope,null,10)).rows),/"예보장","city","연직시계열"/);
@@ -343,7 +343,7 @@ test('analysis and edit time sliders count once and make one history row listing
  const stats=await statistics(db,scope);
  assert.equal(stats.overview.views,104,'every displayed chart is still counted');
  assert.equal(stats.overview.series_views,4);
- assert.deepEqual(stats.menus.map(row=>row.series_views),[1,1,2,0,0,0,0]);
+ assert.deepEqual(stats.menus.map(row=>row.series_views),[1,1,2,0,0,0,0,0]);
  assert.deepEqual(stats.modes.map(row=>row.series_views),[4,0,0,0]);
  assert.deepEqual(stats.top.filter(row=>row.menu==='analysis').map(row=>[row.series_views,row.cycles]),[[1,100]]);
  assert.equal((await users(db,scope))[0].series_views,4);
@@ -354,6 +354,29 @@ test('analysis and edit time sliders count once and make one history row listing
  assert.equal(rows.find(row=>row.menu==='edit').runs.length,2);
 });
 
+test('weekly guidance is its own menu and leaves every chart number as it was',async()=>{
+ const db=database(),scope=filters(new URL('https://test/?start=2026-11-17&end=2026-11-17'),now);
+ let index=0;
+ const add=(visitor,extra)=>{const item=event({occurred_at:now+index++,...extra});
+  return insert(db,{...item,visitor_key:visitor.repeat(64),session_key:'s',series_key:[item.menu,item.region,item.model_id,item.product_id,item.run_utc,item.detail_token].join('|')}).run();};
+ const guidance=extra=>({menu:'guidance',region:'station',model_id:'guidance',model_label:'가이던스',product_id:'meteogram',product_label:'Forecast Meteogram',
+  forecast_hour:null,valid_utc:'2026-11-17T00:00:00Z',load_ms:null,detail_token:'47108',detail_label:'108 서울',...extra});
+ await add('a',{load_ms:900});await add('b',{menu:'analysis',model_id:'kim_anal',product_id:'surf',forecast_hour:null,load_ms:300});
+ const before=await statistics(db,scope);
+ await add('a',guidance());await add('a',guidance());// 같은 지점·사이클을 다시 봄: 조회 2, 중복 제외 1
+ await add('a',guidance({detail_token:'47159',detail_label:'159 부산'}));
+ await add('a',guidance({run_utc:'2026-11-16T12:00:00Z'}));
+ await add('c',guidance({region:'point',detail_token:'',detail_label:''}));
+ const after=await statistics(db,scope);
+ const charts=data=>[data.menus.filter(row=>row.menu!=='guidance'),data.top.filter(row=>row.menu!=='guidance'),data.details.filter(row=>row.menu!=='guidance')];
+ assert.deepEqual(charts(after),charts(before));
+ assert.equal(after.overview.average_load_ms,before.overview.average_load_ms);assert.equal(after.overview.missing,0);
+ assert.equal(after.overview.guidance_views,5);assert.equal(after.overview.views-after.overview.guidance_views,before.overview.views);
+ assert.deepEqual(after.menus.at(-1),{menu:'guidance',menu_label:'주간예보가이던스',series_views:4,users:2});
+ assert.deepEqual(after.details.filter(row=>row.menu==='guidance').map(row=>[row.category_label,row.options.map(option=>[option.label,option.views])]),[['지점',[['108 서울',2],['159 부산',1]]]]);
+ const rows=(await groupedHistory(db,scope,null,20)).rows.filter(row=>row.menu==='guidance');
+ assert.deepEqual(rows.map(row=>[row.category_label,row.run_utc.slice(0,13),row.view_count]),[['사용자 지점','2026-11-17T00',1],['지점','2026-11-16T12',1],['지점','2026-11-17T00',3]]);
+});
 test('slider menus and trend mode count once per KST day, not once per date range',async()=>{
  const DAY=86400000,now=Date.parse('2026-12-17T03:00:00Z'),key='a'.repeat(64);
  const cases=[['analysis',{menu:'analysis',model_id:'kim_anal',product_id:'surf'},1],
