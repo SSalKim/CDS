@@ -42,7 +42,6 @@ jobs:
           PLAYWRIGHT_MODULE: ${{ runner.temp }}/browser/node_modules/playwright-core
           PLAYWRIGHT_CHANNEL: chrome
           CDS_TEST_OUTPUT: ${{ runner.temp }}/screens
-          CDS_PRINT_SCREENS: '1'
         run: node tests/test_usage_dashboard_playwright.cjs
       - uses: actions/upload-artifact@v4
         if: always()
