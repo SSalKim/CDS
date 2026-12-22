@@ -53,7 +53,7 @@ async function tidy(page,name){
     return [...new Set(bad)].slice(0,12);
   });
   await page.screenshot({path:path.join(output,name+'.png'),fullPage:true});
-  if(/-4-history$|-3-people-7$/.test(name))console.log(`SCREEN ${name} ${(await page.screenshot({type:'jpeg',quality:80,scale:name.startsWith('phone')?'device':'css',fullPage:name.includes('people')})).toString('base64')}`);
+  if(/-4-history$|-3-people-7$/.test(name))console.log(`SCREEN ${name} ${(await page.screenshot({type:'jpeg',quality:85,scale:name.startsWith('phone')?'device':'css',fullPage:name.includes('people')})).toString('base64')}`);
   if(found.length)problems.push(name+': '+found.join(' ; '));
 }
 const problems=[],tab=(page,name)=>page.locator(`[data-tab=${name}]`).click();
@@ -120,12 +120,13 @@ try{
   // 브라우저 목록: 이름을 같게 붙이면 한 사람이 되고, '나'로 표시하면 빠진다.
   await page.locator('[data-days="7"]').click();await tab(page,'people');await settle(page);const names=()=>page.locator('.lane-name b').allTextContents();
   const before=await names();assert(before.includes('새 사람'));
-  const row=page.locator('.browser-table tbody tr').filter({hasText:'새 사람'}).first();await row.locator('.pencil').click();await page.getByLabel('브라우저 이름').fill('동료 A');await page.getByLabel('이름 저장').click();
+  const listed=name=>page.locator('.browser-table tbody tr').filter({has:page.locator('.who',{hasText:name})}).first();
+  const row=listed('새 사람');await row.locator('.pencil').click();await page.getByLabel('브라우저 이름').fill('동료 A');await page.getByLabel('이름 저장').click();
   await page.waitForFunction(()=>![...document.querySelectorAll('.lane-name b')].some(el=>el.textContent==='새 사람'));
-  await page.locator('.browser-table tbody tr').filter({hasText:'당직실'}).locator('input[type=checkbox]').click();await page.waitForFunction(()=>document.getElementById('excludeMine').checked&&![...document.querySelectorAll('.lane-name b')].some(el=>el.textContent==='당직실'));
+  await listed('당직실').locator('input[type=checkbox]').click();await page.waitForFunction(()=>document.getElementById('excludeMine').checked&&![...document.querySelectorAll('.lane-name b')].some(el=>el.textContent==='당직실'));
   // 같은 IP를 쓴 사람과 한 번에 묶는다. 여럿이 쓰는 IP는 저절로 묶지 않고 고르게 한다.
-  const freed=page.locator('.browser-table tbody tr').filter({hasText:'동료 A'}).first();assert.match(await page.locator('.browser-table').textContent(),/같은 IP: /);
-  await freed.locator('.pencil').click();await page.getByLabel('브라우저 이름').fill('');await page.getByLabel('이름 저장').click();
+  assert.match(await page.locator('.browser-table').textContent(),/같은 IP: /);
+  await listed('동료 A').locator('.pencil').click();await page.getByLabel('브라우저 이름').fill('');await page.getByLabel('이름 저장').click();
   await page.locator('.browser-table .join').first().click();await page.waitForFunction(()=>![...document.querySelectorAll('.browser-table .who')].some(el=>el.textContent.includes('이름 없음')));
   assert.equal(await page.locator('.browser-table .who').filter({hasText:'동료 B'}).count(),2);
   await page.getByLabel('브라우저 찾기').pressSequentially('사무');assert.equal(await page.locator('.browser-table tbody tr').count(),1);
