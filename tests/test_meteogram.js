@@ -455,3 +455,50 @@ test('station fit with WeatherNext 3: its own ranking once ready, the usual one 
   assert.deepEqual(middle,core.stationFit(file,'47108')[1]);
   assert.equal(JSON.stringify(file),before);
 });
+
+test('minimap: the drawing, the station dots and a click use one projection inside the data box',()=>{
+  const map=require('../meteogram-map.js');
+  const data=JSON.parse(fs.readFileSync(path.join(__dirname,'..','meteogram-map.json'),'utf8'));
+  assert.deepEqual(data.box,core.BOX);
+  const view=map.projection(core.BOX,400);
+  for(const [lat,lon] of [[37.57,126.97],[33.51,126.53],[38.7,132],[33,124.5]]){
+    assert.deepEqual(map.positionAt(core.BOX,view,view.x(lon),view.y(lat)),{lat,lon});
+  }
+  assert.deepEqual(map.positionAt(core.BOX,view,-5,view.height+5),{lat:33,lon:124.5});
+  // Same units as the shapes: the easternmost land point is Dokdo.
+  const zoom=view.scale/data.units_per_degree;
+  let east=0;
+  for(const part of data.land.match(/M[^M]+/g)){
+    const numbers=part.match(/-?\d+/g).map(Number);
+    let x=numbers[0];
+    for(let k=2;k<numbers.length;k+=2) x+=numbers[k];
+    east=Math.max(east,x*zoom);
+  }
+  assert.ok(Math.abs(view.lon(east)-131.87)<0.01,String(view.lon(east)));
+  const places=[{id:'a',lat:37.57,lon:126.97},{id:'b',lat:37.48,lon:126.62}];
+  assert.equal(map.nearest(places,view,view.x(126.97)+3,view.y(37.57),9).id,'a');
+  assert.equal(map.nearest(places,view,view.x(128),view.y(36),9),null);
+});
+
+test('minimap shapes load only when the map is opened, and stay small',()=>{
+  const root=path.join(__dirname,'..');
+  assert.doesNotMatch(fs.readFileSync(path.join(root,'meteogram.html'),'utf8'),/meteogram-map\.json/);
+  assert.doesNotMatch(fs.readFileSync(path.join(root,'meteogram.js'),'utf8'),/meteogram-map\.json/);
+  assert.ok(fs.statSync(path.join(root,'meteogram-map.json')).size<60000);
+});
+
+test('a partial read never downloads the 1.1 GB terrain file, and replaced files are looked up again',()=>{
+  const page=fs.readFileSync(path.join(__dirname,'..','meteogram.js'),'utf8');
+  const store=page.slice(page.indexOf('const WHOLE_FILE_MAX='),page.indexOf('function sampleStore(){'));
+  const calls=[];
+  const answer=(status,size)=>({status,headers:new Map([['content-length',String(size)]]),arrayBuffer:async()=>new Uint8Array([1,2,3,4]).buffer});
+  const run=answers=>new Function('fetch',store+"return httpStore('https://x.test/');")(async(url,options)=>{calls.push(options.signal);return answers.shift();});
+  return (async()=>{
+    const big=1108080928;
+    assert.equal((await run([answer(200,big),answer(206,2)]).range('dem',0,1)).byteLength,4);
+    assert.deepEqual(calls.map(signal=>signal.aborted),[true,false]);
+    await assert.rejects(run([answer(200,big),answer(200,big),answer(200,big)]).range('dem',0,1),/부분 읽기 실패/);
+    assert.equal((await run([answer(200,4)]).range('small',1,2)).byteLength,2);
+    await assert.rejects(run([answer(404,0)]).range('grid',0,1),/HTTP 404$/);
+  })();
+});

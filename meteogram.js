@@ -180,6 +180,7 @@ catch(error){}
 return R2_BASE;
 }
 
+const WHOLE_FILE_MAX=64*1024*1024;
 function httpStore(base){
 const whole=new Map();
 return {
@@ -203,15 +204,22 @@ return JSON.parse(await new Response(stream).text());
 },
 async range(key,start,end){
 if(whole.has(key)) return (await whole.get(key)).slice(start,end+1);
-const response=await fetch(base+key,{headers:{Range:`bytes=${start}-${end}`}});
+for(let tries=1;;tries++){
+const control=new AbortController();
+const response=await fetch(base+key,{headers:{Range:`bytes=${start}-${end}`},signal:control.signal});
 if(response.status===206) return response.arrayBuffer();
-if(response.status===200){
-// Range를 무시하는 서버: 한 번 통째로 받아 두고 잘라 쓴다.
+if(response.status!==200) throw new Error(`${key}: HTTP ${response.status}`);
+// 가끔 Range를 무시하고 파일 전체를 보낸다(12-22: 1.1 GB 지형자료가 열두 번에 한 번쯤). 큰 파일이면 바로 끊고 다시 묻는다.
+if(Number(response.headers.get('content-length'))>WHOLE_FILE_MAX){
+control.abort();
+if(tries<3) continue;
+throw new Error(`${key}: 부분 읽기 실패`);
+}
+// Range를 모르는 서버: 한 번 통째로 받아 두고 잘라 쓴다.
 const body=response.arrayBuffer();
 whole.set(key,body);
 return (await body).slice(start,end+1);
 }
-throw new Error(`${key}: HTTP ${response.status}`);
 }
 };
 }
@@ -306,7 +314,8 @@ const entry=state.index.models[model].cycles[cycle];
 const base={model,cycle,role,info:infoOf(model)};
 if(location.type==='station'){
 const pack=await loadJson(entry.stations);
-const station=pack && pack.stations && pack.stations[location.id];
+if(!pack) throw new Error(`${entry.stations}: HTTP 404`);
+const station=pack.stations && pack.stations[location.id];
 if(!station) return {...base,missing:'이 지점 자료 없음'};
 const values={};
 C.FIELDS.forEach(field=>{values[field.name]=station[field.name]||[];});
@@ -575,6 +584,17 @@ ui.footer=el('footer',{className:'mg-footer'});
 ui.notice=el('div',{className:'mg-notice',hidden:true});
 const corrLabel=el('label',{className:'mg-check',title:'모델 격자 고도와 지점 고도의 차이만큼 100 m에 0.65 °C로 지상기온과 아침최저·낮최고를 보정합니다. 끄면 모델 격자 값 그대로입니다.'},[ui.corr,el('span',{text:'기온 고도 보정'})]);
 const extLabel=el('label',{className:'mg-check',title:'하루(KST)마다 아침 최저기온(03:01~09:00)을 ▼, 낮 최고기온(09:01~18:00)을 ▲로 기온 그래프에 찍습니다. 모델을 하나만 켜면 값도 적습니다. AIFS·AIGFS는 구간 극값이 없어 시간별 값에서만 고릅니다.'},[ui.ext,el('span',{text:'아침최저·낮최고'})]);
+// 작은 지도: 지점을 누르면 그 지점, 빈 곳을 누르면 그 위경도(고도는 지형자료에서)로.
+ui.map=window.MeteogramMap.create({box:()=>(state.index&&state.index.box)||C.BOX,stations:()=>state.stations,current:()=>state.location,
+onStation:id=>setLocation({type:'station',id}),
+onPoint:(lat,lon)=>{
+ui.lat.value=lat;
+ui.lon.value=lon;
+ui.elev.value='';
+ui.elev.dataset.auto='';
+ui.triedPoint=pointValues().join();
+submitPoint();
+}});
 const stationText=option=>!option.value && state.location && state.location.type==='point'?'사용자 지점':option.textContent;
 ui.scroller=el('div',{className:'mg-scroll'},[ui.axis,ui.charts,ui.tooltip,
 el('details',{className:'mg-help'},[el('summary',{text:'도움말 · 자료 출처'}),ui.footer])]);
@@ -585,14 +605,14 @@ el('div',{className:'mg-cell mg-title'},[
 el('div',{},[el('h1',{text:'주간예보가이던스'}),el('span',{className:'mg-sub',text:'Forecast Meteogram'})]),
 el('a',{className:'mg-link mg-phone',href:'index.html',text:'일기도'}),foldButton()]),
 cell('자료생산시각',pick(ui.cycle),'mg-cyc'),cell('예보기간',pick(ui.days),'mg-days'),
-cell('지점',pick(ui.station,stationText),'mg-stn'),pointForm]),
+cell('지점',el('div',{className:'mg-stn-line'},[pick(ui.station,stationText),ui.map.button]),'mg-stn'),pointForm]),
 ui.gridCards,
 el('div',{className:'mg-opts'},[
 ...ELEMENT_ROWS.map(([name,ids])=>optionGroup(name,ids.map(elementBox))),
 optionGroup('표시',[extLabel,ui.extModelField,corrLabel,ui.prevLabel,ui.orderReset,ui.zoomReset])])
 ]),
 ui.notice,ui.status,
-el('section',{className:'mg-chart-wrap'},[ui.scroller]));
+el('section',{className:'mg-chart-wrap'},[ui.scroller]),ui.map.panel);
 bindZoom(ui.charts);
 ui.charts.addEventListener('click',event=>{
 const button=event.target.closest('[data-move]');
@@ -659,6 +679,7 @@ state.pointSeq++;
 state.location=location;
 ui.station.value=location.type==='station'?location.id:'';
 fillPoint();
+ui.map.refresh();
 reload();
 }
 
@@ -762,7 +783,17 @@ ui.status.textContent=text||'';
 ui.status.classList.toggle('error',Boolean(error));
 }
 
-async function reload(){
+/* 페이지를 연 뒤 생산이 이어져 색인의 파일이 새 파일로 바뀌었을 때(HTTP 404) 색인을 다시 읽는다. */
+async function refreshIndex(){
+const index=await state.store.json(INDEX_KEY,true);
+if(!index || !index.models) return false;
+if(state.index.models[WN3]) index.models[WN3]=state.index.models[WN3];
+state.index=index;
+fillCycles();
+return true;
+}
+
+async function reload(retried){
 syncUrl();
 syncPicks();
 const loc=state.location;
@@ -797,6 +828,11 @@ jobs.push(loadSeries(model,cycle,loc,'previous').then(series=>({...series,age:in
 });
 const results=await Promise.allSettled(jobs);
 if(seq!==state.loadSeq) return;
+if(retried!==true && results.some(result=>result.status==='rejected' && /HTTP 404$/.test(result.reason&&result.reason.message))
+&& await refreshIndex().catch(()=>false)){
+if(seq===state.loadSeq) reload(true);
+return;
+}
 state.series=[...missingCycle];
 state.errors=[];
 results.forEach(result=>{
@@ -1690,7 +1726,7 @@ if(match) sources.add(match[1]); else if(text) extra.add(text);
 });
 if(state.location&&state.location.type==='point'&&state.location.elevationSource==='dem'&&state.demAttribution) extra.add(state.demAttribution);
 const rows=[
-['조작','휠은 위아래 이동, Shift+휠은 그래프 세로축 확대. 두 번 누르면 풀림. 그래프 이름 왼쪽 화살표로 순서 바꾸기. 위도·경도·해발고도는 Enter를 누르거나 칸 밖을 누르면 적용.'],
+['조작','휠은 위아래 이동, Shift+휠은 그래프 세로축 확대. 두 번 누르면 풀림. 그래프 이름 왼쪽 화살표로 순서 바꾸기. 위도·경도·해발고도는 Enter를 누르거나 칸 밖을 누르면 적용. 지점 옆 지도에서는 지점이나 빈 곳을 눌러 고르기.'],
 ['격자','주변 4개 중 지점과 고도가 가장 비슷한 육지 격자.'],
 ['기온',state.corr?`격자와 지점의 고도차 100 m마다 ${C.LAPSE_RATE*100}°C 보정. 역전층이나 분지에서는 틀릴 수 있음.`:'모델 격자 값 그대로.'],
 ['습도','기온과 이슬점으로 계산. AIGFS는 상층 습도로 추정(점선).'],
