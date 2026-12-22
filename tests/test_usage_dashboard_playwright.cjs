@@ -53,7 +53,6 @@ async function tidy(page,name){
     return [...new Set(bad)].slice(0,12);
   });
   await page.screenshot({path:path.join(output,name+'.png'),fullPage:true});
-  if(name.endsWith('-4-history'))console.log(`SCREEN ${name} ${(await page.screenshot({type:'jpeg',quality:80,scale:name.startsWith('phone')?'device':'css'})).toString('base64')}`);
   if(found.length)problems.push(name+': '+found.join(' ; '));
 }
 const problems=[],tab=(page,name)=>page.locator(`[data-tab=${name}]`).click();
