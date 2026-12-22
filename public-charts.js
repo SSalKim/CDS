@@ -27,6 +27,8 @@ const STACKABLE_CUTOVER='2026120518';
 const STACKED_SUFFIX='#stack3';
 // 이 사이클부터 GFS/AIFS/AIGFS는 360 h까지 돌고, ECMWF 00/12Z는 KMA 이미지(240 h까지)를 360 h까지 이어 간다.
 const EXTENSION_CUTOVER='2026112212';
+// 이 사이클부터 ECMWF 00/12Z 한반도는 KMA가 내는 0~240 h도 0.1도로 직접 만든다. 기본은 KMA 이미지이고, 고르면 쓴다.
+const KOREA_HIRES_CUTOVER='2026122212';
 
 // R2 색인으로 보아 기기 시계가 확실히 틀렸을 때 Date.now()에 더하는 보정값.
 let clockOffsetMs=0;
@@ -116,6 +118,12 @@ return Number.isFinite(runUTC?.getTime?.()) && [0,12].includes(runUTC.getUTCHour
 cycleFromDate(runUTC)>=EXTENSION_CUTOVER && forecastHour>240;
 }
 
+// KMA 이미지 대신 고를 수 있는 0.1도 한반도 이미지의 자리인지(만들어졌는지는 koreaHiresState).
+function koreaHiresLead(runUTC,forecastHour){
+return Number.isFinite(runUTC?.getTime?.()) && [0,12].includes(runUTC.getUTCHours()) &&
+cycleFromDate(runUTC)>=KOREA_HIRES_CUTOVER && forecastHour<=240;
+}
+
 function usesSource(modelId,runUTC,forecastHour=0){
 return isModel(modelId) || (modelId==='ecmwf' &&
 Number.isFinite(runUTC?.getTime?.()) && ([6,18].includes(runUTC.getUTCHours()) || ecmwfExtension(runUTC,forecastHour))) ||
@@ -190,6 +198,7 @@ const r2Origin=r2BaseFor(location,r2Base);
 let entries=new Map();
 let byRun=new Map();
 let leadsByRun=new Map();
+let hiresEntries=new Map();
 let fragments=new Map();
 let r2Key='';
 let source='';
@@ -232,6 +241,7 @@ return runLeads ? Number.isInteger(hour) && runLeads.has(hour) : validHour(model
 
 function replaceManifest(manifest){
 const next=new Map();
+const nextHires=new Map();
 const conflicts=new Set();
 const published=manifest?.models;
 const nextLeads=new Map();
@@ -244,7 +254,8 @@ if(!row || !SOURCE_MODEL_IDS.has(row.model) || published?.[row.model]?.published
 !['asia','hkor'].includes(row.domain) || !(validUrl(row.url) || isR2ImageUrl(row.url))) continue;
 const run=parseCycle(row.cycle);
 if(!run || !(row.model==='cmc'?[0,12]:[0,6,12,18]).includes(run.getUTCHours())) continue;
-if(row.model==='ecmwf' && (!usesSource(row.model,run,row.hour) || row.cycle<'2026111606' || !publicWindowCurrent('ecmwf',run))) continue;
+const hires=row.model==='ecmwf' && row.domain==='hkor' && koreaHiresLead(run,row.hour);
+if(row.model==='ecmwf' && (!(usesSource(row.model,run,row.hour) || hires) || row.cycle<'2026111606' || !publicWindowCurrent('ecmwf',run))) continue;
 if(row.model==='icon' && row.cycle<'2026111612') continue;
 if(row.model==='ukmo'){
 if(!ukmoCurrent(run) || !supportsProduct('ukmo',{category:row.domain,id:row.product==='gph300'?'gph200':row.product.replace(/1$/,'')})) continue;
@@ -260,15 +271,17 @@ const key=[row.model,row.cycle,row.hour,row.domain,row.product].join('/');
 const entry={model:row.model,cycle:row.cycle,hour:row.hour,domain:row.domain,
 product:row.product,url:row.url,...(validUrl(row.fallback)?{fallback:row.fallback}:{})};
 // 키가 충돌할 때 마지막에 나열된 업로드가 조용히 선택되면 안 된다.
-if(next.has(key) && JSON.stringify(next.get(key))!==JSON.stringify(entry)) conflicts.add(key);
-next.set(key,entry);
+const target=hires?nextHires:next;
+if(target.has(key) && JSON.stringify(target.get(key))!==JSON.stringify(entry)) conflicts.add(key);
+target.set(key,entry);
 }
-for(const key of conflicts) next.delete(key);
+for(const key of conflicts){next.delete(key);nextHires.delete(key);}
 leadsByRun=nextLeads;
-const nextSignature=JSON.stringify([...next].sort(([a],[b])=>a.localeCompare(b)));
+const nextSignature=JSON.stringify([...next,...nextHires].sort(([a],[b])=>a.localeCompare(b)));
 if(nextSignature===signature) return false;
 signature=nextSignature;
 entries=next;
+hiresEntries=nextHires;
 byRun=new Map();
 for(const entry of entries.values()){
 const key=entry.model+'/'+entry.cycle;
@@ -302,15 +315,36 @@ if((!usesSource(modelId,runUTC,forecastHour) && !supportsReplacement(modelId,pro
 !publicWindowCurrent(modelId,runUTC)) return [];
 const cycle=cycleFromDate(runUTC);
 if(!parseCycle(cycle) || runUTC.getUTCMinutes() || runUTC.getUTCSeconds() || runUTC.getUTCMilliseconds()) return [];
+return urlsFrom(entries,selection,cycle);
+}
+
+function urlsFrom(source,selection,cycle){
+const {modelId,product,forecastHour=0}=selection;
 for(const productId of productIds(selection)){
-const entry=entries.get([modelId,cycle,forecastHour,product.category,productId].join('/'));
+const entry=source.get([modelId,cycle,forecastHour,product.category,productId].join('/'));
 if(entry) return [entry.url];
 if(['acptot1','acrain1'].includes(productId) && cycle>=STACKABLE_CUTOVER){
-const horizontal=entries.get([modelId,cycle,forecastHour,product.category,productId.slice(0,-1)].join('/'));
+const horizontal=source.get([modelId,cycle,forecastHour,product.category,productId.slice(0,-1)].join('/'));
 if(horizontal && isR2ImageUrl(horizontal.url)) return [horizontal.url+STACKED_SUFFIX];
 }
 }
 return [];
+}
+
+// 고해상도(0.1도) ECMWF 한반도 이미지. 'none': 고를 자리가 아님, 'expired': 48시간 지남, 'missing': 아직 없음, 'ready'.
+function koreaHiresState(product,runUTC){
+if(product?.category!=='hkor' || !supportsProduct('ecmwf',product) || ![0,12].includes(runUTC?.getUTCHours?.())) return 'none';
+if(!publicWindowCurrent('ecmwf',runUTC)) return 'expired';
+const cycle=cycleFromDate(runUTC);
+if(cycle<KOREA_HIRES_CUTOVER) return 'missing';
+const products=new Set([...productIds({modelId:'ecmwf',product,runUTC}),...productIds({modelId:'ecmwf',product,runUTC,forecastHour:3})]);
+return [...hiresEntries.values()].some(row=>row.cycle===cycle && products.has(row.product))?'ready':'missing';
+}
+
+function resolveKoreaHires(selection){
+const cycle=cycleFromDate(selection.runUTC);
+if(!koreaHiresLead(selection.runUTC,selection.forecastHour || 0) || !publicWindowCurrent('ecmwf',selection.runUTC)) return [];
+return urlsFrom(hiresEntries,{...selection,modelId:'ecmwf'},cycle);
 }
 
 function replacementFallbacks(value){
@@ -512,7 +546,7 @@ return load();
 return load();
 }
 
-return {isModel,usesSource,ukmoFullCatalog,ukmoCurrent,publicWindowCurrent,publicWindowExpired,isReplacementProduct,supportsReplacement,supportsProduct,supportsZeroAccumulation,hasPublishedCharts,resolveUrls,replacementFallbacks,readyHours,readyCycles,
+return {isModel,usesSource,ukmoFullCatalog,ukmoCurrent,publicWindowCurrent,publicWindowExpired,isReplacementProduct,supportsReplacement,supportsProduct,supportsZeroAccumulation,hasPublishedCharts,resolveUrls,koreaHiresState,resolveKoreaHires,replacementFallbacks,readyHours,readyCycles,
 load,startPolling,stopPolling,getRevision:()=>revision,getStatus:()=>status,getSource:()=>source,getR2Base:()=>r2Origin};
 }
 
