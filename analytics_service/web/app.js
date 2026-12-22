@@ -84,7 +84,9 @@ function showTiles(id,items,field,labelKey,title,onSelect){
 function showStats(data){
   const o=data.overview;
   $('views').textContent=number(o.views);$('usersCount').textContent=number(o.users);$('series').textContent=number(o.series_views);$('missing').textContent=number(o.missing);$('load').textContent=o.average_load_ms===null?'-':(o.average_load_ms/1000).toFixed(1)+'초';
-  $('viewsNote').textContent=o.compare_views?`비교 화면 ${number(o.compare_views)}회 포함`:'';
+  // 가이던스만 걸러 본 화면에서는 전부 가이던스이므로 적지 않는다.
+  const included=[o.compare_views&&`비교 화면 ${number(o.compare_views)}회`,o.guidance_views&&o.guidance_views<o.views&&`가이던스 ${number(o.guidance_views)}회`].filter(Boolean);
+  $('viewsNote').textContent=included.length?included.join(', ')+' 포함':'';
   const top=$('topRows');top.replaceChildren();
   data.top.forEach((item,index)=>{const tr=document.createElement('tr');cell(tr,index+1,'rank');cell(tr,item.menu_label||menuName(item.menu));
     const model=cell(tr,'');const filter=document.createElement('button');filter.type='button';filter.textContent=item.model_label||item.model_id;
@@ -253,7 +255,8 @@ function showHistory(data,append){
     cell(tr,item.ip_address||'기록 없음','ip-address');cell(tr,locationLabel(item));
     cell(tr,MODE_NAMES[item.view_mode]||'기본');modelCell(tr,item);productCell(tr,item);
     runCell(tr,item);forecastCell(tr,item);
-    cell(tr,date(shownValid(item)));cell(tr,device(item.device_class));cell(tr,item.outcome==='view'?'조회':'미표출');body.append(tr);}
+    cell(tr,item.menu==='guidance'?'-':date(shownValid(item)));// 가이던스는 여러 날 치 그래프라 유효시각이 하나가 아니다.
+    cell(tr,device(item.device_class));cell(tr,item.outcome==='view'?'조회':'미표출');body.append(tr);}
   if(!body.children.length)empty(body,12);cursor=data.next;$('more').hidden=!cursor;
 }
 async function refresh(append=false){

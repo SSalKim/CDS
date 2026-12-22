@@ -51,7 +51,9 @@ every mode, compare merges models, overview merges products and trend merges
 initialization times. In the analysis and edit menus the time slider moves the
 initialization time, so it is ignored there too (history rows and distinct counts;
 distinct counts ignore it for 예측경향 as well). Radar (`menu=radar`) and typhoon
-guidance (`menu=typhoon`) views behave the same. All of these merge within one KST
+guidance (`menu=typhoon`) views behave the same. The weekly guidance page
+(`menu=guidance`) counts like 예보장: one look per browser, station and base cycle. Its region is
+`station` or `point`; typed coordinates are never sent, so all custom points share one row. All of these merge within one KST
 day only.
 Chart filters pick whole rows, so a filtered row still
 lists everything seen together. Events collected before migration 0006 only know

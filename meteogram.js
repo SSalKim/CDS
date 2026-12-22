@@ -32,7 +32,7 @@ return MODEL_INFO[model]||{name:model.toUpperCase(),short:model.toUpperCase().sl
 // WeatherNext 3은 초대 링크(meteogram.html#wn3=코드)를 연 팀원 브라우저에서만 보인다(12-22 사용자: 구글 조건은 소수 팀원끼리의 공유).
 // 저장소에는 코드의 SHA-256만 둔다. 이 값을 바꾸면 예전 링크로 켠 브라우저도 모두 꺼진다. 빈 값이면 아무에게도 보이지 않는다.
 // 화면 코드가 공개되어 있으니 잠금이 아니라 초대 확인이다. 값은 그 브라우저가 Open-Meteo에서 바로 읽고, CDS는 저장하지 않는다.
-const WN3_TEAM_HASH='';
+const WN3_TEAM_HASH='1f893bb31fbe559e9ff1335641365f7e0e9684d138faba1d88761ad48fd14eb8';
 const WN3='weathernext';
 const WN3_STORE='cdsMeteogramWn3';
 const OBS_KEY=day=>`verify/obs/asos/${day}.json.gz`;
@@ -774,6 +774,7 @@ else state.errors.push(result.reason&&result.reason.message||String(result.reaso
 const starts=state.series.filter(s=>!s.missing&&s.times&&s.times.length&&s.role==='current').map(s=>s.times[0]);
 if(starts.length){
 renderAll();
+trackView(loc);
 try{
 const obs=await loadObs(loc,Math.min(...starts)-PAST_HOURS*HOUR);
 if(seq!==state.loadSeq) return;
@@ -787,6 +788,24 @@ const failed=state.errors.length?`읽기 실패 ${state.errors.length}건: ${sta
 showStatus(failed,Boolean(failed));
 renderAll();
 loadFit();
+}
+
+/* 이용 통계(통계 페이지의 「주간예보가이던스」): 지점이나 기준 사이클이 바뀌어 그래프가 그려질 때 한 번.
+   모델 켜고 끄기, 기간, 요소는 세지 않는다. 사용자 지점의 위경도는 연속 중복을 거르는 데만 쓰고 보내지 않는다. */
+function trackView(loc){
+if(state.store.sample || dataBase()!==R2_BASE || !window.CDSAnalytics) return;
+const cycle=state.series.filter(s=>s.role==='current' && !s.obs && !s.missing && s.model!==WN3).map(s=>s.cycle).sort().pop();
+if(!cycle) return;
+const station=loc.type==='station'?state.stationById.get(loc.id):null;
+try{
+window.CDSAnalytics.trackGuidanceView({
+analytics_key:station?station.id:`${loc.lat},${loc.lon}`,
+station_id:station?station.id:'',
+station_label:station?`${pad(station.stn).padStart(3,'0')} ${station.name}`:'',
+run_utc:new Date(C.cycleTime(cycle)).toISOString()
+});
+}
+catch(error){}
 }
 
 /* ---------- 이 지점에서 최근 예측력이 높은 모델(12-22 사용자) ---------- */

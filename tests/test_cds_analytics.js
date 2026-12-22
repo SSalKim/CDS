@@ -72,4 +72,18 @@ function setup(){
   listener();
   assert.equal(events.length,3);
 }
+{
+  // 주간예보가이던스: 지점·기준 사이클이 바뀔 때만 세고, 위경도와 주소의 ? # 뒤는 어디에도 보내지 않는다.
+  const {context,events}=setup(),recorded=[];
+  Object.assign(context.location,{origin:'https://cds3.uzo1o1.party',pathname:'/meteogram.html',search:'?lat=37.12345&lon=127.54321',hash:'#invite'});
+  context.CDSUsage={isAllowed:()=>true,record:(name,params)=>recorded.push([name,params])};
+  const seoul={analytics_key:'47108',station_id:'47108',station_label:'108 서울',run_utc:'2026-12-22T00:00:00.000Z'};
+  context.CDSAnalytics.trackGuidanceView(seoul);context.CDSAnalytics.trackGuidanceView(seoul);
+  assert.equal(events.length,1,'redrawing the same station and cycle is one view');
+  context.CDSAnalytics.trackGuidanceView({...seoul,run_utc:'2026-12-21T12:00:00.000Z'});
+  context.CDSAnalytics.trackGuidanceView({analytics_key:'37.12345,127.54321',station_id:'',station_label:'',run_utc:seoul.run_utc});
+  assert.equal(events.length,3);assert.equal(recorded.length,3);
+  assert.equal(events[0].event,'guidance_view');assert.equal(events[0].params.page_location,'https://cds3.uzo1o1.party/meteogram.html');
+  assert.doesNotMatch(JSON.stringify([events,recorded]),/37\.12|127\.54|invite|lat=/);
+}
 console.log('CDS analytics: forecast leads, cycles, comparison models, refresh suppression, background tabs and opt-out passed');
