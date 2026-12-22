@@ -547,7 +547,7 @@ section.className='model-section model-compare-section view-mode-section';
 let title=document.createElement('div');
 title.className='model-section-title';
 title.id='viewModeTitle';
-title.textContent='분석 모드';
+title.textContent='분석모드';
 let group=document.createElement('div');
 group.className='view-mode-radio';
 group.setAttribute('role','radiogroup');
