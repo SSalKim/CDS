@@ -1,48 +1,123 @@
-/* Meteogram 단독 페이지 */
+/* 주간예보가이던스(meteogram.html). 위쪽 설정 줄은 검증 페이지(verify.html)도 함께 쓴다. */
 :root{
+  color-scheme:light;
   --mg-line:#e2e8f0;
   --mg-text:#0f172a;
   --mg-muted:#64748b;
-  --mg-blue:#2563eb;
+  --mg-ink:#14181b;
+  --mg-soft:#68727a;
+  --mg-rule:#e3e6e8;
+  --mg-key:#0b6b57;
 }
-*{box-sizing:border-box;}
-body.meteogram-page-body{
-  margin:0;
-  background:#f8fafc;
-  color:var(--mg-text);
-  font-family:'Noto Sans KR',system-ui,-apple-system,'Segoe UI',sans-serif;
-  font-size:13px;
-  height:100vh;height:100dvh;
-  overflow:hidden;
-}
+*{box-sizing:border-box;min-width:0;}
+[hidden]{display:none !important;}
+body.meteogram-page-body{margin:0;background:#fff;color:var(--mg-ink);font:14px/1.5 'Pretendard Variable',Pretendard,system-ui,-apple-system,'Apple SD Gothic Neo','Malgun Gothic',sans-serif;font-variant-numeric:tabular-nums;word-break:keep-all;}
+button,input,select{font:inherit;color:inherit;}
+h1,h2,p{margin:0;font-size:inherit;font-weight:inherit;}
 /* 페이지 자체는 스크롤하지 않는다(12-19 사용자). 브라우저 창 크기에 고정하고, 그래프 창(.mg-scroll)만 스크롤한다. */
-#meteogramApp{width:100%;margin:0;padding:10px 12px 10px;height:100vh;height:100dvh;display:flex;flex-direction:column;overflow:hidden;}
+#meteogramApp{height:100vh;height:100dvh;display:flex;flex-direction:column;overflow:hidden;}
 #meteogramApp>*{flex:none;}
-#meteogramApp>.mg-chart-wrap{flex:1 1 auto;}
-.mg-header{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;}
-.mg-brand{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;}
-.mg-brand h1{margin:0;font-size:18px;font-weight:800;}
-.mg-sub{color:var(--mg-muted);font-size:12px;}
-.mg-home{color:var(--mg-blue);text-decoration:none;font-weight:700;font-size:12px;border:1px solid #bfdbfe;border-radius:7px;padding:4px 9px;background:#eff6ff;}
-.mg-notice{margin:0 0 8px;padding:8px 10px;border:1px solid #fde68a;background:#fffbeb;border-radius:8px;color:#92400e;}
-.mg-notice a{color:#1d4ed8;font-weight:700;}
-.mg-controls{position:relative;max-height:42vh;overflow-y:auto;background:#fff;border:1px solid var(--mg-line);border-radius:10px;padding:8px 10px;display:flex;flex-direction:column;gap:7px;}
-.mg-row{display:flex;flex-wrap:wrap;align-items:flex-end;gap:8px 12px;}
-.mg-field{display:flex;flex-direction:column;gap:2px;font-size:11px;color:var(--mg-muted);font-weight:600;}
-.mg-field select,.mg-field input{font:inherit;font-size:13px;color:var(--mg-text);height:30px;border:1px solid #cbd5e1;border-radius:7px;padding:0 7px;background:#fff;min-width:0;}
-.mg-field select{max-width:220px;}
-.mg-point{display:flex;flex-wrap:wrap;align-items:flex-end;gap:6px;}
-.mg-point input{width:96px;}
-.mg-point .mg-field:nth-child(3) input{width:76px;}
-.mg-button{height:30px;padding:0 12px;border:1px solid #cbd5e1;border-radius:7px;background:#fff;font:inherit;font-size:12px;font-weight:700;cursor:pointer;color:var(--mg-text);}
-.mg-button.primary{background:var(--mg-blue);border-color:var(--mg-blue);color:#fff;}
-.mg-check{display:flex;align-items:center;gap:5px;height:30px;font-size:12px;font-weight:600;cursor:pointer;}
-.mg-chart-head{display:flex;align-items:baseline;justify-content:flex-start;gap:6px 14px;flex-wrap:wrap;margin:0;padding:7px 12px;background:#f1f5f9;border-bottom:1px solid var(--mg-line);border-radius:10px 10px 0 0;flex:none;}
-.mg-chart-title{margin:0;font-size:15px;font-weight:800;}
-.mg-place{text-align:left;font-size:12px;color:#64748b;font-weight:600;}
-.mg-status{min-height:18px;margin:0 2px 4px;color:var(--mg-muted);font-size:12px;}
-.mg-status.error{color:#b91c1c;}
-.mg-chart-wrap{position:relative;min-height:0;display:flex;flex-direction:column;overflow:hidden;background:#fff;border:1px solid var(--mg-line);border-radius:10px;}
+#meteogramApp>.mg-chart-wrap{flex:1 1 0;}
+
+/* ---------- 설정 줄 ---------- */
+.mg-sheet{padding:0 28px;background:#f3f5f5;border-bottom:1px solid #d5dadc;}
+.mg-head{display:flex;flex-wrap:wrap;row-gap:12px;padding:16px 0 14px;}
+.mg-cell{display:flex;flex-direction:column;justify-content:space-between;height:46px;padding-left:26px;white-space:nowrap;}
+.mg-label{color:var(--mg-soft);font-size:12px;line-height:1.3;}
+.mg-title{flex-direction:row;justify-content:flex-start;gap:16px;padding-left:0;}
+.mg-title h1{font-size:19px;font-weight:700;line-height:1.3;letter-spacing:-.025em;}
+.mg-sub{display:block;margin-top:1px;color:#8a949b;font-size:12px;line-height:1.4;letter-spacing:.01em;}
+.mg-link{flex:none;color:var(--mg-soft);font-size:13px;line-height:25px;text-decoration:none;white-space:nowrap;}
+.mg-link:hover{text-decoration:underline;text-underline-offset:4px;}
+.mg-link+.mg-link{margin-left:18px;}
+#meteogramApp .mg-title{flex:none;padding-right:14px;}
+#meteogramApp .mg-cyc{margin-left:auto;}
+.mg-phone,.mg-fold,.mg-brief,.mg-rows{display:none;}
+.mg-pick{position:relative;display:inline-block;cursor:pointer;white-space:nowrap;}
+.mg-pick select{position:absolute;top:0;left:0;width:100%;height:100%;opacity:0;cursor:pointer;font-size:16px;}
+.mg-pick:focus-within{outline:2px solid currentColor;outline-offset:3px;}
+.mg-pick-value::after{content:'';display:inline-block;width:5px;height:5px;margin:0 2px 3px 7px;border:solid currentColor;border-width:0 1.3px 1.3px 0;transform:rotate(45deg);opacity:.6;}
+.mg-cell .mg-pick-value,.mg-cell>input,.mg-cell .mg-check{font-size:16px;font-weight:600;line-height:1.4;letter-spacing:-.01em;}
+/* 지점·위도·경도·고도는 같은 크기. 폭은 126.96580과 1234.56이 다 보이게 잡는다(12-22 사용자). */
+.mg-point{display:flex;}
+.mg-cell>input{width:92px;height:22px;padding:0;border:0;background:none;letter-spacing:0;-moz-appearance:textfield;appearance:textfield;}
+.mg-cell>input::-webkit-inner-spin-button,.mg-cell>input::-webkit-outer-spin-button{-webkit-appearance:none;margin:0;}
+.mg-cell>input:focus{outline:0;box-shadow:0 2px 0 var(--mg-key);}
+.mg-elev>input{width:76px;}
+.mg-button{height:28px;padding:0 10px;border:1px solid #c5cccf;border-radius:5px;background:#fff;font-size:13px;line-height:26px;white-space:nowrap;cursor:pointer;}
+.mg-button:hover{border-color:#8b959b;}
+.mg-point-buttons{flex-direction:row;align-items:flex-end;justify-content:flex-start;gap:6px;}
+.mg-radios{white-space:nowrap;}
+.mg-check{position:relative;display:inline-block;cursor:pointer;white-space:nowrap;}
+.mg-check input{position:absolute;top:0;left:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer;}
+.mg-check.disabled{opacity:.4;}
+.mg-check input:focus-visible+span{outline:2px solid currentColor;outline-offset:3px;}
+.mg-check:not(.mg-radio) span::before{content:'';display:inline-block;width:14px;height:14px;margin:0 6px -2px 0;border:1.3px solid #a9b2b7;border-radius:3px;background:#fff;}
+.mg-check:not(.mg-radio) input:checked+span::before{border-color:var(--mg-key);background:var(--mg-key) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12'%3E%3Cpath d='M2.6 6.2l2.4 2.4 4.4-5' fill='none' stroke='white' stroke-width='1.7'/%3E%3C/svg%3E") center/12px 12px no-repeat;}
+.mg-radio+.mg-radio{margin-left:18px;}
+.mg-radio span{display:inline-block;color:var(--mg-soft);font-weight:500;}
+.mg-radio input:checked+span{color:var(--mg-key);font-weight:700;line-height:1.3;border-bottom:2px solid var(--mg-key);}
+
+/* 모델 표: 이름이 켜고 끄는 단추 */
+.mg-grid-cards{overflow-x:auto;}
+.mg-grid-cards table{width:100%;border-collapse:collapse;font-size:13px;}
+.mg-grid-cards th,.mg-grid-cards td{height:24px;padding:0 14px 0 0;border-top:1px solid var(--mg-rule);font-weight:400;text-align:left;white-space:nowrap;}
+.mg-grid-cards tr>:first-child{color:var(--mg-soft);}
+.mg-columns tr>:first-child{width:138px;}
+.mg-grid-cards thead th{height:34px;border:0;vertical-align:top;}
+.mg-columns thead th:first-child{padding-top:9px;}
+.mg-grid-cards tbody tr:first-child>*{border-top:0;}
+.mg-grid-cards b{font-weight:600;}
+.mg-grid-cards .late{color:#c2360b;}
+.mg-grid-cards .off{color:#a7afb4;}
+.mg-all{margin-left:9px;padding:0;border:0;background:none;color:var(--mg-soft);font-size:12px;cursor:pointer;}
+.mg-all:hover{color:var(--mg-ink);text-decoration:underline;text-underline-offset:3px;}
+.mg-model{position:relative;display:block;padding:0;border:0;background:none;color:var(--mg-ink);font-size:14px;font-weight:700;line-height:1.4;letter-spacing:-.01em;text-align:left;white-space:nowrap;cursor:pointer;}
+.mg-model i{display:inline-block;height:3px;vertical-align:middle;}
+.mg-model[aria-pressed="false"]{opacity:.34;}
+.mg-columns .mg-model{width:100%;}
+.mg-columns .mg-model i{display:block;width:100%;margin-bottom:6px;}
+.mg-model:focus-visible,.mg-all:focus-visible,.mg-button:focus-visible,.mg-link:focus-visible,.mg-fold:focus-visible,summary:focus-visible{outline:2px solid currentColor;outline-offset:2px;}
+/* 생산중: 천천히 도는 작은 고리(12-22 사용자: 너무 눈에 띄지 않게) */
+.mg-making{position:absolute;top:14px;right:0;width:11px;height:11px;border:1.5px solid #cfd5d8;border-top-color:#8b959b;border-radius:50%;animation:mg-making 3.2s linear infinite;}
+.mg-making::before{content:'';position:absolute;top:-8px;left:-8px;width:24px;height:24px;}
+@keyframes mg-making{to{transform:rotate(360deg);}}
+@media (prefers-reduced-motion:reduce){.mg-making{animation:none;}}
+
+/* 모델이 열 개(WeatherNext 3 켬)여도 1440px에서 옆으로 밀지 않게 한다. */
+@media (max-width:1500px){
+.mg-grid-cards table{font-size:12.5px;}
+.mg-grid-cards th,.mg-grid-cards td{padding-right:10px;}
+}
+
+.mg-opts{margin-top:4px;padding:8px 0 10px;border-top:1px solid #d5dadc;font-size:13.5px;line-height:27px;}
+.mg-group{display:inline-block;margin-right:26px;}
+.mg-group-name{display:inline-block;margin-right:12px;color:var(--mg-soft);font-size:12.5px;white-space:nowrap;}
+.mg-group-list{display:inline;}
+.mg-group-list>*{margin-right:15px;}
+.mg-opts .mg-check input:not(:checked)+span{color:#4b555c;}
+
+.mg-status{padding:8px 28px 0;color:var(--mg-soft);font-size:13px;}
+.mg-status:empty{display:none;}
+.mg-status.error{color:#a3160f;}
+.mg-notice{padding:9px 28px;background:#fff3c9;color:#4a3500;font-size:13px;line-height:1.5;}
+.mg-notice a{color:inherit;}
+.instant-tip{position:fixed;z-index:60;padding:4px 8px;border-radius:4px;background:var(--mg-ink);color:#fff;font-size:12px;line-height:1.4;white-space:nowrap;pointer-events:none;}
+
+/* ---------- 도움말 ---------- */
+.mg-help{font-size:13px;}
+.mg-scroll .mg-help{margin:24px 14px 18px;}
+.mg-help summary{display:inline-block;color:#5b636b;list-style:none;cursor:pointer;}
+.mg-help summary::-webkit-details-marker{display:none;}
+.mg-help summary::after{content:'';display:inline-block;width:5px;height:5px;margin:0 2px 3px 7px;border:solid currentColor;border-width:0 1.3px 1.3px 0;transform:rotate(45deg);}
+.mg-help[open] summary::after{margin-bottom:0;transform:rotate(-135deg);}
+.mg-footer{max-width:92ch;margin-top:10px;color:#5b636b;font-size:12px;line-height:1.65;}
+.mg-footer dl{display:grid;grid-template-columns:76px 1fr;gap:3px 12px;margin:0;}
+.mg-footer dt{color:#3c444b;font-weight:600;}
+.mg-footer dd{margin:0;}
+
+/* ---------- 그래프 ---------- */
+.mg-chart-wrap{position:relative;min-height:0;margin:8px 14px 0;display:flex;flex-direction:column;overflow:hidden;background:#fff;}
 .mg-scroll{position:relative;flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;scrollbar-gutter:stable;overscroll-behavior:contain;padding-bottom:6px;}
 .mg-axis{position:sticky;top:0;z-index:2;background:rgba(255,255,255,.96);border-bottom:1px solid var(--mg-line);}
 .mg-axis svg,.mg-charts svg{display:block;}
@@ -64,19 +139,9 @@ body.meteogram-page-body{
 .mg-line{fill:none;stroke-width:1.7;stroke-linejoin:round;stroke-linecap:round;}
 .mg-dot{stroke:none;}
 .mg-line.obs{stroke-width:2.2;}
-.mg-element-row{align-items:center;gap:4px 10px;}
-.mg-row-label{font-size:11px;color:var(--mg-muted);font-weight:600;margin-right:2px;}
-.mg-elements{display:flex;flex-wrap:wrap;gap:0 12px;}
-.mg-elements .mg-check{height:24px;}
 .mg-barb-name{font-size:9.5px;font-weight:700;}
-.mg-hint{margin:4px 2px 0;color:var(--mg-muted);font-size:11px;}
 .mg-line.prev{stroke-width:1.3;}
-.mg-check.disabled{opacity:.45;}
 .mg-extreme-value{font-size:10px;font-weight:800;paint-order:stroke;stroke:#fff;stroke-width:3px;stroke-linejoin:round;}
-.mg-card-row{display:flex;gap:6px;align-items:stretch;}
-.mg-all-buttons{display:flex;flex-direction:column;gap:4px;flex:none;}
-.mg-all{height:auto;flex:1 1 0;padding:1px 9px;white-space:pre-line;line-height:1.25;font-size:11.5px;}
-.mg-card-row .mg-grid-cards{flex:1 1 auto;min-width:0;}
 .mg-barb line{stroke-width:1.2;}
 .mg-cross{stroke:#0f172a;stroke-width:1;stroke-dasharray:2 2;pointer-events:none;}
 .mg-hit{fill:transparent;cursor:crosshair;}
@@ -87,32 +152,8 @@ body.meteogram-page-body{
 .mg-tooltip thead th{color:#cbd5e1;font-size:10.5px;}
 .mg-tooltip tbody th{text-align:left;font-weight:700;}
 .mg-tooltip tbody th small{color:#94a3b8;font-weight:500;margin-left:4px;}
-.mg-footer{margin-top:12px;color:var(--mg-muted);font-size:11px;line-height:1.5;}
-.mg-footer p{margin:2px 2px;}
-.mg-tooltip i,.mg-card-name i{display:inline-block;width:10px;height:3px;border-radius:2px;margin-right:5px;vertical-align:middle;}
-.mg-grid-cards{display:flex;flex-wrap:wrap;gap:6px;}
-.mg-card{display:flex;flex-direction:column;justify-content:flex-start;flex:1 1 0;min-width:max-content;max-width:260px;white-space:nowrap;text-align:left;font:inherit;border:1px solid #cbd5e1;border-radius:8px;padding:5px 8px;font-size:11.5px;line-height:1.45;color:#334155;background:#fff;cursor:pointer;}
-.mg-card:hover{border-color:#94a3b8;}
-.mg-card[aria-pressed="false"]{opacity:.42;background:#f8fafc;}
-.mg-card-name{font-size:13px;font-weight:800;color:var(--mg-text);}
-.mg-card-name i{width:12px;height:4px;}
-.mg-card-main{font-weight:700;color:var(--mg-text);}
-.mg-card-note{color:var(--mg-muted);}
-@media (max-width:640px){
-  #meteogramApp{padding:8px 6px 8px;}
-  .mg-controls{max-height:38vh;}
-  .mg-brand h1{font-size:16px;}
-  .mg-row{gap:6px 8px;}
-  .mg-field select{max-width:150px;}
-  .mg-point input{width:98px;}
-  .mg-point .mg-field:nth-child(3) input{width:64px;}
-  .mg-chart-title{font-size:14px;}
-  .mg-tooltip{font-size:10.5px;padding:5px 6px;}
-  .mg-tooltip th,.mg-tooltip td{padding:1px 3px;}
-}
+.mg-tooltip i{display:inline-block;width:10px;height:3px;border-radius:2px;margin-right:5px;vertical-align:middle;}
 .mg-extreme{stroke:#fff;stroke-width:0.8;stroke-linejoin:round;}
-.mg-radios{display:flex;flex-wrap:wrap;gap:0 10px;}
-.mg-radio{height:30px;}
 .mg-tooltip thead tr+tr th{padding-top:0;font-size:10px;}
 .mg-tip-unit{color:#94a3b8;font-weight:500;}
 /* 값 표의 아침최저는 하늘빛이 도는 흰색, 낮최고는 붉은빛이 도는 흰색(12-21 사용자) */
@@ -125,3 +166,65 @@ body.meteogram-page-body{
 .mg-label-backdrop{fill:#fff;fill-opacity:.78;}
 /* 그래프 제목 줄 오른쪽 끝: 이 지점에서 최근 예측력이 높은 모델(12-22) */
 .mg-fit{font-size:11px;font-weight:700;fill:#1e293b;cursor:default;}
+/* ---------- 휴대폰: 접으면 지점·기간·모델 세 줄, 펼치면 설정이 화면을 채운다 ---------- */
+@media (max-width:760px){
+.mg-sheet{display:grid;grid-template-columns:minmax(0,1fr) 160px;align-items:end;padding:0 16px 10px;}
+.mg-head{display:contents;}
+.mg-sheet .mg-label{display:none;}
+.mg-sheet .mg-cell{display:block;height:auto;padding:0;}
+.mg-sheet .mg-title{order:1;grid-column:1 / 3;display:flex;align-items:center;gap:14px;height:42px;}
+.mg-title h1{font-size:15px;}
+.mg-title .mg-sub{display:none;}
+.mg-title .mg-link+.mg-link{margin-left:14px;}
+.mg-phone{display:block;}
+.mg-fold{display:block;margin-left:auto;height:42px;padding:0 0 0 12px;border:0;background:none;color:var(--mg-key);font-size:14px;font-weight:600;line-height:42px;cursor:pointer;}
+.mg-stn{order:2;}
+#meteogramApp .mg-title{padding-right:0;}
+#meteogramApp .mg-cyc{margin-left:0;}
+#meteogramApp .mg-stn .mg-pick-value{font-size:25px;font-weight:700;line-height:1.15;letter-spacing:-.03em;}
+.mg-sheet .mg-days{order:3;grid-column:2 / 3;padding-bottom:2px;text-align:right;}
+.mg-radio+.mg-radio{margin-left:16px;}
+.mg-full{display:none;}
+.mg-brief{display:inline;}
+/* 모델: 색 막대와 이름만 한 줄로 */
+.mg-grid-cards{order:8;grid-column:1 / 3;margin-top:12px;overflow:visible;}
+.mg-columns,.mg-columns thead{display:block;}
+.mg-columns tbody,.mg-columns thead th:first-child,.mg-columns .mg-making{display:none;}
+.mg-columns tr{display:flex;justify-content:space-between;gap:6px;overflow-x:auto;scrollbar-width:none;}
+.mg-columns thead th{display:block;width:auto;height:auto;padding:0;}
+.mg-columns .mg-model{width:auto;margin:0;padding:2px 0 6px;font-size:12px;font-weight:600;line-height:1.4;letter-spacing:-.02em;}
+.mg-columns .mg-model i{display:block;width:100%;height:3px;margin:0 0 5px;}
+#meteogramApp .mg-cyc,#meteogramApp .mg-point,#meteogramApp .mg-opts{display:none;}
+/* 펼친 설정 */
+#meteogramApp>.mg-sheet.open{flex:1 1 auto;align-content:start;padding-bottom:28px;border-bottom:0;overflow-y:auto;}
+#meteogramApp>.mg-sheet.open~*{display:none;}
+.open .mg-columns{display:none;}
+.open .mg-grid-cards{margin-top:18px;}
+.open .mg-rows{display:table;}
+.mg-rows th,.mg-rows td{height:36px;padding:0 8px 0 0;font-size:12.5px;}
+.mg-rows td:last-child,.mg-rows thead th:last-child{padding-right:0;text-align:right;}
+.mg-rows thead th{height:26px;color:var(--mg-soft);font-size:12px;vertical-align:middle;}
+.mg-rows tbody tr:first-child>*{border-top:1px solid var(--mg-rule);}
+.mg-rows .mg-model{font-size:13.5px;line-height:35px;}
+.mg-rows .mg-model i{width:14px;margin-right:8px;}
+.mg-rows .mg-making{position:static;display:inline-block;margin-left:7px;vertical-align:-1px;}
+#meteogramApp .open .mg-opts{order:5;grid-column:1 / 3;display:block;margin:14px 0 0;padding:0;font-size:14.5px;border-top:1px solid var(--mg-rule);}
+#meteogramApp .open .mg-opts .mg-group{display:block;margin:18px 0 0;}
+.mg-opts .mg-group-name,.open .mg-label{display:block;margin:0 0 4px;font-size:12px;line-height:1.4;}
+#meteogramApp .mg-group-list{display:grid;grid-template-columns:repeat(3,1fr);gap:0 8px;line-height:36px;}
+#meteogramApp .mg-group:last-child .mg-group-list{grid-template-columns:repeat(2,1fr);}
+.mg-group-list>*{margin:0;}
+#meteogramApp .open .mg-cyc{order:6;grid-column:1 / 3;display:block;margin-top:18px;}
+#meteogramApp .open .mg-cyc .mg-label,#meteogramApp .open .mg-point .mg-label{display:block;}
+#meteogramApp .open .mg-stn .mg-label,#meteogramApp .open .mg-days .mg-label{display:none;}
+#meteogramApp .open .mg-point{order:7;grid-column:1 / 3;display:grid;grid-template-columns:82px 92px 74px 1fr;margin-top:18px;}
+.mg-point .mg-cell>input{width:100%;height:32px;letter-spacing:-.03em;}
+.mg-sheet .mg-point-buttons{display:flex;justify-content:flex-end;align-items:flex-end;}
+.mg-point-buttons .mg-button{height:32px;padding:0 9px;line-height:30px;}
+.mg-status{padding:8px 16px 0;}
+.mg-notice{padding:9px 16px;}
+.mg-chart-wrap{margin:4px 5px 0;}
+.mg-scroll .mg-help{margin:12px 11px 16px;}
+.mg-tooltip{font-size:10.5px;padding:5px 6px;}
+.mg-tooltip th,.mg-tooltip td{padding:1px 3px;}
+}

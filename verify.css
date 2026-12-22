@@ -1,44 +1,69 @@
-/* 모델예측성능진단 페이지 (meteogram.css 위에 얹는다) */
-#verifyApp{max-width:none;width:100%;box-sizing:border-box;margin:0;padding:10px 12px 24px;}
-.vf-links{display:flex;gap:6px;flex-shrink:0;}
-.vf-links a{white-space:nowrap;}
-.vf-bump-wrap{display:flex;gap:10px;align-items:flex-start;}
-.vf-chart{flex:1;min-width:0;background:#fff;border:1px solid var(--mg-line);border-radius:10px;padding:6px 4px;overflow:hidden;}
+/* 모델예측성능진단(verify.html). 설정 줄·모델 단추·도움말은 meteogram.css에 있다. */
+#verifyApp{min-height:100vh;padding-bottom:40px;}
+#verifyApp .mg-title{flex:1 0 auto;}
+.vf-first{font-size:16px;font-weight:600;line-height:1.4;letter-spacing:-.01em;}
+#verifyApp .mg-opts{margin-top:0;}
+.mg-models{display:inline;}
+.mg-models .mg-model{display:inline-block;margin-right:20px;}
+.mg-models .mg-model i{width:16px;margin-right:7px;}
+.mg-xscroll{overflow-x:auto;}
+.mg-empty{padding:40px 12px;text-align:center;color:var(--mg-muted);}
+.vf-part{position:relative;margin:30px 28px 0;}
+.vf-part-head{display:flex;align-items:baseline;gap:12px;margin-bottom:15px;}
+.vf-part-head h2{font-size:18px;font-weight:700;letter-spacing:-.025em;white-space:nowrap;}
+.vf-part-note{color:var(--mg-soft);font-size:12.5px;white-space:nowrap;}
+.vf-two{display:flex;gap:40px;margin:0 28px;}
+.vf-two .vf-part{flex:1 1 0;margin-left:0;margin-right:0;}
+.vf-picks{position:absolute;top:0;right:0;font-size:14.5px;font-weight:600;white-space:nowrap;}
+.vf-picks .mg-pick+.mg-pick{margin-left:20px;}
+.vf-chart{overflow:hidden;}
 .vf-svg{display:block;}
 .vf-dot-text{font-size:9.5px;font-weight:800;fill:#fff;pointer-events:none;}
 .vf-end{font-size:11px;font-weight:800;}
 .vf-line:hover path{stroke-width:4;}
-.vf-side{flex:0 0 200px;background:#fff;border:1px solid var(--mg-line);border-radius:10px;padding:4px 0;}
-.vf-side table{border-collapse:collapse;width:100%;font-size:12px;}
-.vf-side th,.vf-side td{padding:4px 8px;border-bottom:1px solid #f1f5f9;text-align:left;}
-.vf-side th{color:#475569;font-weight:700;background:#f8fafc;}
-.vf-side td:not(:first-child),.vf-side th:not(:first-child){text-align:right;}
-.vf-side i,.vf-table i{display:inline-block;width:10px;height:3px;border-radius:2px;margin-right:5px;vertical-align:middle;}
-.vf-note{margin:4px 8px;color:var(--mg-muted);font-size:11px;white-space:normal;}
-.vf-streak{margin:6px 2px 0;font-size:12px;font-weight:700;color:#1e293b;min-height:16px;}
-.vf-table th small{display:block;color:var(--mg-muted);font-weight:500;font-size:10.5px;margin:0;}
-.vf-table td{text-align:right !important;}
-.vf-table td:first-child{text-align:left !important;}
-.vf-table td.vf-best{font-weight:800;color:#1d4ed8;background:#eff6ff;}
-.vf-table td.vf-na{color:#cbd5e1;}
-.vf-lead-controls{margin-bottom:6px;}
-.vf-legend{padding:4px 8px 2px;}
 .mg-zero{stroke:#94a3b8;}
+.vf-key{display:flex;flex-wrap:wrap;gap:4px 18px;margin:8px 0 0 48px;font-size:12.5px;}
+.vf-key i{display:inline-block;width:16px;height:3px;margin-right:7px;vertical-align:middle;}
+.vf-side{margin-top:10px;}
+.vf-side:empty{display:none;}
+.vf-side table,.vf-table table{width:100%;border-collapse:collapse;}
+.vf-side th,.vf-side td{padding:5px 8px 5px 0;border-bottom:1px solid var(--mg-rule);font-size:13px;font-weight:400;text-align:right;white-space:nowrap;}
+.vf-side th{color:var(--mg-soft);font-size:12px;text-align:left;}
+.vf-streak{margin-top:8px;color:var(--mg-soft);font-size:13px;}
+.vf-table th,.vf-table td{height:32px;padding:0 12px 0 0;border-bottom:1px solid var(--mg-rule);font-weight:400;text-align:right;white-space:nowrap;}
+.vf-table tr>th:first-child{text-align:left;}
+.vf-table thead th{height:38px;border-bottom:1px solid #aab3b8;font-weight:700;vertical-align:top;}
+.vf-table thead th:first-child{padding-top:9px;color:var(--mg-soft);font-weight:400;}
+.vf-table thead i{display:block;width:100%;height:3px;margin:0 0 6px;}
+.vf-table .vf-band th{height:36px;padding-top:12px;font-size:13px;font-weight:600;}
+.vf-table td b{font-size:15px;font-weight:400;}
+.vf-table td small{display:inline-block;width:46px;margin-left:4px;color:var(--mg-soft);font-size:11.5px;}
+.vf-table th small{margin-left:7px;color:var(--mg-soft);font-size:11.5px;}
+.vf-table .vf-best b{color:var(--mg-key);font-weight:800;}
+.vf-table .vf-na{color:#a7afb4;}
+.vf-note{max-width:120ch;margin-top:8px;color:var(--mg-soft);font-size:12.5px;line-height:1.6;}
+#verifyApp>.mg-help{margin:36px 28px 0;}
 @media (max-width:760px){
-  .vf-bump-wrap{flex-direction:column;}
-  .vf-side{flex:none;width:100%;}
+#verifyApp .mg-stn .mg-pick-value{font-size:16.5px;font-weight:700;letter-spacing:-.03em;}
+.vf-first-cell{order:4;margin-top:10px;}
+.mg-sheet .vf-corr{order:5;grid-column:2 / 3;margin-top:10px;text-align:right;}
+.vf-first,.mg-sheet .vf-corr .mg-check{font-size:13.5px;font-weight:500;}
+#verifyApp .mg-opts{order:6;grid-column:1 / 3;margin-top:12px;padding:0;border:0;}
+#verifyApp .mg-group{display:block;margin:0;}
+#verifyApp .mg-group-name{display:none;}
+.mg-models{display:flex;justify-content:space-between;gap:6px;overflow-x:auto;scrollbar-width:none;}
+.mg-models .mg-model{display:block;flex:none;margin:0;padding:2px 0 6px;font-size:12px;font-weight:600;letter-spacing:-.02em;}
+.mg-models .mg-model i{display:block;width:100%;margin:0 0 5px;}
+.vf-part{margin:26px 16px 0;}
+.vf-two{display:block;margin:0 16px;}
+.vf-picks{position:static;margin-bottom:8px;}
+.vf-key{margin-left:0;}
+.vf-side th,.vf-side td{padding:5px 4px 5px 0;}
+.vf-table th,.vf-table td{padding:6px 7px 6px 0;}
+.vf-table tr:not(.vf-band)>th:first-child{position:sticky;left:0;background:#fff;}
+.vf-table thead i{margin-bottom:5px;}
+.vf-table td b{font-size:14px;}
+.vf-table td small{display:block;width:auto;margin:0;}
+.vf-table th small{display:block;margin:0;}
+#verifyApp>.mg-help{margin:36px 16px 0;}
 }
-
-/* Shared pieces the meteogram page dropped in CDS #55 (model chips, section titles, tables). */
-.mg-models{display:flex;flex-wrap:wrap;gap:5px;}
-.mg-chip{display:inline-flex;align-items:center;gap:5px;height:26px;padding:0 10px;border:1px solid #cbd5e1;border-radius:13px;background:#fff;font:inherit;font-size:12px;font-weight:700;cursor:pointer;color:var(--mg-text);}
-.mg-chip i{width:14px;height:4px;border-radius:2px;display:inline-block;}
-.mg-chip[aria-pressed="false"]{opacity:.42;text-decoration:line-through;}
-.mg-grid-table td.on{color:#b45309;font-weight:700;}
-.mg-section-title{margin:16px 2px 6px;font-size:14px;font-weight:800;}
-.mg-grid-table{overflow-x:auto;background:#fff;border:1px solid var(--mg-line);border-radius:10px;}
-.mg-grid-table table{border-collapse:collapse;width:100%;font-size:12px;}
-.mg-grid-table th,.mg-grid-table td{padding:5px 8px;border-bottom:1px solid #f1f5f9;text-align:left;white-space:nowrap;}
-.mg-grid-table thead th{background:#f8fafc;color:#475569;font-weight:700;}
-.mg-grid-table td small{color:var(--mg-muted);margin-left:4px;}
-.mg-grid-table tr.off{opacity:.45;}

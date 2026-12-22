@@ -756,7 +756,7 @@ let button=document.createElement('button');
 button.type='button';
 button.className='typhoon-guidance-launcher';
 button.title='태풍 모델예측 페이지 열기';
-button.innerHTML='<span class="typhoon-launcher-icon">↗</span><span class="typhoon-launcher-text"><span>태풍</span><span>모델예측</span><small>(EXP)</small></span>';
+button.innerHTML='<span class="typhoon-launcher-icon">↗</span><span class="typhoon-launcher-text"><span>태풍</span><span>모델예측</span></span>';
 button.onclick=openTyphoonGuidancePage;
 
 section.appendChild(button);

@@ -19,16 +19,9 @@ models:[
 
 {
 id:'regional',
-label:'지역',
+label:'지역/국지',
 models:[
-['kim_rdps','KIM_RDAPS']
-]
-},
-
-{
-id:'local',
-label:'국지',
-models:[
+['kim_rdps','KIM_RDAPS'],
 ['kim_ldps','KIM_LDAPS']
 ]
 },
@@ -127,8 +120,8 @@ models:[
 const MODEL_GROUP_VISIBILITY_BY_MENU={
 edit:['edit_hidden'],
 analysis:['model_analysis', 'observation_hidden', 'ended_analysis'],
-forecast:['global','regional','local','nowcast','ended'],
-hazard:['global','regional','local','nowcast','ended'],
+forecast:['global','regional','nowcast','ended'],
+hazard:['global','regional','nowcast','ended'],
 ensemble:['gens','lens','ended_ens']
 };
 

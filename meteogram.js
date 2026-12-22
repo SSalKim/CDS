@@ -47,7 +47,7 @@ all_sea_nearest:'모두 바다, 가장 가까움'
 const FIT_GROUP='d1_3';
 const FIT_ELEMENTS={t2m:'t2m',wind10:'wind',precip:'rain'};
 const WEEKDAYS=['일','월','화','수','목','금','토'];
-const DAY_OPTIONS=[3,5,7,10,15];
+const DAY_OPTIONS=[5,10,15];
 // 표출 요소(12-19 사용자). on:true가 기본으로 보이는 것. 등압면은 수집기가 낸 모델만 그려진다.
 const ELEMENTS=[
 {id:'t2m',title:'지상기온',short:'기온',tip:'℃',unit:'°C',on:true,minSpan:6,extremes:true,value:(s,k)=>pairAt(s,k).t},
@@ -57,12 +57,12 @@ const ELEMENTS=[
 {id:'tw',title:'지상 습구온도',short:'습구',tip:'℃',unit:'°C',minSpan:6,estimated:true,value:(s,k)=>s.tw?s.tw[k]:null},
 {id:'wind10',title:'10 m 바람',short:'바람',tip:'m/s',unit:'',on:true,barbsOnly:true,u:'u10',v:'v10'},
 {id:'mslp',title:'해면기압',short:'기압',tip:'hPa',unit:'hPa',on:true,minSpan:10,field:'mslp'},
-{id:'t925',title:'925 hPa 기온',short:'T925',tip:'℃',unit:'°C',minSpan:6,field:'t925'},
-{id:'wind925',title:'925 hPa 바람',short:'U925',tip:'knots',knots:true,unit:'',barbsOnly:true,u:'u925',v:'v925'},
-{id:'t850',title:'850 hPa 기온',short:'T850',tip:'℃',unit:'°C',on:true,minSpan:6,field:'t850'},
-{id:'wind850',title:'850 hPa 바람',short:'U850',tip:'knots',knots:true,unit:'',barbsOnly:true,u:'u850',v:'v850'},
-{id:'t700',title:'700 hPa 기온',short:'T700',tip:'℃',unit:'°C',minSpan:6,field:'t700'},
-{id:'z500',title:'500 hPa 고도',short:'Z500',tip:'gpm',unit:'gpm',minSpan:60,digits:0,field:'z500'},
+{id:'t925',title:'925hPa 기온',short:'T925',tip:'℃',unit:'°C',minSpan:6,field:'t925'},
+{id:'wind925',title:'925hPa 바람',short:'U925',tip:'knots',knots:true,unit:'',barbsOnly:true,u:'u925',v:'v925'},
+{id:'t850',title:'850hPa 기온',short:'T850',tip:'℃',unit:'°C',on:true,minSpan:6,field:'t850'},
+{id:'wind850',title:'850hPa 바람',short:'U850',tip:'knots',knots:true,unit:'',barbsOnly:true,u:'u850',v:'v850'},
+{id:'t700',title:'700hPa 기온',short:'T700',tip:'℃',unit:'°C',minSpan:6,field:'t700'},
+{id:'z500',title:'500hPa 고도',short:'Z500',tip:'gpm',unit:'gpm',minSpan:60,digits:0,field:'z500'},
 {id:'precip',title:'강수 6H·누적',short:'6H강수',accShort:'누적강수',tip:'mm',unit:'막대 mm/6h, 선 누적 mm',unitShort:'mm',on:true,bars:'rain',acc:true,zero:true,minSpan:2},
 // 적설(12-21 사용자): 일기도와 같은 매뉴얼 SR 식으로 강수·기온·습도·850 hPa 기온에서 계산(meteogram-core snowWindows). OBS는 3시간 신적설.
 {id:'snow',title:'적설 6H·누적',short:'6H적설',accShort:'누적적설',tip:'cm',unit:'막대 cm/6h, 선 누적 cm',unitShort:'cm',bars:'snow',acc:true,zero:true,minSpan:1}
@@ -104,7 +104,7 @@ catch(error){return WN3_PUBLIC || params.get('wn3')==='1';}
 }
 
 function defaultDays(){
-return window.matchMedia && window.matchMedia('(max-width:640px)').matches?7:15;
+return 10;
 }
 const PAST_HOURS=12;
 const PREV_CYCLES=4;
@@ -422,11 +422,6 @@ return value===null || value===undefined || !Number.isFinite(value)?'-':noNegati
 }
 
 /* 해발고도: 메타정보 값을 소수 둘째 자리까지 그대로(772.43m, 85.8m) */
-function meters(value){
-if(value===null || value===undefined || !Number.isFinite(Number(value))) return '-';
-return `${Number(Number(value).toFixed(2))}m`;
-}
-
 function escapeHtml(text){
 return String(text).replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
 }
@@ -452,8 +447,41 @@ else node.setAttribute(key,value===true?'':value);
 return node;
 }
 
-function labelled(text,control){
-return el('label',{className:'mg-field'},[el('span',{text}),control]);
+/* 겉은 글자, 누르면 기기의 원래 선택창이 뜬다. 값을 코드로 바꾼 뒤에는 syncPicks()로 글자를 맞춘다. */
+const picks=[];
+function pick(select,format){
+const value=el('span',{className:'mg-pick-value'});
+const sync=()=>{const option=select.options[select.selectedIndex];value.textContent=option?(format?format(option):option.textContent):'';};
+select.addEventListener('change',()=>setTimeout(sync));
+picks.push(sync);
+return el('label',{className:'mg-pick'},[value,select]);
+}
+
+function syncPicks(){
+picks.forEach(sync=>sync());
+}
+
+function cell(label,child,name){
+return el('div',{className:`mg-cell ${name}`},[el('span',{className:'mg-label',text:label}),child]);
+}
+
+// 설정 줄에서만 쓰는 짧은 이름. 그래프 제목은 그대로 둔다.
+const SHORT_TITLES={t2m:'기온',rh:'습도',td2m:'이슬점',tw:'습구온도',wind10:'바람',precip:'강수',snow:'적설'};
+const ELEMENT_ROWS=[['지상',['t2m','rh','td2m','tw','wind10','mslp','precip','snow']],['상층',['z500','t700','t850','wind850','t925','wind925']]];
+
+function optionGroup(name,children){
+return el('div',{className:'mg-group'},[el('span',{className:'mg-group-name',text:name}),el('div',{className:'mg-group-list'},children)]);
+}
+
+/* 휴대폰에서만 보이는 단추. 접으면 지점·기간·모델만, 펼치면 설정이 화면을 채운다. */
+function foldButton(){
+const button=el('button',{type:'button',className:'mg-fold','aria-expanded':'false',text:'설정',onclick:()=>{
+const open=button.closest('.mg-sheet').classList.toggle('open');
+button.setAttribute('aria-expanded',String(open));
+button.textContent=open?'닫기':'설정';
+if(!open) window.dispatchEvent(new Event('resize'));
+}});
+return button;
 }
 
 function buildShell(){
@@ -465,10 +493,11 @@ ui.lat=el('input',{type:'number',step:'any',min:C.BOX.south,max:C.BOX.north,plac
 ui.lon=el('input',{type:'number',step:'any',min:C.BOX.west,max:C.BOX.east,placeholder:'경도',inputmode:'decimal','aria-label':'경도',oninput:clearAutoElevation});
 ui.elev=el('input',{type:'number',step:'any',placeholder:'자동',inputmode:'decimal','aria-label':'해발고도(m)',oninput:()=>{ui.elev.dataset.auto='';}});
 const pointForm=el('form',{className:'mg-point',onsubmit:event=>{event.preventDefault();submitPoint();}},[
-labelled('위도',ui.lat),labelled('경도',ui.lon),labelled('고도(m)',ui.elev),
-el('button',{type:'submit',className:'mg-button primary',text:'보기'}),
+cell('위도',ui.lat,'mg-coord'),cell('경도',ui.lon,'mg-coord'),cell('해발고도 m',ui.elev,'mg-elev'),
+el('div',{className:'mg-cell mg-point-buttons'},[
+el('button',{type:'submit',className:'mg-button',text:'보기'}),
 navigator.geolocation?el('button',{type:'button',className:'mg-button',text:'내 위치',onclick:useMyLocation}):null
-]);
+])]);
 ui.cycle=el('select',{'aria-label':'기준 사이클',onchange:()=>{state.target=ui.cycle.value;reload();}});
 // 표시 기간(시간축): 라디오 버튼으로 고른다(12-19 사용자, 휠 시간축 확대를 대신함).
 ui.days=el('div',{className:'mg-radios',role:'radiogroup','aria-label':'표시 기간'},DAY_OPTIONS.map(day=>{
@@ -478,36 +507,39 @@ state.days=day;
 syncUrl();
 renderCharts();
 }});
-return el('label',{className:'mg-check mg-radio'},[input,el('span',{text:day===15?'15일(전체)':`${day}일`})]);
+return el('label',{className:'mg-check mg-radio'},[input,el('span',{text:`${day}일`})]);
 }));
-ui.elements=el('div',{className:'mg-elements',role:'group','aria-label':'표출 요소'},ELEMENTS.map(element=>{
-const box=el('input',{type:'checkbox',checked:state.show.has(element.id),onchange:()=>{
-if(box.checked) state.show.add(element.id); else state.show.delete(element.id);
+const elementBox=id=>{
+const element=ELEMENTS.find(item=>item.id===id);
+const box=el('input',{type:'checkbox',checked:state.show.has(id),onchange:()=>{
+if(box.checked) state.show.add(id); else state.show.delete(id);
 try{localStorage.setItem(SHOW_STORE,JSON.stringify([...state.show]));}catch(error){}
 syncUrl();
 renderCharts();
 }});
-return el('label',{className:'mg-check'},[box,el('span',{text:element.title})]);
-}));
+return el('label',{className:'mg-check'},[box,el('span',{text:SHORT_TITLES[id]||element.title.replace('hPa','')})]);
+};
 ui.prev=el('input',{type:'checkbox',checked:state.prev,onchange:()=>{state.prev=ui.prev.checked;reload();}});
 ui.prevLabel=el('label',{className:'mg-check',title:'모델을 하나만 켠 상태에서 그 모델의 앞선 사이클 예보를 겹쳐 보입니다. 오래된 사이클일수록 연하게 그립니다.'},[ui.prev,el('span',{text:'직전 사이클 겹쳐 보기'})]);
 ui.corr=el('input',{type:'checkbox',checked:state.corr,onchange:()=>{state.corr=ui.corr.checked;syncUrl();renderAll();}});
 ui.ext=el('input',{type:'checkbox',checked:state.ext,onchange:()=>{state.ext=ui.ext.checked;syncUrl();renderAll();}});
 ui.extModel=el('select',{'aria-label':'극값 표시 모델',onchange:()=>{state.extModel=ui.extModel.value;syncUrl();renderCharts();}});
-ui.extModelField=labelled('극값 표시',ui.extModel);
+ui.extModelField=pick(ui.extModel);
 ui.zoomReset=el('button',{type:'button',className:'mg-button',text:'세로 확대 해제',hidden:true,onclick:resetZoom});
 // 모델 카드: 모델 켜고 끄기 버튼이면서 그 모델의 사이클·선택 격자를 보여 준다.
 ui.gridCards=el('div',{className:'mg-grid-cards',role:'group','aria-label':'모델',onclick:event=>{
+const all=event.target.closest('[data-all]');
+if(all){
+if(all.dataset.all==='on') state.off.clear(); else cardModels().forEach(model=>state.off.add(model));
+modelsChanged();
+return;
+}
 const card=event.target.closest('[data-model]');
 if(!card) return;
 const model=card.dataset.model;
 if(state.off.has(model)) state.off.delete(model); else state.off.add(model);
 modelsChanged();
 }});
-ui.allOn=el('button',{type:'button',className:'mg-button mg-all',text:'전체\n선택',onclick:()=>{state.off.clear();modelsChanged();}});
-ui.allOff=el('button',{type:'button',className:'mg-button mg-all',text:'전체\n해제',onclick:()=>{cardModels().forEach(model=>state.off.add(model));modelsChanged();}});
-ui.title=el('h2',{className:'mg-chart-title',text:'Forecast Meteogram'});
-ui.place=el('span',{className:'mg-place'});
 ui.status=el('div',{className:'mg-status',role:'status'});
 ui.axis=el('div',{className:'mg-axis'});
 ui.charts=el('div',{className:'mg-charts'});
@@ -517,27 +549,26 @@ ui.notice=el('div',{className:'mg-notice',hidden:true});
 // WeatherNext 3을 켠 동안 그래프 바로 위에 붙어 있는 안내(12-22 사용자: 재배포·공유 금지). Open-Meteo 링크는 그 약관이 요구한다.
 ui.wn3Notice=el('div',{className:'mg-notice mg-wn3-notice',role:'note',hidden:true});
 ui.wn3Notice.innerHTML='<b>WeatherNext 3 재배포·공유 절대 금지</b> 이 모델의 값과 그래프를 다른 사람에게 보내거나 다른 곳에 올리지 마세요. 구글의 실험용 AI 예보로, 공식 예보가 아니니 위험기상은 기상청 발표를 확인하세요. <a href="https://open-meteo.com/" target="_blank" rel="noopener">Weather data by Open-Meteo.com</a>';
-const header=el('header',{className:'mg-header'},[
-el('div',{className:'mg-brand'},[el('h1',{text:'주간예보가이던스'}),el('span',{className:'mg-sub',text:'Meteogram · 시각은 KST'})]),
-el('a',{className:'mg-home',href:'index.html',text:'일기도로'})
-]);
-const controls=el('section',{className:'mg-controls'},[
-el('div',{className:'mg-row'},[labelled('지점',ui.station),pointForm]),
-el('div',{className:'mg-row'},[
-labelled('기준 사이클',ui.cycle),el('div',{className:'mg-field'},[el('span',{text:'기간'}),ui.days]),
-ui.prevLabel,
-el('label',{className:'mg-check',title:'모델 격자 고도와 지점 고도의 차이만큼 100 m에 0.65 °C로 지상기온과 아침최저·낮최고를 보정합니다. 끄면 모델 격자 값 그대로입니다.'},[ui.corr,el('span',{text:'기온 고도 보정'})]),
-el('label',{className:'mg-check',title:'하루(KST)마다 아침 최저기온(03:01~09:00)을 ▼, 낮 최고기온(09:01~18:00)을 ▲로 기온 그래프에 찍습니다. 모델을 하나만 켜면 값도 적습니다. AIFS·AIGFS는 구간 극값이 없어 시간별 값에서만 고릅니다.'},[ui.ext,el('span',{text:'아침최저·낮최고'})]),
-ui.extModelField,
-ui.zoomReset
-]),
-el('div',{className:'mg-row mg-element-row'},[el('span',{className:'mg-row-label',text:'표출 요소'}),ui.elements]),
-el('div',{className:'mg-card-row'},[el('div',{className:'mg-all-buttons'},[ui.allOn,ui.allOff]),ui.gridCards])
-]);
+const corrLabel=el('label',{className:'mg-check',title:'모델 격자 고도와 지점 고도의 차이만큼 100 m에 0.65 °C로 지상기온과 아침최저·낮최고를 보정합니다. 끄면 모델 격자 값 그대로입니다.'},[ui.corr,el('span',{text:'기온 고도 보정'})]);
+const extLabel=el('label',{className:'mg-check',title:'하루(KST)마다 아침 최저기온(03:01~09:00)을 ▼, 낮 최고기온(09:01~18:00)을 ▲로 기온 그래프에 찍습니다. 모델을 하나만 켜면 값도 적습니다. AIFS·AIGFS는 구간 극값이 없어 시간별 값에서만 고릅니다.'},[ui.ext,el('span',{text:'아침최저·낮최고'})]);
+const stationText=option=>!option.value && state.location && state.location.type==='point'?'사용자 지점':option.textContent;
 ui.scroller=el('div',{className:'mg-scroll'},[ui.axis,ui.charts,ui.tooltip,
-el('p',{className:'mg-hint',text:'시간 범위는 위 「기간」 버튼으로 고릅니다. 휠: 그래프 창 위아래 이동. Shift+휠: 그 그래프의 세로축만 확대·축소(두 번 누르면 해제).'}),ui.footer]);
-root.replaceChildren(header,ui.notice,controls,ui.status,ui.wn3Notice,
-el('div',{className:'mg-chart-wrap'},[el('div',{className:'mg-chart-head'},[ui.title,ui.place]),ui.scroller]));
+el('details',{className:'mg-help'},[el('summary',{text:'도움말 · 자료 출처'}),ui.footer])]);
+root.replaceChildren(
+el('div',{className:'mg-sheet'},[
+el('div',{className:'mg-head'},[
+el('div',{className:'mg-cell mg-title'},[
+el('div',{},[el('h1',{text:'주간예보가이던스'}),el('span',{className:'mg-sub',text:'Forecast Meteogram'})]),
+el('a',{className:'mg-link mg-phone',href:'index.html',text:'일기도'}),foldButton()]),
+cell('지점',pick(ui.station,stationText),'mg-stn'),pointForm,
+cell('기준 사이클',pick(ui.cycle),'mg-cyc'),cell('기간',ui.days,'mg-days')]),
+ui.gridCards,
+el('div',{className:'mg-opts'},[
+...ELEMENT_ROWS.map(([name,ids])=>optionGroup(name,ids.map(elementBox))),
+optionGroup('표시',[extLabel,ui.extModelField,corrLabel,ui.prevLabel,ui.zoomReset])])
+]),
+ui.notice,ui.wn3Notice,ui.status,
+el('section',{className:'mg-chart-wrap'},[ui.scroller]));
 bindZoom(ui.charts);
 // 창 크기뿐 아니라 세로 스크롤바가 생겨 폭이 줄 때도 다시 그린다(그래프가 가로로 넘치지 않게).
 let resizeTimer=null;
@@ -563,6 +594,9 @@ ui.elev.dataset.auto='';
 }
 }
 
+// 지점 목록의 묶음 이름은 지방청으로 적는다(12-22 사용자).
+const OFFICES={'서울':'수도권청','북강릉':'강원청','청주':'청주지청','대전':'대전청','전주':'전주지청','광주':'광주청','대구':'대구청','부산':'부산청','제주':'제주청'};
+
 function fillStations(){
 ui.station.replaceChildren(el('option',{value:'',text:state.stations.length?'지점 선택':'지점 목록 없음'}));
 const groups=new Map();
@@ -573,7 +607,7 @@ groups.get(key).push(station);
 });
 groups.forEach((list,key)=>{
 const head=state.stationById.get(key);
-const group=el('optgroup',{label:head?head.name:key});
+const group=el('optgroup',{label:head?OFFICES[head.name]||head.name:key});
 list.forEach(station=>group.appendChild(el('option',{value:station.id,text:`${pad(station.stn).padStart(3,'0')} ${station.name}`})));
 ui.station.appendChild(group);
 });
@@ -636,7 +670,7 @@ catch(error){
 showStatus(`지형 고도를 읽지 못했습니다(${error.message}). 고도 없이 육지 최근접 격자를 씁니다.`,true);
 }
 }
-setLocation({type:'point',lat:Math.round(lat*10000)/10000,lon:Math.round(lon*10000)/10000,elevation,elevationSource:source});
+setLocation({type:'point',lat:Math.round(lat*1e5)/1e5,lon:Math.round(lon*1e5)/1e5,elevation,elevationSource:source});
 }
 
 function useMyLocation(){
@@ -683,7 +717,7 @@ ui.status.classList.toggle('error',Boolean(error));
 
 async function reload(){
 syncUrl();
-renderTitle();
+syncPicks();
 const loc=state.location;
 if(!loc){
 state.series=[];
@@ -816,25 +850,11 @@ const one=state.models.filter(model=>!state.off.has(model)).length===1;
 ui.prev.disabled=!one;
 ui.prevLabel.classList.toggle('disabled',!one);
 fillExtModel();
-renderTitle();
+syncPicks();
 ui.wn3Notice.hidden=!visibleSeries().some(series=>series.model===WN3);
 renderCharts();
 renderGridCards();
 renderFooter();
-}
-
-/* 거창(284), 35.66739N 127.90990E  228.45m (12-19 사용자: 「Forecast Meteogram」 바로 옆) */
-function renderTitle(){
-const loc=state.location;
-let place='지점을 고르거나 위경도를 입력하세요';
-if(loc && loc.type==='station'){
-const station=state.stationById.get(loc.id);
-place=station?`${station.name}(${station.stn}), ${station.lat.toFixed(5)}N ${station.lon.toFixed(5)}E\u00a0\u00a0${meters(station.elevation_m)}`:loc.id;
-}
-else if(loc){
-place=`사용자 지점, ${loc.lat.toFixed(5)}N ${loc.lon.toFixed(5)}E\u00a0\u00a0${loc.elevation===null?'고도 없음':meters(loc.elevation)}`;
-}
-ui.place.textContent=place;
 }
 
 function visibleSeries(){
@@ -1220,6 +1240,8 @@ return out+'</svg>';
    ▲(낮최고)는 막대 위, ▼(아침최저)는 막대 아래에 적는다. */
 function ensembleMarks(days,frame,y,r,labels){
 let bands='',bars='',up='',down='';
+// 휴대폰처럼 하루 폭이 40px보다 좁으면 세 줄(최고·평균·최저) 대신 평균만, 28px보다 좁으면 정수로 적는다. 퍼진 정도는 막대로 남는다.
+const dayWidth=frame.x(frame.start+24*HOUR)-frame.x(frame.start);
 // 뒤쪽 날은 먼저 끝나는 모델(UKUM 7일, ICON 7.5일, CMC 10일)이 빠지므로, 모델 수가 줄어든 첫 날에 「n개」를 적는다(12-22).
 const members={max:0,min:0};
 days.forEach(day=>{
@@ -1232,12 +1254,13 @@ bars+=`M${x.toFixed(1)} ${top.toFixed(1)}V${bottom.toFixed(1)}M${(x-5).toFixed(1
 if(kind==='max') up+=`M${x.toFixed(1)} ${(py-r).toFixed(1)}L${(x+r).toFixed(1)} ${(py+r*0.8).toFixed(1)}L${(x-r).toFixed(1)} ${(py+r*0.8).toFixed(1)}Z`;
 else down+=`M${x.toFixed(1)} ${(py+r).toFixed(1)}L${(x+r).toFixed(1)} ${(py-r*0.8).toFixed(1)}L${(x-r).toFixed(1)} ${(py-r*0.8).toFixed(1)}Z`;
 const values=[fixed(mark.max,1),fixed(mark.mean,1),fixed(mark.min,1)];
-if(kind==='max' && members.max && mark.count<members.max) labels.push({x,y:bottom+12,text:`${mark.count}개`,color:'#64748b',size:10});
+if(kind==='max' && members.max && dayWidth>=40 && mark.count<members.max) labels.push({x,y:bottom+12,text:`${mark.count}개`,color:'#64748b',size:10});
 members[kind]=mark.count;
 // 낮최고는 붉은 계열, 아침최저는 푸른 계열. 평균은 진하고 굵게, 최고·최저는 같은 옅은 색, 세 줄 모두 11px(12-21 사용자).
 const shades=kind==='max'?['#e88a8a','#a31515','#e88a8a']:['#82aef0','#1742b8','#82aef0'];
 const color=shades[1];
-if(state.extLayout==='stack'){
+if(dayWidth<40) labels.push({x,y:kind==='max'?top-5:bottom+12,text:fixed(mark.mean,dayWidth<28?0:1),color,weight:700,size:11});
+else if(state.extLayout==='stack'){
 // 표시 오른쪽에 위에서부터 최고·평균·최저(평균 줄이 ▲▼ 높이).
 // 위에서부터 최고·평균·최저. 낮최고는 막대 위, 아침최저는 막대 아래.
 const first=kind==='max'?top-4-2*11:bottom+11;
@@ -1470,58 +1493,70 @@ function cardModels(){
 return ['obs',...state.models];
 }
 
-function renderGridCards(){
-const byModel=new Map(state.series.filter(s=>s.role==='current').map(s=>[s.model,s]));
-const leadText=lead=>lead===null||lead===undefined?'-':String(lead).padStart(3,'0');
-ui.gridCards.innerHTML=cardModels().map(model=>{
-const on=!state.off.has(model);
-const info=infoOf(model);
-const s=byModel.get(model);
-const lines=[`<div class="mg-card-name"><i style="background:${info.color}"></i>${escapeHtml(info.name)}</div>`];
+/* 생산중: 그 모델의 가장 새 사이클이 아직 덜 찼고, 최근 6시간 안에 자료가 더 들어온 경우. 멈춘 옛 사이클은 뺀다. */
+function isMaking(model,s){
+if(!s || !s.cycle) return false;
+const cycles=state.index.models[model].cycles||{},entry=cycles[s.cycle];
+if(!entry || entry.complete!==false || Object.keys(cycles).some(cycle=>cycle>s.cycle && Number(cycles[cycle].filled)>0)) return false;
+return Date.now()-Date.parse(entry.updated_at)<6*HOUR;
+}
+
+/* 모델마다 받은 시간·격자 위경도·고도. 관측 지점 고도는 소수 둘째 자리까지, 모델 격자는 정수로 적는다(12-22 사용자). */
+function cardOf(model,s,station){
+const info=infoOf(model),card={model,info,on:!state.off.has(model),making:isMaking(model,s)};
+const place=(lat,lon)=>Number.isFinite(lat) && Number.isFinite(lon)?`${lat.toFixed(3)}N ${lon.toFixed(3)}E`:'-';
 if(model==='obs'){
-if(!state.location || state.location.type!=='station') lines.push('<div class="mg-card-note">지점을 고르면 표시</div>');
-else if(!s || s.missing) lines.push(`<div class="mg-card-note">${escapeHtml(s&&s.missing||'관측 읽는 중')}</div>`);
-else{
-const station=state.stationById.get(state.location.id);
-lines.push('<div>지상(SFC) 시간자료</div>');
-lines.push(`<div class="mg-card-main">${station?`${station.lat.toFixed(5)}N ${station.lon.toFixed(5)}E ${meters(station.elevation_m)}`:'-'}</div>`);
+const missing=!station?'지점만':!s?'읽는 중':s.missing;
+return {...card,missing,time:'매시',place:station?place(station.lat,station.lon):'-',height:station&&Number.isFinite(station.elevation_m)?`${station.elevation_m.toFixed(2)} m`:'-'};
 }
+const missing=!s?'읽는 중':s.missing||(s.cycle?'':'자료 없음');
+if(missing) return {...card,cycle:s&&s.cycle,missing,place:'-',height:'-'};
+const planned=s.leads&&s.leads.length?s.leads[s.leads.length-1]:null,grid=s.grid||{};
+const late=planned!==null && s.lastLead!==null && s.lastLead<planned;
+return {...card,cycle:s.cycle,missing:'',time:`<b${late?' class="late"':''}>${s.lastLead===null?'-':s.lastLead}</b> / ${planned===null?'-':planned}h`,
+place:place(grid.lat,grid.lon),height:Number.isFinite(grid.terrain_m)?`${Math.round(grid.terrain_m)} m`:escapeHtml(s.terrainText||'-')};
 }
-else if(s && !s.cycle){
-lines.push(`<div class="mg-card-note">${escapeHtml(s.missing||'자료 없음')}</div>`);
-}
-else if(s){
-const lastPlanned=s.leads&&s.leads.length?s.leads[s.leads.length-1]:null;
-lines.push(`<div>${formatCycle(s.cycle)}${s.missing?'':` (+${leadText(s.lastLead)}/${leadText(lastPlanned)}h)`}</div>`);
-if(s.missing) lines.push(`<div class="mg-card-note">${escapeHtml(s.missing)}</div>`);
-else{
-const g=s.grid||{};
-lines.push(`<div class="mg-card-main">${fixed(g.lat,3)}N ${fixed(g.lon,3)}E ${Number.isFinite(g.terrain_m)?Math.round(g.terrain_m)+'m':escapeHtml(s.terrainText||'-')}</div>`);
-if(s.note) lines.push(`<div class="mg-card-note">${escapeHtml(s.note)}</div>`);
-}
-}
-return `<button type="button" class="mg-card" data-model="${escapeHtml(model)}" aria-pressed="${on}" title="${on?'끄기':'켜기'}">${lines.join('')}</button>`;
-}).join('');
+
+/* PC는 모델이 열인 표, 휴대폰은 접었을 때 이름 한 줄(표 머리)·펼쳤을 때 모델이 행인 표(mg-rows). */
+function renderGridCards(){
+const by=new Map(state.series.filter(s=>s.role==='current').map(s=>[s.model,s]));
+const station=state.location&&state.location.type==='station'?state.stationById.get(state.location.id):null;
+const cards=cardModels().map(model=>cardOf(model,by.get(model),station));
+const cycles=new Set(cards.filter(card=>card.cycle).map(card=>card.cycle));
+const same=cycles.size===1?[...cycles][0]:'';
+const timeOf=card=>card.missing?escapeHtml(card.missing):(same||!card.cycle?'':`${card.cycle.slice(6,8)}일 ${card.cycle.slice(8)}Z `)+card.time;
+const button=(card,names)=>`<button type="button" class="mg-model" data-model="${escapeHtml(card.model)}" aria-pressed="${card.on}" title="${card.on?'끄기':'켜기'}"><i style="background:${card.info.color}"></i>${names}${card.making?'<em class="mg-making" role="img" aria-label="생산중" data-tip="생산중" title=""></em>':''}</button>`;
+const off=card=>card.on?'':' class="off"';
+const all='모델<button type="button" class="mg-all" data-all="on">전체</button><button type="button" class="mg-all" data-all="off">해제</button>';
+const row=(name,value)=>`<tr><th>${name}</th>${cards.map(card=>`<td${off(card)}>${value(card)}</td>`).join('')}</tr>`;
+ui.gridCards.innerHTML=`<table class="mg-columns"><thead><tr><th>${all}</th>${cards.map(card=>`<th${off(card)}>${button(card,`<span class="mg-full">${escapeHtml(card.info.name)}</span><span class="mg-brief">${escapeHtml(card.info.short)}</span>`)}</th>`).join('')}</tr></thead><tbody>${
+row(same?`${Number(same.slice(4,6))}월 ${Number(same.slice(6,8))}일 ${same.slice(8)} UTC부터`:'받은 시간',timeOf)}${row('격자 위경도',card=>card.place)}${row('고도',card=>card.height)}</tbody></table>
+<table class="mg-rows"><thead><tr><th>${all}</th><th>받은 시간</th><th>격자 위경도</th><th>고도</th></tr></thead><tbody>${
+cards.map(card=>`<tr${off(card)}><th>${button(card,`<span>${escapeHtml(card.info.name)}</span>`)}</th><td>${timeOf(card)}</td><td>${card.place}</td><td>${card.height}</td></tr>`).join('')}</tbody></table>`;
 }
 
 function renderFooter(){
-const notes=new Set();
-state.series.forEach(s=>{if(s.attribution) notes.add(s.attribution);});
-if(state.location&&state.location.type==='point'&&state.location.elevationSource==='dem'&&state.demAttribution) notes.add(state.demAttribution);
-const lines=[
-`격자 선택: 둘러싼 4개 격자 중 육지 격자에서 지점 고도와 차이가 가장 작은 격자(차이 ${C.DEFAULT_TIE_M} m 이내는 같다고 보고 가까운 격자), 모두 바다면 가장 가까운 격자.`,
-state.corr?`기온 고도 보정 켜짐: 지상기온과 아침최저·낮최고에 (모델 격자 고도 − 지점 고도) × ${C.LAPSE_RATE*100} °C/100 m를 더하고, 이슬점은 보정한 기온을 넘지 않게만 맞춤. 역전층이 낀 밤이나 분지에서는 보정이 오히려 틀릴 수 있음. 지상습도·습구온도·적설은 보정하지 않은 모델 격자 값으로 계산.`
-:'기온은 모델 격자 값 그대로(고도 보정 꺼짐). 모델 격자 고도는 모델 카드에서 확인. 지상습도는 모델 격자의 기온·이슬점으로 계산.',
-'바람은 바람깃(kt, 반깃 5·깃 10·삼각기 50). 강수·적설 막대는 UTC 00·06·12·18시로 끝나는 6시간 합(구간이 다 차야 표시), 꺾은선은 예보 시작(관측은 읽은 첫 구간)부터의 누적(오른쪽 축).',
-'습구온도는 기온·이슬점과 지점 기압(해면기압을 모델 격자·관측 지점 고도로 환산)으로 건습계 식을 풀어 계산.',
-'모델 적설은 일기도와 같은 기상청 매뉴얼 적설비(SR) 식: 3시간 창(리드 간격이 6시간이면 6시간 창)의 강수에 창 끝 기온·습도·850 hPa 기온으로 정한 SR을 곱함(3시간 환산 강도). 850 hPa 기온이 없는 모델·리드는 비움.',
-'OBS는 기상청 ASOS 매시 관측(해면기압 PS, 강수는 매시 또는 겨울철 3시간 합을 6시간으로 합침, 적설은 3시간 신적설 합). 아침최저·낮최고는 기상청 일 기온 통계(끝난 날만). 검증 자료를 모을 때 함께 받으므로 최근 몇 시간은 늦게 보일 수 있음.',
-'AIGFS 지상습도·이슬점은 모델이 2 m 습도를 내지 않아 1000·925·850 hPa 습도로 추정한 값(점선).',
-state.ext&&state.show.has('t2m')?'▼▲는 KST 하루마다 아침 최저기온(03:01~09:00)·낮 최고기온(09:01~18:00): 그 구간의 시간별 기온과, 구간에 통째로 들어가는 모델 극값 구간(ECMWF 3시간·144시간 뒤 6시간, GFS 6시간 묶음, UKMO 1·3·6시간, CMC·ICON·KIM 원자료 구간) 중 가장 낮은·높은 값을 그 값이 나온 시각에 표시. 구간 끝까지 예보가 있는 날만 표시. 여러 모델을 켜면 기본은 「모델 종합」: 날마다 켜진 모델들의 평균에 ▲▼, 세로 막대는 최저~최고, 값은 위부터 최고·평균·최저. 예보가 먼저 끝나는 모델이 빠져 모델 수가 줄어든 날에는 「n개」로 표시. 「극값 표시」에서 한 모델이나 전체(값 없이)로 바꿀 수 있음(모델이 하나면 그 모델, 값도 적음). 모든 모델의 값은 마우스를 올리면 나오는 표의 아침최저·낮최고 열에서 봄. AIFS·AIGFS는 시간별 값에서만 고름(6시간 간격).':'',
-'최근 예측력 높음: 이 지점의 최근 30일 관측(ASOS)과 1~3일 예보를 비교해 평균 오차가 가장 작은 모델(강수는 6시간 1 mm 이상을 가장 잘 맞힌 모델). 2위와 차이가 뚜렷하지 않으면 둘을 적음. 발표일 14일이 쌓인 뒤부터 표시.',
-'직전 사이클 겹쳐 보기: 모델 하나만 켠 상태에서 앞선 사이클 최대 '+PREV_CYCLES+'개를 오래될수록 연하게 그림. 기준 사이클을 고르면 그 사이클이 없는 모델은 옛 사이클로 대신하지 않고 「없음」으로 둠.'
-].filter(Boolean);
-ui.footer.innerHTML=lines.map(text=>`<p>${escapeHtml(text)}</p>`).join('')+[...notes].map(note=>`<p>${escapeHtml(note)}</p>`).join('');
+const sources=new Set(),extra=new Set();
+state.series.forEach(s=>{
+const text=s.attribution||'';
+const match=text.match(/^Data sourced from (.+)$/i);
+if(match) sources.add(match[1]); else if(text) extra.add(text);
+});
+if(state.location&&state.location.type==='point'&&state.location.elevationSource==='dem'&&state.demAttribution) extra.add(state.demAttribution);
+const rows=[
+['조작','휠은 위아래 이동, Shift+휠은 그래프 세로축 확대. 두 번 누르면 풀림.'],
+['격자','주변 4개 중 지점과 고도가 가장 비슷한 육지 격자.'],
+['기온',state.corr?`격자와 지점의 고도차 100 m마다 ${C.LAPSE_RATE*100}°C 보정. 역전층이나 분지에서는 틀릴 수 있음.`:'모델 격자 값 그대로.'],
+['습도','기온과 이슬점으로 계산. AIGFS는 상층 습도로 추정(점선).'],
+['바람','반깃 5, 깃 10, 삼각기 50 kt.'],
+['강수·적설','막대는 6시간 합, 선은 누적(오른쪽 축). 모델 적설은 기상청 적설비 식으로 계산.'],
+['▲▼','▲ 낮최고(09~18시), ▼ 아침최저(03~09시). 숫자는 위부터 최고·평균·최저, 「n개」는 남은 모델 수.'],
+['예측력','이 지점의 최근 30일 관측과 1~3일 예보를 비교한 결과.'],
+['관측','기상청 ASOS와 일 기온 통계. 몇 시간 늦을 수 있음.'],
+['자료 출처',[...sources].join(', ')],
+...[...extra].map(text=>['',text])
+];
+ui.footer.innerHTML='<dl>'+rows.filter(row=>row[1]).map(([name,text])=>`<dt>${escapeHtml(name)}</dt><dd>${escapeHtml(text)}</dd>`).join('')+'</dl>';
 }
 
 /* ---------- 시작 ---------- */
@@ -1568,6 +1603,7 @@ state.stations=[];
 state.stations.forEach(station=>state.stationById.set(station.id,station));
 fillStations();
 fillCycles();
+syncPicks();
 renderGridCards();
 showStatus('');
 const lat=Number(params.get('lat')),lon=Number(params.get('lon'));
