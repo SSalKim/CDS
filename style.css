@@ -6888,7 +6888,7 @@ select option.unsupported-option{
 /* 예측경향: [슬라이더|달력|◀ 비교시점 … ▶|?] 한 덩어리 버튼 */
 .trend-controls{order:13;display:inline-flex;align-items:center;height:32px;flex:0 0 auto;min-width:0;}
 .trend-controls[hidden]{display:none !important;}
-/* ECMWF 한반도 이미지 고르기: [● 기상청 | ○ 고해상도 0.1°] (예측경향 버튼과 같은 자리, 함께 나오지 않는다) */
+/* ECMWF 한반도 이미지 고르기: [● 기상청(0.25°) | ○ 고해상도(0.1°)] (예측경향 버튼과 같은 자리, 함께 나오지 않는다) */
 .ecmwf-source-option{gap:6px;}
 .ecmwf-source-option input{width:13px;height:13px;margin:0;accent-color:var(--blue);cursor:inherit;}
 .ecmwf-source-option:has(input:checked){color:var(--blue);}

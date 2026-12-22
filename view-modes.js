@@ -635,7 +635,7 @@ let group=document.createElement('div');
 group.className='trend-control-group';
 group.setAttribute('role','radiogroup');
 group.setAttribute('aria-label','ECMWF 한반도 이미지');
-[['kma','기상청',false],['hires','고해상도 0.1°',true]].forEach(([value,label,hires])=>{
+[['kma','기상청(0.25°)',false],['hires','고해상도(0.1°)',true]].forEach(([value,label,hires])=>{
 let disabled=hires && state!=='ready';
 let option=document.createElement('label'),radio=document.createElement('input');
 option.className='trend-segment ecmwf-source-option'+(disabled?' is-disabled':'');
