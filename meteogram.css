@@ -225,6 +225,30 @@ h1,h2,p{margin:0;font-size:inherit;font-weight:inherit;}
 .mg-label-backdrop{fill:#fff;fill-opacity:.78;}
 /* 그래프 제목 줄 오른쪽 끝: 이 지점에서 최근 예측력이 높은 모델(12-22) */
 .mg-fit{font-size:11px;font-weight:700;fill:#1e293b;cursor:default;}
+/* ---------- PC 위쪽은 낮게: 그래프가 더 많이 보이게 여백과 글자를 줄인다(12-22 사용자). 검증 페이지와 휴대폰은 그대로. ---------- */
+@media (min-width:761px){
+#meteogramApp .mg-head{row-gap:8px;padding:9px 0 8px;}
+#meteogramApp .mg-cell{height:34px;}
+#meteogramApp .mg-label,#meteogramApp .mg-sub{font-size:11px;line-height:14px;}
+#meteogramApp .mg-title h1{font-size:16.5px;line-height:19px;}
+#meteogramApp .mg-cell .mg-pick-value,#meteogramApp .mg-cell>input{font-size:14px;line-height:19px;}
+#meteogramApp .mg-cell>input{height:19px;}
+#meteogramApp .mg-map-button{width:18px;height:18px;}
+#meteogramApp .mg-map-button svg{width:18px;height:18px;}
+#meteogramApp .mg-grid-cards table{font-size:12.5px;}
+#meteogramApp .mg-grid-cards th,#meteogramApp .mg-grid-cards td{height:21px;line-height:18px;}
+#meteogramApp .mg-grid-cards thead th{height:28px;}
+#meteogramApp .mg-columns thead th:first-child{padding-top:8px;}
+#meteogramApp .mg-model{font-size:13px;line-height:18px;}
+#meteogramApp .mg-columns .mg-model i{margin-bottom:5px;}
+#meteogramApp .mg-box{bottom:2px;}
+#meteogramApp .mg-making{margin-top:4px;}
+#meteogramApp .mg-opts{margin-top:3px;padding:5px 0 6px;font-size:13px;line-height:24px;}
+#meteogramApp .mg-group-name{font-size:12px;}
+}
+@media (min-width:761px) and (max-width:1500px){
+#meteogramApp .mg-making{margin-top:5px;}
+}
 /* ---------- 휴대폰: 접으면 지점·기간·모델 세 줄, 펼치면 설정이 화면을 채운다 ---------- */
 @media (max-width:760px){
 .mg-sheet{display:grid;grid-template-columns:minmax(0,1fr) 160px;align-items:end;padding:0 16px 10px;}
@@ -266,6 +290,8 @@ h1,h2,p{margin:0;font-size:inherit;font-weight:inherit;}
 .mg-rows th,.mg-rows td{height:36px;padding:0 8px 0 0;font-size:12.5px;}
 .mg-rows td:last-child,.mg-rows thead th:last-child{padding-right:0;text-align:right;}
 .mg-rows thead th{height:26px;color:var(--mg-soft);font-size:12px;vertical-align:middle;}
+/* 「격자 해발고도」는 자리가 모자라면 두 줄로 */
+.mg-rows thead th:last-child{line-height:1.25;white-space:normal;}
 .mg-rows tbody tr:first-child>*{border-top:1px solid var(--mg-rule);}
 .mg-rows .mg-model{font-size:13.5px;line-height:35px;}
 .mg-rows .mg-model span{display:inline-block;min-width:62px;}
@@ -290,4 +316,9 @@ h1,h2,p{margin:0;font-size:inherit;font-weight:inherit;}
 .mg-scroll .mg-help{margin:12px 11px 16px;}
 .mg-tooltip{font-size:10.5px;padding:5px 6px;}
 .mg-tooltip th,.mg-tooltip td{padding:1px 3px;}
+}
+/* 폭 390px 안팎의 휴대폰에서 모델 표의 고도 칸이 화면 밖으로 잘리지 않게 */
+@media (max-width:430px){
+.mg-rows th,.mg-rows td{padding-right:5px;font-size:12px;letter-spacing:-.02em;}
+.mg-rows thead th{font-size:11.5px;}
 }
