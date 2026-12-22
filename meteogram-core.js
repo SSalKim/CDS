@@ -497,6 +497,11 @@ const earlier=cycles.filter(other=>other<cycle);
 return {cycle,previous:earlier.length?earlier[earlier.length-1]:null};
 }
 
+async function sha256Hex(text){
+const digest=await global.crypto.subtle.digest('SHA-256',new TextEncoder().encode(text));
+return [...new Uint8Array(digest)].map(byte=>byte.toString(16).padStart(2,'0')).join('');
+}
+
 /* ---------- Open-Meteo의 WeatherNext 3(12-22 사용자) ----------
    CDS는 이 자료를 저장하지 않는다. 브라우저가 Open-Meteo에서 한 지점만 바로 읽는다.
    지상 요소의 앙상블 평균만 있고(등압면·멤버 없음) 1시간 간격 15일. elevation=nan이면 고도 보정 없는 격자 값.
@@ -924,7 +929,7 @@ return objects;
 
 const api={GRID_MAGIC,DEM_MAGIC,BOX,FIELDS,DEFAULT_TIE_M,HOUR_MS,relativeHumidity,zoomWindow,panWindow,
 parseGridHeader,parseDemHeader,bisectRight,distanceKm,insideGrid,selectPoint,pointRange,decodePoint,
-demOffset,readInt16,insideBox,windSpeed,windDirection,cycleTime,cycleKey,previousLeads,precipBars,extremeWindows,periodExtremes,ensembleExtremes,LAPSE_RATE,heightCorrection,correctedPair,shiftPeriods,chooseCycle,previousCycles,OPEN_METEO,openMeteoMetaUrl,openMeteoCycle,openMeteoUrl,openMeteoSeries,
+demOffset,readInt16,insideBox,windSpeed,windDirection,cycleTime,cycleKey,previousLeads,precipBars,extremeWindows,periodExtremes,ensembleExtremes,LAPSE_RATE,heightCorrection,correctedPair,shiftPeriods,chooseCycle,previousCycles,sha256Hex,OPEN_METEO,openMeteoMetaUrl,openMeteoCycle,openMeteoUrl,openMeteoSeries,
 niceScale,rangeTicks,zoomRange,obsSeries,obsPrecipBins,obsSnowBins,wetBulb,stationPressure,snowWindows,snowDepth,accumulate,stationFit,encodeGrid,buildSample,SAMPLE_STATIONS};
 
 if(typeof module!=='undefined' && module.exports) module.exports=api;

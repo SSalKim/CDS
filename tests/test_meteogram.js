@@ -335,7 +335,16 @@ test('Open-Meteo gaps stay gaps; other units or an empty answer are refused',()=
   assert.throws(()=>core.openMeteoSeries({error:true,reason:'x'},cycle));
 });
 
-test('WeatherNext 3 is off for everyone until sharing is allowed',()=>{
-  const page=fs.readFileSync(path.join(__dirname,'..','meteogram.js'),'utf8');
-  assert.match(page,/const WN3_PUBLIC=false;/);
+test('WeatherNext 3 opens only with the team code; the repository holds its hash at most',async()=>{
+  const read=name=>fs.readFileSync(path.join(__dirname,'..',name),'utf8');
+  const page=read('meteogram.js');
+  assert.match(page,/const WN3_TEAM_HASH='(?:[0-9a-f]{64})?';/);
+  assert.equal(await core.sha256Hex('abc'),'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad');
+  // 코드는 방문 통계(cds-usage, gtag)가 주소를 읽기 전에 주소에서 빠져야 한다.
+  const html=read('meteogram.html');
+  const strip=html.indexOf('CDS_WN3_CODE');
+  assert.ok(strip>0 && strip<html.indexOf('cds-usage-config.js') && strip<html.indexOf('googletagmanager'));
+  // 구글 약관 4조(a): 공유할 때 함께 두어야 하는 고지
+  assert.match(page,/Copyright 2024-6 Google LLC/);
+  assert.match(read('docs/weathernext/legally-binding-terms-of-use.txt'),/^By using this information, you agree to the Terms of Use found at https:\/\/storage\.googleapis\.com\/weathernext-public\/terms-of-use\.pdf$/m);
 });

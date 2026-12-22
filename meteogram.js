@@ -2,7 +2,7 @@
    모델별 시계열과 ASOS 관측을 SVG로 그린다. 계산 규칙은 meteogram-core.js에 있다.
    주소 인자: stn=47108 | lat=..&lon=..[&elev=..], cycle=YYYYMMDDHH, off=aifs,cmc,obs, days=15,
    show=t2m,rh,...(표출 요소), corr=0, prev=1, ext=0, sample=1(샘플 자료), base=https://.../(자료 주소 바꾸기),
-   wn3=1|0(이 브라우저에서 WeatherNext 3 켜기·끄기, 공개 전에만 쓴다) */
+   #wn3=초대 코드(이 브라우저에서 WeatherNext 3 켜기), #wn3=0(끄기) */
 (function(){
 'use strict';
 
@@ -29,8 +29,10 @@ weathernext:{name:'WeatherNext 3',short:'WN3',color:'#92400e'}
 function infoOf(model){
 return MODEL_INFO[model]||{name:model.toUpperCase(),short:model.toUpperCase().slice(0,5),color:'#475569'};
 }
-// WeatherNext 3을 모두에게 보일지. 다른 사람에게 보여도 된다는 확인을 받은 뒤 true로 바꾼다. false인 동안에는 주소에 wn3=1을 한 번 넣은 브라우저에서만 보인다. 그 브라우저가 Open-Meteo에서 바로 읽고, CDS는 저장하지 않는다.
-const WN3_PUBLIC=false;
+// WeatherNext 3은 초대 링크(meteogram.html#wn3=코드)를 연 팀원 브라우저에서만 보인다(12-22 사용자: 구글 조건은 소수 팀원끼리의 공유).
+// 저장소에는 코드의 SHA-256만 둔다. 이 값을 바꾸면 예전 링크로 켠 브라우저도 모두 꺼진다. 빈 값이면 아무에게도 보이지 않는다.
+// 화면 코드가 공개되어 있으니 잠금이 아니라 초대 확인이다. 값은 그 브라우저가 Open-Meteo에서 바로 읽고, CDS는 저장하지 않는다.
+const WN3_TEAM_HASH='';
 const WN3='weathernext';
 const WN3_STORE='cdsMeteogramWn3';
 const OBS_KEY=day=>`verify/obs/asos/${day}.json.gz`;
@@ -94,13 +96,25 @@ return {speed:C.windSpeed(u,v),direction:C.windDirection(u,v)};
 
 const params=new URLSearchParams(location.search);
 
-function wn3Enabled(){
+/* 초대 코드는 주소의 # 뒤에 온다. meteogram.html이 방문 통계보다 먼저 떼어 window.CDS_WN3_CODE에 둔다. */
+async function wn3Enabled(){
+const given=window.CDS_WN3_CODE;
+let code=given||'';
 try{
-if(params.get('wn3')==='1') localStorage.setItem(WN3_STORE,'1');
-if(params.get('wn3')==='0') localStorage.removeItem(WN3_STORE);
-return WN3_PUBLIC || localStorage.getItem(WN3_STORE)==='1';
+if(given==='0') localStorage.removeItem(WN3_STORE);
+code=given||localStorage.getItem(WN3_STORE)||'';
 }
-catch(error){return WN3_PUBLIC || params.get('wn3')==='1';}
+catch(error){}
+if(!code || code==='0' || !WN3_TEAM_HASH) return false;
+const valid=await C.sha256Hex(code)===WN3_TEAM_HASH;
+// 틀린 링크는 이미 켜 둔 브라우저를 끄지 않는다.
+if(valid && given) try{localStorage.setItem(WN3_STORE,given);}catch(error){}
+if(!valid && given){
+let kept='';
+try{kept=localStorage.getItem(WN3_STORE)||'';}catch(error){}
+return Boolean(kept) && await C.sha256Hex(kept)===WN3_TEAM_HASH;
+}
+return valid;
 }
 
 function defaultDays(){
@@ -548,7 +562,7 @@ ui.footer=el('footer',{className:'mg-footer'});
 ui.notice=el('div',{className:'mg-notice',hidden:true});
 // WeatherNext 3을 켠 동안 그래프 바로 위에 붙어 있는 안내(12-22 사용자: 재배포·공유 금지). Open-Meteo 링크는 그 약관이 요구한다.
 ui.wn3Notice=el('div',{className:'mg-notice mg-wn3-notice',role:'note',hidden:true});
-ui.wn3Notice.innerHTML='<b>WeatherNext 3 재배포·공유 절대 금지</b> 이 모델의 값과 그래프를 다른 사람에게 보내거나 다른 곳에 올리지 마세요. 구글의 실험용 AI 예보로, 공식 예보가 아니니 위험기상은 기상청 발표를 확인하세요. <a href="https://open-meteo.com/" target="_blank" rel="noopener">Weather data by Open-Meteo.com</a>';
+ui.wn3Notice.innerHTML='<b>WeatherNext 3은 팀원에게만 공개, 재배포·공유 절대 금지</b> 이 모델의 값과 그래프, 초대 링크를 다른 사람에게 보내거나 다른 곳에 올리지 마세요. 비상업 연구용 실험 자료이며 공식 예보가 아니니, 위험기상은 기상청 발표를 확인하세요. <a href="https://open-meteo.com/" target="_blank" rel="noopener">Weather data by Open-Meteo.com</a> · Copyright 2024-6 Google LLC · <a href="docs/weathernext/legally-binding-terms-of-use.txt" target="_blank" rel="noopener">Legally Binding Terms of Use</a> · <a href="docs/weathernext/terms-of-use.pdf" target="_blank" rel="noopener">구글 이용약관</a>';
 const corrLabel=el('label',{className:'mg-check',title:'모델 격자 고도와 지점 고도의 차이만큼 100 m에 0.65 °C로 지상기온과 아침최저·낮최고를 보정합니다. 끄면 모델 격자 값 그대로입니다.'},[ui.corr,el('span',{text:'기온 고도 보정'})]);
 const extLabel=el('label',{className:'mg-check',title:'하루(KST)마다 아침 최저기온(03:01~09:00)을 ▼, 낮 최고기온(09:01~18:00)을 ▲로 기온 그래프에 찍습니다. 모델을 하나만 켜면 값도 적습니다. AIFS·AIGFS는 구간 극값이 없어 시간별 값에서만 고릅니다.'},[ui.ext,el('span',{text:'아침최저·낮최고'})]);
 const stationText=option=>!option.value && state.location && state.location.type==='point'?'사용자 지점':option.textContent;
@@ -1569,7 +1583,7 @@ ui.notice.hidden=false;
 ui.notice.innerHTML='<b>샘플 자료</b> 화면 확인용으로 만든 가짜 예보입니다. 실제 자료는 <a href="meteogram.html">여기</a>.';
 }
 // 최신 발표 시각은 색인과 함께 읽어 둔다. 실패하면 모델 카드에만 알린다.
-const wn3=!state.store.sample && wn3Enabled()?remoteJson(C.openMeteoMetaUrl(),5000).then(C.openMeteoCycle).catch(()=>''):null;
+const wn3=!state.store.sample && await wn3Enabled().catch(()=>false)?remoteJson(C.openMeteoMetaUrl(),5000).then(C.openMeteoCycle).catch(()=>''):null;
 showStatus('색인을 읽는 중…');
 let index=null;
 try{
