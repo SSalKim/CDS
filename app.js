@@ -336,6 +336,10 @@ return typeof CDSPublicCharts!=='undefined' && CDSPublicCharts.usesSource(modelI
 }
 
 function updatePublicChartNotice(){
+// 재배포 금지 안내(12-22 사용자: 일기도 페이지에서만).
+let ownNotice=document.getElementById('weatherNextNotice');
+if(ownNotice) ownNotice.hidden=!(currentMainMenu==='forecast' && (isPanelGridMode()
+?panelsUsePublicCharts(panel=>panel.modelId==='weathernext'):currentModel==='weathernext'));
 let notice=document.getElementById('publicChartNotice');
 if(!notice) return;
 let dismissed=publicChartNoticeDismissed;

@@ -45,9 +45,11 @@ message:cell.querySelector('.compare-placeholder')?.textContent || ''}));
 async function bitmap(url,signal){
 const proxy=new URL('/chart-image',global.CDS_USAGE_CONFIG?.endpoint || 'https://cds-usage-analytics.kwj1407.workers.dev');
 proxy.searchParams.set('url',url);
-for(const candidate of [url,proxy.href]){
+// 로그인해야 열리는 그림은 다른 서버를 거치지 않는다.
+const own=!!global.CDSPublicCharts?.isPrivateImageUrl?.(url);
+for(const candidate of own?[url]:[url,proxy.href]){
 try{
-const response=await fetch(candidate,{mode:'cors',credentials:'omit',signal:AbortSignal.any([signal,AbortSignal.timeout(20000)])});
+const response=await fetch(candidate,{mode:'cors',credentials:own?'include':'omit',signal:AbortSignal.any([signal,AbortSignal.timeout(20000)])});
 if(!response.ok) continue;
 const blob=await response.blob();
 return await createImageBitmap(blob);
