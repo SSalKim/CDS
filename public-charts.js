@@ -184,7 +184,7 @@ model===FINE_MODEL?144:model==='ecmwf'?([0,12].includes(runUTC?.getUTCHours?.())
 model==='icon'?([6,18].includes(runUTC?.getUTCHours?.())?120:180):
 ['gfs','aifs','aigfs'].includes(model)&&extended?360:240;
 if(!Number.isInteger(hour) || hour<0 || hour>maximum) return false;
-if(hour<=84) return hour%(['aifs','aigfs',PRIVATE_MODEL].includes(model)?6:3)===0;
+if(hour<=84) return hour%(['aifs','aigfs','weathernext'].includes(model)?6:3)===0;
 return hour===90 || hour===96 || (hour>=108 && hour%12===0);
 }
 
