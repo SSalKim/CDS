@@ -41,8 +41,16 @@ The dashboard reads the `series_daily` rollup (one row per KST day, browser,
 session, chart series, outcome, view mode and device, kept current by the
 `events_rollup` trigger), so its D1 reads scale with that table rather than with
 raw events; raw events are read only for the lead lists shown on a history page.
-The Worker creates the rollup and backfills it on first use. Auto refresh runs
-every 5 minutes.
+The Worker creates the rollup and backfills it on first use. `/admin/api/looks`
+returns the rollup rows of the 30 kept days once; the summary, chart table and
+people views are all counted from them in the browser (`web/report.js`), so
+changing the range, the view or `나 빼고 보기` reads nothing more. History pages and
+the browser list are read when opened. Auto refresh runs every 5 minutes, reads
+only today, and rereads history or the browser list only when a new view arrived.
+
+Migration 0007 adds `max_lead` (farthest lead of a rollup row) and
+`visitor_aliases.mine`. The Worker applies it on first use and fills old rows once;
+if that fill fails, collection and the page go on and only old leads stay blank.
 
 View modes: `events.view_mode` holds `single`, `compare`, `overview` (종합분석) or
 `trend` (예측경향); the rollup stores that value in its `view_context` column.
@@ -59,9 +67,13 @@ Chart filters pick whole rows, so a filtered row still
 lists everything seen together. Events collected before migration 0006 only know
 `single` or `compare`.
 
-TOP counts distinct browser + model + initialization + product + region + detail
-within the selected KST date range, independent of forecast lead or comparison
-layout. Raw history retains each distinct displayed lead. This is browser usage,
+One count (`1번`) is one person looking at one chart (model, product, initialization,
+region, detail) on one KST day, whatever the lead or repeats, so days, people, models
+and the chart table always add up to the same total. The chart that opens by itself
+(KIM_GDAPS Asia gph500 in the plain view, lead never moved) is left out and shown
+separately. `web/production.js` lists how many images a day the production repository
+makes per product; `tests/report.test.js` checks it against the viewer's lead rules.
+Raw history retains each distinct displayed lead. This is browser usage,
 not an identity system. Data starts at activation; old missing GA parameters
 cannot be reconstructed. Retention deletes records older than 30 days daily.
 Connection metadata is hidden by the API after 30 days and removed at the next
@@ -85,12 +97,10 @@ the `detail_label` column itself on first use and records 0004 in `d1_migrations
 so deploying the Worker before or after applying 0004 both work. Events from
 before this change show the raw token (e.g. a station number).
 
-The statistics API reads the selected range twice (per-day totals and one
-browser+series grouping), and auto refresh only runs for ranges that include today.
-
 Administrator nicknames are stored separately in `visitor_aliases` (migration
 0003), are never returned by public endpoints, and can be removed by saving an
-empty nickname. Grouped dashboard history merges the same browser/menu/region/model/
+empty nickname. Browsers with the same nickname count as one person; browsers marked
+`mine` are left out by `나 빼고 보기`. Grouped dashboard history merges the same browser/menu/region/model/
 product/initialization/outcome/view context/device within the selected range,
 whatever the image source or aux-panel selection, and lists every lead and every
 aux selection in actual viewing order. Raw CSV remains event-level. Device classes are browser
@@ -113,3 +123,5 @@ production. Local test events must not be sent to the production collector.
 Build dependencies are pinned in `pnpm-lock.yaml`. Rebuild icons with
 `pnpm run build` before deploying. The site packaging allowlist excludes this
 directory; only the collector and opt-out assets are in the public site.
+`web/pretendard-1.3.9.woff2` is the Pretendard variable font (OFL, licence beside it).
+The `Usage dashboard` workflow opens the page in Chrome with made-up views and keeps screenshots.

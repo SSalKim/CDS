@@ -139,7 +139,25 @@ export const VIEW_MODE_SCHEMA=[
 END`
 ];
 
-// detail_label(0004)과 요약 테이블(0005), 보기 방식(0006)은 Worker가 DB마다 한 번 만든다. 배포 순서와 관계없이 수집이 깨지지 않게 하고,
+// 0007: 화면에서 넘겨 본 가장 먼 예측시간(max_lead)을 요약 행에 두고, 별칭에 '내 브라우저' 표시(mine)를 더한다. 새로 모으는 값이 아니라
+// 이미 저장하는 forecast_hour의 최댓값이고, 같은 요약 행을 고치는 김에 적으므로 쓰는 행 수는 그대로다.
+export const LEAD_SCHEMA=[
+'ALTER TABLE series_daily ADD COLUMN max_lead REAL',
+'ALTER TABLE visitor_aliases ADD COLUMN mine INTEGER NOT NULL DEFAULT 0',
+'DROP TRIGGER IF EXISTS events_rollup',
+VIEW_MODE_SCHEMA.at(-1)
+  .replace('last_connection,screen_category)\n','last_connection,screen_category,max_lead)\n')
+  .replace('NEW.connection_ciphertext,NEW.screen_category)','NEW.connection_ciphertext,NEW.screen_category,NEW.forecast_hour)')
+  .replace('first_seen=min(',`max_lead=CASE WHEN max_lead IS NULL OR excluded.max_lead>max_lead THEN excluded.max_lead ELSE max_lead END,
+    first_seen=min(`)
+];
+// 이미 쌓인 요약 행은 한 번만 채운다. 실패해도 수집과 화면은 그대로 돌고, 지난 기록의 예측시간만 비어 보인다.
+export const LEAD_BACKFILL=`UPDATE series_daily SET max_lead=(SELECT MAX(forecast_hour) FROM events WHERE events.visitor_key=series_daily.visitor_key
+  AND events.series_key=series_daily.series_key AND events.session_key=series_daily.session_key AND events.outcome=series_daily.outcome
+  AND events.occurred_at BETWEEN series_daily.first_seen AND series_daily.last_seen
+  AND COALESCE(events.view_mode,events.view_context)=series_daily.view_context) WHERE max_lead IS NULL`;
+
+// detail_label(0004)과 요약 테이블(0005), 보기 방식(0006), 예측시간(0007)은 Worker가 DB마다 한 번 만든다. 배포 순서와 관계없이 수집이 깨지지 않게 하고,
 // 이후 `wrangler d1 migrations apply`가 같은 작업을 반복하지 않도록 마이그레이션을 적용됨으로 표시한다.
 const schemaReady=new WeakMap();
 const markMigration=name=>`INSERT INTO d1_migrations (name) SELECT '${name}' WHERE EXISTS
@@ -154,10 +172,17 @@ export function ensureSchema(db){
     }
     const found=await db.prepare("SELECT name FROM sqlite_master WHERE name IN ('series_daily','events_rollup','events_series')").all();
     if(found.results.length!==3) await db.batch([...ROLLUP_SCHEMA,markMigration('0005_series_daily.sql')].map(sql=>db.prepare(sql)));
-    const hasModes=async()=>(await db.prepare('PRAGMA table_info(events)').all()).results.some(column=>column.name==='view_mode');
-    if(await hasModes()) return;
-    try{await db.batch([...VIEW_MODE_SCHEMA,markMigration('0006_view_modes.sql')].map(sql=>db.prepare(sql)));}
-    catch(error){if(!/duplicate column/i.test(String(error?.message||error))||!(await hasModes())) throw error;}// 다른 인스턴스가 먼저 적용
+    // 열이 없으면 한 묶음으로 바꾼다. 다른 인스턴스가 먼저 적용했으면 그대로 둔다.
+    const upgrade=async(table,column,statements,name)=>{
+      const has=async()=>(await db.prepare(`PRAGMA table_info(${table})`).all()).results.some(item=>item.name===column);
+      if(await has()) return false;
+      try{await db.batch([...statements,markMigration(name)].map(sql=>db.prepare(sql)));return true;}
+      catch(error){if(!/duplicate column/i.test(String(error?.message||error))||!(await has())) throw error;return false;}
+    };
+    await upgrade('events','view_mode',VIEW_MODE_SCHEMA,'0006_view_modes.sql');
+    if(await upgrade('series_daily','max_lead',LEAD_SCHEMA,'0007_dashboard.sql')){
+      try{await db.prepare(LEAD_BACKFILL).run();}catch{}
+    }
   })().catch(error=>{schemaReady.delete(db);throw error;}));
   return schemaReady.get(db);
 }
@@ -212,14 +237,30 @@ export function filters(url,now=Date.now(),retention=RETENTION_DAYS){
   const from=day(start),to=day(end)+DAY;
   if(from>=to || to-from>retention*DAY || from<day(today)-(retention-1)*DAY || end>today) throw new Error('Date outside retained range');
   const clauses=[],values=[],viewer={clauses:[],values:[]},chart={clauses:[],values:[]};
-  for(const key of ['model_id','region','menu','product_id','visitor_key']){
+  for(const key of ['model_id','region','menu','product_id']){
     const value=url.searchParams.get(key);
     if(!value) continue;
-    if(key==='visitor_key' ? !/^[0-9a-f]{64}$/.test(value) : !/^[a-z0-9_-]{1,60}$/i.test(value)) throw new Error('Invalid filter');
+    if(!/^[a-z0-9_-]{1,60}$/i.test(value)) throw new Error('Invalid filter');
     clauses.push(`${key} = ?`);
     values.push(value);
-    const part=key==='visitor_key'?viewer:chart;
-    part.clauses.push(`${key} = ?`);part.values.push(value);
+    chart.clauses.push(`${key} = ?`);chart.values.push(value);
+  }
+  // 한 사람이 브라우저를 여럿 쓸 수 있어 쉼표로 여러 개를 받는다.
+  const visitors=url.searchParams.get('visitor_key');
+  if(visitors){
+    const keys=visitors.split(',');
+    if(keys.length>20 || !keys.every(key=>/^[0-9a-f]{64}$/.test(key))) throw new Error('Invalid filter');
+    const clause=`visitor_key IN (${keys.map(()=>'?').join(',')})`;
+    clauses.push(clause);values.push(...keys);viewer.clauses.push(clause);viewer.values.push(...keys);
+  }
+  const outcome=url.searchParams.get('outcome');
+  if(outcome){
+    if(!['view','missing'].includes(outcome)) throw new Error('Invalid filter');
+    clauses.push('outcome = ?');values.push(outcome);viewer.clauses.push('outcome = ?');viewer.values.push(outcome);
+  }
+  if(url.searchParams.get('exclude_mine')==='1'){
+    const clause='visitor_key NOT IN (SELECT visitor_key FROM visitor_aliases WHERE mine=1)';
+    clauses.push(clause);viewer.clauses.push(clause);
   }
   // 보기 방식은 원시 이벤트와 요약 테이블에서 담는 열이 다르다.
   const mode=url.searchParams.get('mode'),raw=[...clauses],rolled=[...clauses];
@@ -249,92 +290,36 @@ export function insert(db,event){
 }
 
 // 분석장·편집일기도와 예측경향은 슬라이더가 자료시각(cycle)을 넘기고, 레이더·태풍 모델예측은 시각이 계속 바뀐다.
-// 예보장에서 리드를 넘기는 것과 같으므로 자료시각이 달라도 한 번 본 것이다. 다만 자료시각이 구분해 주던 "다른 날"은
-// 남아야 하므로 KST 하루 안에서만 합친다.
+// 예보장에서 리드를 넘기는 것과 같으므로 자료시각이 달라도 한 번 본 것이다(web/report.js의 세는 기준과 같다).
 const RUN_SLIDER="menu IN ('edit','analysis','radar','typhoon')";
-const DAILY_LOOK=`(${RUN_SLIDER} OR view_context='trend')`;
-const LOOK=`CASE WHEN ${DAILY_LOOK} THEN json_array(day,menu,region,model_id,product_id,detail_token) ELSE series_key END`;
 
-// D1은 한 단계의 UNION을 5개 SELECT로 제한하므로 순위 묶음은 괄호로 나눠 잇는다.
-// 요약 테이블을 두 번 읽는다: 일별 합계, 그리고 브라우저+시리즈 묶음 하나로 전체 고유 수, 산출물 TOP,
-// 보조 선택 TOP을 함께 계산한다. 결과는 원시 이벤트로 계산하던 때와 같다.
-export async function statistics(db,scope){
-  const cte=`WITH filtered AS (SELECT * FROM series_daily WHERE ${scope.daily.where})`;
-  const query=sql=>db.prepare(`${cte} ${sql}`).bind(...scope.daily.args);
-  const [dailyResult,groupResult]=await db.batch([
-    query(`SELECT day,
-      COALESCE(SUM(CASE WHEN outcome='view' THEN events END),0) AS views,
-      COUNT(DISTINCT CASE WHEN outcome='view' THEN visitor_key END) AS users,
-      COALESCE(SUM(CASE WHEN outcome='missing' THEN events END),0) AS missing,
-      COALESCE(SUM(CASE WHEN outcome='view' AND view_context='compare' THEN events END),0) AS compare_views,
-      COALESCE(SUM(CASE WHEN outcome='view' AND menu='guidance' THEN events END),0) AS guidance_views,
-      SUM(CASE WHEN outcome='view' THEN load_sum END) AS load_sum,
-      COALESCE(SUM(CASE WHEN outcome='view' THEN load_count END),0) AS load_count
-      FROM filtered GROUP BY day ORDER BY day`),
-    query(`, pairs AS MATERIALIZED (SELECT visitor_key,menu,model_id,MAX(model_label) AS model_label,product_id,
-      MAX(product_label) AS product_label,region,run_utc,detail_token,MAX(detail_label) AS detail_label,
-      visitor_key||${LOOK} AS look FROM filtered WHERE outcome='view' GROUP BY visitor_key,series_key,view_context='trend',CASE WHEN ${DAILY_LOOK} THEN day ELSE '' END)
-      SELECT * FROM (SELECT 'top' AS kind,menu,model_id,MAX(model_label) AS model_label,product_id,MAX(product_label) AS product_label,region,
-        NULL AS detail_token,NULL AS detail_label,COUNT(DISTINCT look) AS series_views,COUNT(DISTINCT visitor_key) AS users,
-        COUNT(DISTINCT run_utc) AS cycles FROM pairs GROUP BY menu,model_id,product_id,region
-      UNION ALL SELECT 'detail',menu,NULL,NULL,product_id,MAX(product_label),region,detail_token,MAX(detail_label),
-        COUNT(DISTINCT look),COUNT(DISTINCT visitor_key),COUNT(DISTINCT model_id) FROM pairs WHERE detail_token<>''
-        GROUP BY menu,region,product_id,detail_token
-      UNION ALL SELECT 'menu',menu,NULL,NULL,NULL,NULL,NULL,NULL,NULL,COUNT(DISTINCT look),COUNT(DISTINCT visitor_key),NULL FROM pairs GROUP BY menu
-      ) UNION ALL SELECT * FROM (SELECT 'aux' AS kind,menu,NULL,NULL,product_id,MAX(product_label),region,NULL,NULL,
-        COUNT(DISTINCT look),COUNT(DISTINCT visitor_key),COUNT(DISTINCT model_id) FROM pairs WHERE detail_token<>''
-        GROUP BY menu,region,product_id
-      UNION ALL SELECT 'mode',view_context,NULL,NULL,NULL,NULL,NULL,NULL,NULL,
-        COUNT(DISTINCT visitor_key||${LOOK}),COUNT(DISTINCT visitor_key),NULL FROM filtered WHERE outcome='view' GROUP BY view_context
-      UNION ALL SELECT 'total',NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,COUNT(DISTINCT look),COUNT(DISTINCT visitor_key),NULL FROM pairs)`)
+// 화면의 모든 숫자는 이 요약 행에서 web/report.js가 센다. 네 화면이 같은 행을 나눠 쓰므로 기간·사람을 바꿔도 다시 읽지 않는다.
+// 요약 표를 기본 키(날짜)로 한 번만 훑고, SQLite가 날짜와 브라우저마다 JSON 하나로 묶어 Worker가 행을 하나씩 다루지 않게 한다.
+export const LOOK_FIELDS=['session','outcome','mode','device','menu','region','model_id','model_label','product_id','product_label',
+  'run_utc','detail_token','detail_label','screen_category','events','first_seen','last_seen','max_lead'];
+export async function looks(db,scope){
+  const [rows,aliases]=await db.batch([
+    db.prepare(`SELECT day,visitor_key,json_group_array(json_array(substr(session_key,1,16),outcome,view_context,device_class,
+      menu,region,model_id,model_label,product_id,product_label,run_utc,detail_token,detail_label,screen_category,events,first_seen,last_seen,max_lead)) AS rows
+      FROM series_daily WHERE ${scope.daily.where} GROUP BY day,visitor_key ORDER BY day,visitor_key`).bind(...scope.daily.args),
+    db.prepare('SELECT visitor_key,nickname,mine FROM visitor_aliases')
   ]);
-  const daily=dailyResult.results,rows=groupResult.results;
-  const sum=key=>daily.reduce((total,item)=>total+Number(item[key]||0),0);
-  const total=rows.find(row=>row.kind==='total')||{series_views:0,users:0};
-  const text=value=>String(value??'');
-  const rank=(a,b)=>b.series_views-a.series_views||b.users-a.users||text(a.menu).localeCompare(text(b.menu))||
-    text(a.model_id).localeCompare(text(b.model_id))||text(a.region).localeCompare(text(b.region))||
-    text(a.product_id).localeCompare(text(b.product_id))||text(a.detail_token).localeCompare(text(b.detail_token));
-  const strip=({kind,...row})=>row;
-  const top=labelRows(rows.filter(row=>row.kind==='top').sort(rank).map(strip));
-  // 산출물마다 한 행. 지점 등 선택값은 행 안의 목록으로 담는다.
-  const auxKey=row=>JSON.stringify([row.menu,row.region,row.product_id]);
-  const options=new Map();
-  for(const row of rows.filter(row=>row.kind==='detail').sort(rank)){
-    const list=options.get(auxKey(row))||[];options.set(auxKey(row),list);
-    list.push({token:row.detail_token,label:row.detail_label||'',views:row.series_views});
-  }
-  const details=labelRows(rows.filter(row=>row.kind==='aux').sort(rank).slice(0,50)
-    .map(({kind,model_id,model_label,detail_token,detail_label,cycles,...row})=>({...row,models:cycles,options:options.get(auxKey(row))||[]})));
-  const modes=Object.entries(MODE_LABELS).map(([mode,mode_label])=>{const row=rows.find(item=>item.kind==='mode'&&item.menu===mode);
-    return {mode,mode_label,series_views:row?.series_views||0,users:row?.users||0};});
-  // 기간 안에 조회가 없는 메뉴까지 포함해 모든 대분류 메뉴를 뷰어 순서로.
-  const menuRows=rows.filter(row=>row.kind==='menu');
-  const menus=[...Object.keys(MENU_LABELS),...menuRows.map(row=>row.menu).filter(menu=>!Object.hasOwn(MENU_LABELS,menu))]
-    .map(menu=>{const row=menuRows.find(item=>item.menu===menu);return {menu,menu_label:menuLabel(menu),series_views:row?.series_views||0,users:row?.users||0};});
-  const models=new Map();
-  for(const row of top) models.set(row.model_id,{model_id:row.model_id,model_label:row.model_label,
-    series_views:(models.get(row.model_id)?.series_views||0)+row.series_views});
-  const loadCount=sum('load_count');
-  return {
-    overview:{views:sum('views'),users:total.users,series_views:total.series_views,missing:sum('missing'),
-      compare_views:sum('compare_views'),guidance_views:sum('guidance_views'),average_load_ms:loadCount?sum('load_sum')/loadCount:null},
-    top:top.slice(0,50),details,menus,modes,daily:daily.map(({load_sum,load_count,...item})=>item),
-    distribution:[...models.values()].sort((a,b)=>b.series_views-a.series_views),range:{start:scope.start,end:scope.end}};
+  const days=rows.results.map(row=>`[${JSON.stringify(row.day)},${JSON.stringify(row.visitor_key)},${row.rows}]`).join(',');
+  return `{"fields":${JSON.stringify(LOOK_FIELDS)},"aliases":${JSON.stringify(aliases.results)},"range":${JSON.stringify({start:scope.start,end:scope.end})},"days":[${days}]}`;
 }
 
+// 브라우저 목록. 최근 접속 정보(접속 메타데이터, 기기)는 브라우저마다 가장 늦게 갱신된 요약 행에서 가져온다. 본 횟수는 화면이 센다.
 export async function users(db,scope){
-  // 최근 접속 정보(접속 메타데이터, 기기)는 브라우저마다 가장 늦게 갱신된 요약 행에서 가져온다.
   const result=await db.prepare(`WITH ranked AS (
-    SELECT *,ROW_NUMBER() OVER (PARTITION BY visitor_key ORDER BY last_seen DESC,last_event_id DESC) AS rn
-    FROM series_daily WHERE ${scope.daily.where}) SELECT visitor_key,SUM(events) AS events,
-    COALESCE(SUM(CASE WHEN outcome='view' THEN events END),0) AS views,COUNT(DISTINCT session_key) AS sessions,
-    COUNT(DISTINCT CASE WHEN outcome='view' THEN ${LOOK} END) AS series_views,
+    SELECT visitor_key,session_key,events,first_seen,last_seen,last_connection,last_received_at,device_class,
+      ROW_NUMBER() OVER (PARTITION BY visitor_key ORDER BY last_seen DESC,last_event_id DESC) AS rn
+    FROM series_daily WHERE ${scope.daily.where}) SELECT visitor_key,SUM(events) AS events,COUNT(DISTINCT session_key) AS sessions,
     MIN(first_seen) AS first_seen,MAX(last_seen) AS last_seen,
     MAX(CASE WHEN rn=1 THEN last_connection END) AS connection_ciphertext,
     MAX(CASE WHEN rn=1 THEN last_received_at END) AS received_at,
     MAX(CASE WHEN rn=1 THEN device_class END) AS device_class,
-    (SELECT nickname FROM visitor_aliases WHERE visitor_key=ranked.visitor_key) AS nickname FROM ranked
+    (SELECT nickname FROM visitor_aliases WHERE visitor_key=ranked.visitor_key) AS nickname,
+    COALESCE((SELECT mine FROM visitor_aliases WHERE visitor_key=ranked.visitor_key),0) AS mine FROM ranked
     GROUP BY visitor_key ORDER BY last_seen DESC,visitor_key LIMIT 100`).bind(...scope.daily.args).all();
   return result.results;
 }
@@ -358,13 +343,17 @@ export async function history(db,scope,cursor,limit=100){
   return {rows,next:result.results.length>limit && last ? `${last.occurred_at}:${last.event_id}` : null};
 }
 
-export async function saveNickname(db,key,value){
-  if(!/^[0-9a-f]{64}$/.test(key) || typeof value!=='string' || value.trim().length>40 || /[\u0000-\u001f\u007f]/.test(value)) throw new Error('Invalid nickname');
-  const nickname=value.trim();
-  if(nickname) await db.prepare(`INSERT INTO visitor_aliases (visitor_key,nickname,updated_at) VALUES (?,?,?)
-    ON CONFLICT(visitor_key) DO UPDATE SET nickname=excluded.nickname,updated_at=excluded.updated_at`).bind(key,nickname,Date.now()).run();
+// 별칭과 '내 브라우저' 표시. 둘 다 비면 행을 지운다.
+export async function saveAlias(db,key,{nickname,mine}){
+  if(!/^[0-9a-f]{64}$/.test(key)) throw new Error('Invalid browser');
+  if(nickname!==undefined && (typeof nickname!=='string' || nickname.trim().length>40 || /[\u0000-\u001f\u007f]/.test(nickname))) throw new Error('Invalid nickname');
+  if(mine!==undefined && typeof mine!=='boolean') throw new Error('Invalid mark');
+  const known=(await db.prepare('SELECT nickname,mine FROM visitor_aliases WHERE visitor_key=?').bind(key).all()).results[0];
+  const next={nickname:nickname===undefined ? known?.nickname||'' : nickname.trim(),mine:mine===undefined ? known?.mine||0 : Number(mine)};
+  if(next.nickname || next.mine) await db.prepare(`INSERT INTO visitor_aliases (visitor_key,nickname,updated_at,mine) VALUES (?,?,?,?)
+    ON CONFLICT(visitor_key) DO UPDATE SET nickname=excluded.nickname,updated_at=excluded.updated_at,mine=excluded.mine`).bind(key,next.nickname,Date.now(),next.mine).run();
   else await db.prepare('DELETE FROM visitor_aliases WHERE visitor_key=?').bind(key).run();
-  return {visitor_key:key,nickname};
+  return {visitor_key:key,...next};
 }
 
 // 이력 한 행으로 묶는 기준. 보기 방식마다 "한 번에 본 것"이 한 줄이 되도록 아래 값을 비운다.

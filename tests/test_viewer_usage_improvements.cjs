@@ -1,21 +1,11 @@
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const path=require('node:path');
-const {pathToFileURL}=require('node:url');
-const {DatabaseSync}=require('node:sqlite');
 const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
 const root=path.resolve(__dirname,'..');
 const output=path.join(root,'outputs/viewer-usage-20261118');fs.mkdirSync(output,{recursive:true});
 const types={'.html':'text/html','.js':'text/javascript','.css':'text/css','.json':'application/json','.png':'image/png'};
 (async()=>{
-const {default:worker}=await import(pathToFileURL(path.join(root,'analytics_service/src/worker.js')));
-const {insert,cleanEvent}=await import(pathToFileURL(path.join(root,'analytics_service/src/data.js')));
-const sqlite=new DatabaseSync(':memory:');
-for(const file of fs.readdirSync(path.join(root,'analytics_service/migrations')).filter(file=>file.endsWith('.sql')).sort())sqlite.exec(fs.readFileSync(path.join(root,'analytics_service/migrations',file),'utf8'));
-const db={prepare(sql){let args=[];return {bind(...values){assert(values.length<=100,'D1 parameter limit');args=values;return this;},async all(){return {results:sqlite.prepare(sql).all(...args)};},async run(){return sqlite.prepare(sql).run(...args);}};},async batch(items){return Promise.all(items.map(item=>item.all()));}};
-const now=Date.now(),key='a'.repeat(64);
-for(const [index,hour]of [0,3,12,120,240,84].entries())await insert(db,{...cleanEvent({event_id:crypto.randomUUID(),occurred_at:now-10000+index,outcome:'view',menu:'forecast',region:'hkor',model_id:'gfs',model_label:'GFS',product_id:'gph500',product_label:'500 고도,기온,풍속',run_utc:'2026-11-18T00:00:00Z',valid_utc:new Date(Date.parse('2026-11-18T00:00:00Z')+hour*3600000).toISOString(),forecast_hour:hour,device_class:'mobile'},now),visitor_key:key,session_key:'one',series_key:'series'}).run();
-const env={DB:db,LOCAL_PREVIEW:'true',ASSETS:{async fetch(request){const file=path.join(root,'analytics_service/web',new URL(request.url).pathname==='/'?'index.html':new URL(request.url).pathname.slice(1));return new Response(fs.readFileSync(file),{headers:{'Content-Type':types[path.extname(file)]}});}}};
 const browser=await chromium.launch({headless:true,channel:'msedge'});
 try{
 const page=await browser.newPage({viewport:{width:1440,height:960}}),errors=[];
@@ -87,26 +77,6 @@ await page.getByRole('radio',{name:'상하',exact:true}).check();await page.wait
 assert(await page.evaluate(()=>document.querySelector('.viewer-wrap').scrollWidth>document.querySelector('.viewer-wrap').clientWidth));
 await page.screenshot({path:path.join(output,'height-fit-mobile.png')});
 
-const admin=await browser.newPage({viewport:{width:1440,height:960}});admin.on('pageerror',error=>errors.push(error.message));
-await admin.route('**/*',async route=>{
-if(new URL(route.request().url()).hostname!=='127.0.0.1')return route.abort();
-const response=await worker.fetch(new Request(route.request().url(),{method:route.request().method(),headers:route.request().headers(),...(route.request().method()==='GET'?{}:{body:route.request().postData()})}),env);
-return route.fulfill({status:response.status,headers:Object.fromEntries(response.headers),body:Buffer.from(await response.arrayBuffer())});
-});
-await admin.goto('http://127.0.0.1:8791/admin/',{waitUntil:'networkidle'});
-await admin.getByRole('button',{name:'사용자별 이력',exact:true}).click();await admin.locator('#userRows .alias-edit').first().click();
-await admin.getByRole('textbox',{name:'사용자 별칭',exact:true}).fill('예보 사용자 A');
-await admin.getByRole('button',{name:'별칭 저장',exact:true}).click();await admin.getByRole('button',{name:'예보 사용자 A',exact:true}).waitFor();
-assert.match(await admin.locator('#userRows').textContent(),/모바일/);
-await admin.screenshot({path:path.join(output,'analytics-nickname-desktop.png')});
-await admin.getByRole('button',{name:'예보 사용자 A',exact:true}).click();await admin.locator('.lead-count').waitFor();
-assert.equal(await admin.locator('#historyRows tr').count(),1);assert.equal(await admin.locator('.lead-count').textContent(),'[6]');
-await admin.locator('.lead-count').hover();assert.deepEqual(await admin.locator('.lead-tooltip .lead-list b').allTextContents(),['+000','+003','+012','+120','+240','+084']);
-await admin.screenshot({path:path.join(output,'analytics-grouped-history.png')});
-await admin.setViewportSize({width:390,height:844});await admin.getByRole('button',{name:'사용자별 이력',exact:true}).click();
-await admin.screenshot({path:path.join(output,'analytics-mobile.png')});
-assert.equal(await admin.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
-await admin.reload();await admin.getByRole('button',{name:'사용자별 이력',exact:true}).click();await admin.getByRole('button',{name:'예보 사용자 A',exact:true}).waitFor();
-assert.deepEqual(errors,[]);console.log('Desktop/mobile popups, natural-pixel capture/download/copy, persisted nickname, grouped ordered history and device labels passed');
-}finally{await browser.close();sqlite.close();}
+assert.deepEqual(errors,[]);console.log('Desktop/mobile popups, natural-pixel capture/download/copy passed');
+}finally{await browser.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});

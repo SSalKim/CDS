@@ -1,5 +1,5 @@
 import {administrator,fingerprint} from './auth.js';
-import {cleanEvent,filters,insert,statistics,users,history,groupedHistory,saveNickname,csv,ensureSchema,cleanup,RETENTION_DAYS,MENU_LABELS,CATEGORY_LABELS} from './data.js';
+import {cleanEvent,filters,insert,looks,users,history,groupedHistory,saveAlias,csv,ensureSchema,cleanup,RETENTION_DAYS,MENU_LABELS,CATEGORY_LABELS} from './data.js';
 import {captureConnection,revealConnections,connectionRetention} from './connection.js';
 import {chartImage} from './chart-image.js';
 
@@ -67,19 +67,21 @@ async function collect(request,env){
   return json({accepted:events.length},202,cors);
 }
 
+const ASSETS=['/','/styles.css','/production.js','/report.js','/app.js','/history.js','/icons.bundle.js','/pretendard-1.3.9.woff2'];
+
 async function admin(request,env){
   const owner=await administrator(request,env);
   if(!owner) return json({error:'Administrator authentication required'},403);
   const url=new URL(request.url);
   const route=url.pathname;
-  if(route==='/admin/api/nickname' && request.method==='PUT'){
+  if(route==='/admin/api/alias' && request.method==='PUT'){
     if(request.headers.get('Origin')!==url.origin) return json({error:'Origin not allowed'},403);
     if(!env.DB) return json({error:'Database unavailable'},503);
     if(!request.headers.get('Content-Type')?.startsWith('application/json')) return json({error:'JSON required'},415);
     try{
       const body=await request.text();if(body.length>1000) return json({error:'Request too large'},413);
-      const value=JSON.parse(body);return json(await saveNickname(env.DB,value.visitor_key,value.nickname));
-    }catch{return json({error:'Invalid nickname'},400);}
+      const value=JSON.parse(body);await ensureSchema(env.DB);return json(await saveAlias(env.DB,value.visitor_key,value));
+    }catch{return json({error:'Invalid alias'},400);}
   }
   if(request.method!=='GET') return json({error:'Method not allowed'},405);
   if(route==='/admin/api/whoami') return json({email:owner.email,retention_days:retention(env),connection_retention_days:connectionRetention(env),
@@ -90,7 +92,7 @@ async function admin(request,env){
     let scope;
     try{scope=filters(url,Date.now(),retention(env));}
     catch{return json({error:'Invalid date range or filter'},400);}
-    if(route==='/admin/api/stats') return json(await statistics(env.DB,scope));
+    if(route==='/admin/api/looks') return new Response(await looks(env.DB,scope),{headers:{...security,'Content-Type':'application/json; charset=utf-8'}});
     if(route==='/admin/api/users') return json({rows:await revealConnections(await users(env.DB,scope),env)});
     if(route==='/admin/api/history'){
       try{const read=url.searchParams.get('group')==='series'?groupedHistory:history;
@@ -107,11 +109,12 @@ async function admin(request,env){
   }
   let asset=route.slice('/admin'.length) || '/';
   if(asset==='/index.html') asset='/';
-  if(!['/','/styles.css','/app.js','/icons.bundle.js'].includes(asset)) return json({error:'Not found'},404);
+  if(!ASSETS.includes(asset)) return json({error:'Not found'},404);
   url.pathname=asset;
   const response=await env.ASSETS.fetch(new Request(url,request));
   const headers=new Headers(response.headers);
   for(const [name,value] of Object.entries(security)) headers.set(name,value);
+  if(asset.endsWith('.woff2')) headers.set('Cache-Control','private, max-age=31536000, immutable');
   return new Response(response.body,{status:response.status,headers});
 }
 
@@ -121,7 +124,7 @@ export default {
       const url=new URL(request.url);
       if(url.pathname==='/collect') return await collect(request,env);
       if(url.pathname==='/chart-image') return await chartImage(request,env);
-      if(url.pathname==='/health') return json({service:'cds-usage-analytics',version:5});
+      if(url.pathname==='/health') return json({service:'cds-usage-analytics',version:6});
       if(url.pathname==='/admin' || url.pathname.startsWith('/admin/')) return await admin(request,env);
       return json({error:'Not found'},404);
     }catch{return json({error:'Service temporarily unavailable'},503);}
