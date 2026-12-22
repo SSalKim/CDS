@@ -1706,9 +1706,9 @@ const station=state.location&&state.location.type==='station'?state.stationById.
 const cards=cardModels().map(model=>cardOf(model,by.get(model),station));
 const cycles=new Set(cards.filter(card=>card.cycle).map(card=>card.cycle));
 const same=cycles.size===1?[...cycles][0]:'';
-// 생산중 고리는 예측시간 바로 뒤에 자리를 차지하지 않고 붙어, 생기거나 사라져도 글자가 밀리지 않는다.
-const timeOf=card=>(card.missing?escapeHtml(card.missing):(same||!card.cycle?'':`${card.cycle.slice(6,8)}일 ${card.cycle.slice(8)}Z `)+card.time)+
-(card.making?'<em class="mg-making" role="img" aria-label="생산중" data-tip="생산중"></em>':'');
+const timeOf=card=>card.missing?escapeHtml(card.missing):(same||!card.cycle?'':`${card.cycle.slice(6,8)}일 ${card.cycle.slice(8)}Z `)+card.time;
+// 생산중 고리는 이름 바로 뒤에, 체크박스는 칸 오른쪽 끝에(12-22 사용자). 고리는 자리를 차지하지 않아 글자가 밀리지 않는다.
+const ring=card=>card.making?'<em class="mg-making" role="img" aria-label="생산중" data-tip="생산중"></em>':'';
 const button=(card,names)=>`<button type="button" class="mg-model" data-model="${escapeHtml(card.model)}" aria-pressed="${card.on}" title="${card.on?'끄기':'켜기'}"><i style="background:${card.info.color}"></i>${names}<em class="mg-box" aria-hidden="true"></em></button>`;
 const off=card=>card.on?'':' class="off"';
 const all='모델<button type="button" class="mg-all" data-all="on">전체</button><button type="button" class="mg-all" data-all="off">해제</button>';
@@ -1717,10 +1717,10 @@ const row=(name,value)=>`<tr><th>${name}</th>${cards.map(card=>`<td${off(card)}>
 const focused=ui.gridCards.contains(document.activeElement)?document.activeElement:null;
 const again=focused&&(focused.dataset.model?`[data-model="${focused.dataset.model}"]`:`[data-all="${focused.dataset.all}"]`);
 const table=focused&&(focused.closest('.mg-rows')?'.mg-rows ':'.mg-columns ');
-ui.gridCards.innerHTML=`<table class="mg-columns"><thead><tr><th>${all}</th>${cards.map(card=>`<th${off(card)}>${button(card,`<span class="mg-full">${escapeHtml(card.info.name)}</span><span class="mg-brief">${escapeHtml(card.info.short)}</span>`)}</th>`).join('')}</tr></thead><tbody>${
+ui.gridCards.innerHTML=`<table class="mg-columns"><thead><tr><th>${all}</th>${cards.map(card=>`<th${off(card)}>${button(card,`<span class="mg-full">${escapeHtml(card.info.name)}${ring(card)}</span><span class="mg-brief">${escapeHtml(card.info.short)}</span>`)}</th>`).join('')}</tr></thead><tbody>${
 row(same?`${Number(same.slice(4,6))}월 ${Number(same.slice(6,8))}일 ${same.slice(8)} UTC부터`:'모델 생산시각',timeOf)}${row('격자 위경도',card=>card.place)}${row('해발고도',card=>card.height)}</tbody></table>
 <table class="mg-rows"><thead><tr><th>${all}</th><th>모델 생산시각</th><th>격자 위경도</th><th>해발고도</th></tr></thead><tbody>${
-cards.map(card=>`<tr${off(card)}><th>${button(card,`<span>${escapeHtml(card.info.short)}</span>`)}</th><td>${timeOf(card)}</td><td>${card.place}</td><td>${card.height}</td></tr>`).join('')}</tbody></table>`;
+cards.map(card=>`<tr${off(card)}><th>${button(card,`<span>${escapeHtml(card.info.short)}${ring(card)}</span>`)}</th><td>${timeOf(card)}</td><td>${card.place}</td><td>${card.height}</td></tr>`).join('')}</tbody></table>`;
 if(again) ui.gridCards.querySelector(table+again)?.focus();
 }
 

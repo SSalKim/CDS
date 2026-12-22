@@ -106,13 +106,13 @@ h1,h2,p{margin:0;font-size:inherit;font-weight:inherit;}
 .mg-model i{display:inline-block;height:3px;vertical-align:middle;}
 .mg-model[aria-pressed="false"]{opacity:.34;}
 .mg-columns .mg-model{width:100%;}
-.mg-columns .mg-full{margin-right:20px;}
+.mg-columns .mg-full{margin-right:34px;}
 .mg-columns .mg-model i{display:block;width:100%;margin-bottom:6px;}
 .mg-model:focus-visible,.mg-all:focus-visible,.mg-button:focus-visible,.mg-link:focus-visible,.mg-fold:focus-visible,summary:focus-visible{outline:2px solid currentColor;outline-offset:2px;}
-/* 모델 켜고 끄기: 얇은 네모 안에 채운 네모(12-22 사용자). 아래 요소 칸과 같은 초록. */
-.mg-box{position:absolute;right:0;bottom:3px;width:13px;height:13px;border:1px solid #a9b2b7;background:#fff;}
-.mg-model[aria-pressed="true"] .mg-box{border-color:var(--mg-key);background:var(--mg-key);box-shadow:inset 0 0 0 2px #fff;}
-.mg-model:hover .mg-box{border-color:var(--mg-key);}
+/* 모델 켜고 끄기: 얇은 검은 네모 안에 작은 네모(12-22 사용자) */
+.mg-box{position:absolute;right:0;bottom:3px;width:14px;height:14px;border:1px solid #a9b2b7;background:#fff;}
+.mg-model[aria-pressed="true"] .mg-box{border-color:var(--mg-ink);background:var(--mg-ink);box-shadow:inset 0 0 0 3px #fff;}
+.mg-model:hover .mg-box{border-color:var(--mg-ink);}
 .mg-grid-cards .mg-model[aria-pressed="false"]{opacity:1;}
 .mg-grid-cards .mg-model[aria-pressed="false"]>:not(.mg-box){opacity:.34;}
 /* 생산중: 천천히 도는 작은 고리(12-22 사용자: 너무 눈에 띄지 않게) */
@@ -125,7 +125,8 @@ h1,h2,p{margin:0;font-size:inherit;font-weight:inherit;}
 @media (max-width:1500px){
 .mg-grid-cards table{font-size:12.5px;}
 .mg-grid-cards th,.mg-grid-cards td{padding-right:10px;}
-.mg-columns tr>:first-child{width:124px;}
+.mg-columns tr>:first-child{width:116px;}
+.mg-columns .mg-full{margin-right:28px;}
 .mg-making{width:8px;height:8px;margin:6px 0 0 3px;}
 }
 
@@ -267,11 +268,10 @@ h1,h2,p{margin:0;font-size:inherit;font-weight:inherit;}
 .mg-rows thead th{height:26px;color:var(--mg-soft);font-size:12px;vertical-align:middle;}
 .mg-rows tbody tr:first-child>*{border-top:1px solid var(--mg-rule);}
 .mg-rows .mg-model{font-size:13.5px;line-height:35px;}
-.mg-rows .mg-model i{width:14px;margin-right:8px;}
-.mg-rows .mg-model span{display:inline-block;min-width:53px;}
-.mg-rows .mg-box{position:static;display:inline-block;margin-left:6px;vertical-align:-2px;}
-.mg-rows td:nth-child(2){padding-right:12px;}
-.mg-rows .mg-making{margin-top:6px;}
+.mg-rows .mg-model i{width:12px;margin-right:6px;}
+.mg-rows .mg-model span{display:inline-block;min-width:62px;}
+.mg-rows .mg-box{position:static;display:inline-block;margin-left:3px;vertical-align:-2px;}
+.mg-rows .mg-making{margin-top:14px;}
 #meteogramApp .open .mg-opts{order:7;grid-column:1 / 3;display:block;margin:14px 0 0;padding:0;font-size:14.5px;border-top:1px solid var(--mg-rule);}
 #meteogramApp .open .mg-opts .mg-group{display:block;margin:18px 0 0;}
 .mg-opts .mg-group-name,.open .mg-label{display:block;margin:0 0 4px;font-size:12px;line-height:1.4;}
