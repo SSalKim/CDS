@@ -31,7 +31,7 @@ const EXTENSION_CUTOVER='2026112212';
 const KOREA_HIRES_CUTOVER='2026122212';
 // 06/18Z 한반도 0.1도는 0.25도 차트(ecmwf)와 따로 생산 쪽 모델 'ecmwf01'로 오고, 뷰어에서는 ECMWF의 고해상도로 쓴다.
 const FINE_MODEL='ecmwf01';
-const KOREA_FINE_CUTOVER='2026122218';
+const KOREA_FINE_CUTOVER='2026122206';
 
 // R2 색인으로 보아 기기 시계가 확실히 틀렸을 때 Date.now()에 더하는 보정값.
 let clockOffsetMs=0;

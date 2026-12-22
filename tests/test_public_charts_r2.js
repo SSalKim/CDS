@@ -284,7 +284,7 @@ async function main(){
   assert.equal(state('gph500'),'ready');
   assert.equal(state('gph700'),'missing');
   assert.equal(state('gph500','2026122200'),'none','Never made before the cutover');
-  assert.equal(state('gph500','2026122206'),'none');
+  assert.equal(state('gph500','2026122118'),'none');
   assert.equal(state('gph500','2026122212','asia'),'none');
   now.value=Date.parse('2026-12-23T04:00:00Z');
   const offUrl=(model,hour)=>`${BASE}charts/${model}/2026122218/${model}_hkor_gph500_s${String(hour).padStart(3,'0')}_2026122218_${sha}.webp`;
