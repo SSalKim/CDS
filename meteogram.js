@@ -69,7 +69,7 @@ const ELEMENTS=[
 {id:'wind10',title:'지상바람',short:'바람',tip:'m/s',unit:'',on:true,barbsOnly:true,u:'u10',v:'v10'},
 {id:'mslp',title:'해면기압',short:'기압',tip:'hPa',unit:'hPa',minSpan:10,field:'mslp'},
 {id:'precip',title:'강수(6H·누적)',short:'6H강수',accShort:'누적강수',tip:'mm',unit:'막대 mm/6h, 선 누적 mm',unitShort:'mm',on:true,bars:'rain',acc:true,zero:true,minSpan:2},
-// 적설(12-21 사용자): 일기도와 같은 매뉴얼 SR 식으로 강수·기온·습도·850 hPa 기온에서 계산(meteogram-core snowWindows). OBS는 3시간 신적설.
+// 적설(12-21 사용자): 일기도와 같은 매뉴얼 SR 식과 구간으로 강수·기온·습도·850 hPa 기온에서 계산(meteogram-core snowWindows). OBS는 3시간 신적설.
 {id:'snow',title:'적설(6H·누적)',short:'6H적설',accShort:'누적적설',tip:'cm',unit:'막대 cm/6h, 선 누적 cm',unitShort:'cm',bars:'snow',acc:true,zero:true,minSpan:1},
 {id:'z500',title:'500hPa 고도',short:'Z500',tip:'gpm',unit:'gpm',on:true,minSpan:60,digits:0,field:'z500'},
 {id:'t700',title:'700hPa 기온',short:'T700',tip:'℃',unit:'°C',minSpan:6,field:'t700'},
@@ -388,7 +388,7 @@ series.tw=series.leads.map((lead,k)=>{
 const t=series.values.t2m[k];
 return C.wetBulb(t,series.values.td2m[k],C.stationPressure(series.values.mslp[k],t,z));
 });
-series.snow=C.snowWindows(series.leads,series.values.precip,series.values.t2m,series.values.td2m,series.values.t850);
+series.snow=C.snowWindows(series.cycle,series.leads,series.values.precip,series.values.t2m,series.values.td2m,series.values.t850);
 let last=null;
 series.leads.forEach((lead,k)=>{if(series.values.t2m[k]!==null && series.values.t2m[k]!==undefined) last=lead;});
 series.lastLead=last;
@@ -1731,7 +1731,7 @@ const rows=[
 ['기온',state.corr?`격자와 지점의 고도차 100 m마다 ${C.LAPSE_RATE*100}°C 보정. 역전층이나 분지에서는 틀릴 수 있음.`:'모델 격자 값 그대로.'],
 ['습도','기온과 이슬점으로 계산. AIGFS는 상층 습도로 추정(점선).'],
 ['바람','반깃 5, 깃 10, 삼각기 50 kt.'],
-['강수·적설','막대는 6시간 합, 선은 누적(오른쪽 축). 적설은 밝은 색 막대. 관측은 가장 먼저 시작하는 모델과 같은 시각부터 쌓음. 모델 적설은 기상청 적설비 식으로 계산.'],
+['강수·적설','막대는 6시간 합, 선은 누적(오른쪽 축). 적설은 밝은 색 막대. 관측은 가장 먼저 시작하는 모델과 같은 시각부터 쌓음. 모델 적설은 기상청 적설비 식을 일기도와 같은 구간(3·6·12시간)에 적용.'],
 ['▲▼','▲ 낮최고(09~18시), ▼ 아침최저(03~09시). 숫자는 위부터 최고·평균·최저, 「n개」는 남은 모델 수. 모델 종합은 15시와 06시 자리에, 모델 하나와 관측은 값이 나온 시각에 표시.'],
 ['옅은 숫자','그 시각 예보가 없는 모델의 앞뒤 예보 사이 값(직선 보간). 이름 옆 +144~150h는 그 앞뒤 예보 시간.'],
 ['예측력','이 지점의 최근 30일 관측과 1~3일 예보를 비교한 결과.'],

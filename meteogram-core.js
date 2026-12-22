@@ -243,12 +243,24 @@ if(!Number.isFinite(z) || !Number.isFinite(t)) return mslp;
 return mslp*Math.pow(1-0.0065*z/(t+0.0065*z+273.15),5.257);
 }
 
+// 기상청 일기도처럼 표출 구간 강수를 그대로 넣는 적설(12-22 사용자, 기상청 답변 전까지). 생산 저장소
+// public_charts/policy.py의 같은 이름 상수와 함께 바꾼다: 되돌릴 때는 END에 옛 방식으로 돌아갈 첫 사이클을 적는다.
+const KMA_SNOW_WINDOW_CUTOVER='2026122212';
+const KMA_SNOW_WINDOW_END=null;
+
+function kmaSnowWindow(cycle){
+return !!cycle && cycle>=KMA_SNOW_WINDOW_CUTOVER && (KMA_SNOW_WINDOW_END===null || cycle<KMA_SNOW_WINDOW_END);
+}
+
 /* 적설(cm) 창 목록(12-21 사용자: 6H적설·누적적설). 일기도와 같은 기상청 매뉴얼 SR 식(생산 저장소
-   public_charts/diagnostics.py snow_ratio, 3시간 환산 강도, 자연로그)을 3시간 창에 쓴다(리드 간격이 6시간이면 6시간 창).
+   public_charts/diagnostics.py snow_ratio, 자연로그)을 일기도와 같은 구간에 쓴다. 일기도의 SR 계산 방식이 바뀌면 여기도 함께 바꾼다.
+   - KMA_SNOW_WINDOW_CUTOVER 사이클부터: 84h까지 3시간, 96h까지 6시간, 그 뒤 12시간 창의 강수를 그대로 넣는다.
+   - 그 전 사이클: 3시간 창(리드 간격이 6시간이면 6시간 창)의 강수를 3시간 강도로 환산해 넣는다.
    창의 강수는 창 안 리드 강수의 합, 기온·습도·850 hPa 기온은 창 끝 값(850 hPa는 리드 사이 시간 선형 보간).
-   일기도의 SR 계산 방식이 바뀌면(기상청 답변 대기, 12-21) 여기도 함께 바꾼다.
+   12시간 창의 적설은 6시간 막대를 그릴 수 있게 앞뒤 6시간으로 나눈다(splitSnow). 두 막대의 합은 일기도 구간 적설과 같다.
    반환 {leads:[0, 창 끝 리드...], values:[0, 창 적설 cm...]} — precipBars(cycle,leads,values,6)로 6시간 합을 낸다. */
-function snowWindows(leads,precip,t2m,td2m,t850){
+function snowWindows(cycle,leads,precip,t2m,td2m,t850){
+const whole=kmaSnowWindow(cycle);
 const value=(list,k)=>list && Number.isFinite(list[k])?list[k]:null;
 const known=leads.map((lead,k)=>value(t850,k)===null?null:{lead,value:t850[k]}).filter(Boolean);
 const t850At=lead=>{
@@ -260,34 +272,53 @@ if(!before || !after || after.lead-before.lead>12) return null;
 return before.value+(after.value-before.value)*(lead-before.lead)/(after.lead-before.lead);
 };
 const out={leads:[leads[0]],values:[0]};
-let windowStart=leads[0],rain=0,missing=false;
+let windowStart=leads[0],rain=0,missing=false,parts=[],partRain=0;
 for(let k=1;k<leads.length;k++){
 const step=leads[k]-leads[k-1];
-const size=step>=6?6:3;
+const size=whole && leads[k]>96?12:step>=6 || whole && leads[k]>84?6:3;
 const r=value(precip,k);
-if(r===null) missing=true; else rain+=r;
+if(r===null) missing=true; else{rain+=r;partRain+=r;}
+const t=value(t2m,k),rh=relativeHumidity(value(t2m,k),value(td2m,k));
+if(size===12 && leads[k]%6===0){
+parts.push({lead:leads[k],rain:partRain,snow:t!==null && rh!==null && snowPossible(t,rh)});
+partRain=0;
+}
 if(leads[k]%size!==0 && k<leads.length-1) continue;
-const hours=leads[k]-windowStart;
-const t=value(t2m,k),rh=relativeHumidity(value(t2m,k),value(td2m,k)),tu=t850At(leads[k]);
+const hours=whole?null:leads[k]-windowStart;
+const tu=t850At(leads[k]);
 let depth=null;
 if(!missing && t!==null && rh!==null && tu!==null) depth=snowDepth(rain,t,rh,tu,hours);
-out.leads.push(leads[k]);
-out.values.push(depth);
+if(parts.length===2 && parts[1].lead===leads[k]) splitSnow(depth,parts).forEach((part,n)=>{out.leads.push(parts[n].lead);out.values.push(part);});
+else{out.leads.push(leads[k]);out.values.push(depth);}
 windowStart=leads[k];
-rain=0;
+rain=partRain=0;
+parts=[];
 missing=false;
 }
 return out;
 }
 
-/* diagnostics.surface_snow_possible + snow_ratio (매뉴얼 p88): 깊이 cm = 강수 mm × SR / 10. */
+/* 12시간 창 적설을 두 6시간에 나눈다. 그 시각이 눈 조건인 쪽의 강수 비율로, 둘 다 아니면 그냥 강수 비율로. */
+function splitSnow(depth,parts){
+if(depth===null) return [null,null];
+const snowRain=parts.map(part=>part.snow?part.rain:0);
+const weights=snowRain[0]+snowRain[1]>0?snowRain:parts.map(part=>part.rain);
+const total=weights[0]+weights[1];
+if(!(total>0)) return [0,depth];
+return [depth*weights[0]/total,depth*weights[1]/total];
+}
+
+/* diagnostics.surface_snow_possible (매뉴얼 p88의 지상 기온·습도 조건) */
+function snowPossible(t,rh){
+return (rh>=75 && t<=0.9 && rh<(-100/13)*t+102.5) || (t>0.9 && rh<(-100/13)*t+89.5) || (t<=0.9 && rh<75);
+}
+
+/* diagnostics.snow_ratio (매뉴얼 p88): 깊이 cm = 강수 mm × SR / 10. hours가 null이면 강수를 3시간으로 환산하지 않는다. */
 function snowDepth(rain,t,rh,t850,hours){
-if(!(rain>0)) return 0;
-const possible=(rh>=75 && t<=0.9 && rh<(-100/13)*t+102.5) || (t>0.9 && rh<(-100/13)*t+89.5) || (t<=0.9 && rh<75);
-if(!possible) return 0;
+if(!(rain>0) || !snowPossible(t,rh)) return 0;
 const a=t850>-8?(t>0?-2.912:-3.688):(t>0?-3.235:-3.738);
 const b=t850>-8?(t>0?9.4944:14.914):(t>0?11.203:20.784);
-const ratio=Math.max(a*Math.log(Math.max(rain*3/Math.max(1,hours),1e-12))+b,0);
+const ratio=Math.max(a*Math.log(Math.max(hours===null?rain:rain*3/Math.max(1,hours),1e-12))+b,0);
 return rain*ratio/10;
 }
 
@@ -984,7 +1015,7 @@ return objects;
 const api={GRID_MAGIC,DEM_MAGIC,BOX,FIELDS,DEFAULT_TIE_M,HOUR_MS,relativeHumidity,zoomWindow,panWindow,barsFrom,normalizeOrder,moveInOrder,
 parseGridHeader,parseDemHeader,bisectRight,distanceKm,insideGrid,selectPoint,pointRange,decodePoint,
 demOffset,readInt16,insideBox,windSpeed,windDirection,cycleTime,cycleKey,previousLeads,precipBars,extremeWindows,periodExtremes,ensembleExtremes,leadsAround,mix,LAPSE_RATE,heightCorrection,correctedPair,shiftPeriods,chooseCycle,previousCycles,OPEN_METEO,openMeteoMetaUrl,openMeteoCycle,openMeteoUrl,openMeteoSeries,
-niceScale,rangeTicks,zoomRange,obsSeries,obsPrecipBins,obsSnowBins,wetBulb,stationPressure,snowWindows,snowDepth,accumulate,stationFit,fitWithGuest,encodeGrid,buildSample,SAMPLE_STATIONS};
+niceScale,rangeTicks,zoomRange,obsSeries,obsPrecipBins,obsSnowBins,wetBulb,stationPressure,snowWindows,snowDepth,kmaSnowWindow,KMA_SNOW_WINDOW_CUTOVER,accumulate,stationFit,fitWithGuest,encodeGrid,buildSample,SAMPLE_STATIONS};
 
 if(typeof module!=='undefined' && module.exports) module.exports=api;
 else global.MeteogramCore=api;
