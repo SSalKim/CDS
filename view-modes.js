@@ -588,7 +588,69 @@ return section;
 산출물 드롭다운 오른쪽: [슬라이더|달력|◀ 비교시점 … ▶|?] 한 덩어리 버튼.
 비교시점은 select라서 눌러 목록에서 고를 수 있다(목록은 select-picker.js).
 */
+/*
+ECMWF 00/12Z 한반도(0~240 h)는 기상청 이미지와 직접 만든 0.1도 이미지 가운데 고른다. 기본은 기상청.
+고해상도가 없는 시각(48시간 지남, 아직 안 만들어짐)과 예측경향은 고른 값과 상관없이 기상청 이미지를 쓴다.
+*/
+const ECMWF_SOURCE_KEY='cds.viewer.ecmwf-korea-source';
+let ecmwfKoreaHires=false;
+try{ecmwfKoreaHires=localStorage.getItem(ECMWF_SOURCE_KEY)==='hires';}catch(error){}
+
+function resolveChosenEcmwfKoreaUrls(selection){
+if(!ecmwfKoreaHires || trendMode || selection.modelId!=='ecmwf' || typeof CDSPublicCharts==='undefined') return [];
+return CDSPublicCharts.resolveKoreaHires(selection);
+}
+
+// 지금 화면의 ECMWF 한반도 이미지 상태: null(고를 것이 없음), 'expired', 'missing', 'ready'.
+function getEcmwfKoreaSourceState(){
+if(trendMode || currentMainMenu!=='forecast' || typeof CDSPublicCharts==='undefined') return null;
+let panels=isPanelGridMode()?getComparePanels():[{modelId:currentModel,product:getCurrentProduct(),runUTC:getSelectedUTCDate()}];
+let states=panels.filter(panel=>panel.modelId==='ecmwf')
+.map(panel=>CDSPublicCharts.koreaHiresState(panel.product,panel.runUTC)).filter(state=>state!=='none');
+return states.includes('ready')?'ready':states[0] || null;
+}
+
+function setEcmwfKoreaHires(hires){
+if(ecmwfKoreaHires===hires) return;
+ecmwfKoreaHires=hires;
+try{localStorage.setItem(ECMWF_SOURCE_KEY,hires?'hires':'kma');}catch(error){}
+reloadForecastView();
+}
+
+function renderEcmwfSourceControls(){
+let wrap=document.getElementById('ecmwfSourceControls');
+if(!wrap) return;
+let state=getEcmwfKoreaSourceState();
+let signature=`${state}|${ecmwfKoreaHires}`;
+if(wrap.dataset.state===signature) return;
+wrap.dataset.state=signature;
+wrap.hidden=!state;
+if(!state){
+wrap.replaceChildren();
+return;
+}
+let hiresShown=ecmwfKoreaHires && state==='ready';
+let reason={expired:'고해상도 그림은 최근 48시간 자료만 볼 수 있어요.',missing:'이 자료시각은 고해상도 그림이 아직 없어요.'}[state];
+let group=document.createElement('div');
+group.className='trend-control-group';
+group.setAttribute('role','radiogroup');
+group.setAttribute('aria-label','ECMWF 한반도 이미지');
+[['kma','기상청(0.25°)',false],['hires','고해상도(0.1°)',true]].forEach(([value,label,hires])=>{
+let disabled=hires && state!=='ready';
+let option=document.createElement('label'),radio=document.createElement('input');
+option.className='trend-segment ecmwf-source-option'+(disabled?' is-disabled':'');
+if(disabled) option.dataset.tip=reason;
+radio.type='radio';radio.name='ecmwf-korea-source';radio.value=value;
+radio.checked=hires===hiresShown;radio.disabled=disabled;
+radio.onchange=()=>setEcmwfKoreaHires(hires);
+option.append(radio,document.createTextNode(label));
+group.append(option);
+});
+wrap.replaceChildren(group);
+}
+
 function renderTrendControls(){
+renderEcmwfSourceControls();
 let wrap=document.getElementById('trendControls');
 if(!wrap) return;
 wrap.hidden=!trendMode;

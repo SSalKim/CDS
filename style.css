@@ -6888,6 +6888,11 @@ select option.unsupported-option{
 /* 예측경향: [슬라이더|달력|◀ 비교시점 … ▶|?] 한 덩어리 버튼 */
 .trend-controls{order:13;display:inline-flex;align-items:center;height:32px;flex:0 0 auto;min-width:0;}
 .trend-controls[hidden]{display:none !important;}
+/* ECMWF 한반도 이미지 고르기: [● 기상청(0.25°) | ○ 고해상도(0.1°)] (예측경향 버튼과 같은 자리, 함께 나오지 않는다) */
+.ecmwf-source-option{gap:6px;}
+.ecmwf-source-option input{width:13px;height:13px;margin:0;accent-color:var(--blue);cursor:inherit;}
+.ecmwf-source-option:has(input:checked){color:var(--blue);}
+.ecmwf-source-option.is-disabled{color:#a3adba;cursor:default;background:transparent;}
 .trend-control-group{display:inline-flex;align-items:stretch;height:32px;border:1px solid #cfd8e3;border-radius:9px;background:#fff;}
 .trend-segment{display:inline-flex;align-items:center;justify-content:center;border:0;border-left:1px solid #cfd8e3;background:transparent;padding:0 10px;font-size:12px;font-weight:800;color:#475569;cursor:pointer;white-space:nowrap;}
 .trend-segment:first-child{border-left:0;border-radius:8px 0 0 8px;}
@@ -6949,6 +6954,7 @@ select option.unsupported-option{
   .app-shell .trend-controls{grid-column:1 / -1;grid-row:3;height:28px;}
   .app-shell .trend-control-group{height:28px;width:100%;border-radius:6px;}
   .app-shell .trend-segment{padding:0 6px;font-size:10px;}
+  .app-shell .ecmwf-source-option{flex:1 1 50%;font-size:12px;}
   .app-shell .trend-step{width:20px;padding:0;}
   .app-shell .trend-help{width:26px;padding:0;}
   .app-shell .trend-help-mark{width:14px;height:14px;font-size:9px;}

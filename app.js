@@ -354,11 +354,18 @@ let selectedHour=getSelectedTimelineHourForPreserve();
 let affected=isPublicChartModel(currentModel,getSelectedUTCDate(),selectedHour) ||
 panelsUsePublicCharts(panel=>isPublicChartModel(panel.modelId,panel.runUTC,getPanelLeadHour(panel,selectedHour))) ||
 (typeof CDSPublicCharts!=='undefined' && (CDSPublicCharts.isReplacementProduct?.(currentModel,getCurrentProduct()) ||
-panelsUsePublicCharts(panel=>CDSPublicCharts.isReplacementProduct?.(panel.modelId,panel.product))));
+panelsUsePublicCharts(panel=>CDSPublicCharts.isReplacementProduct?.(panel.modelId,panel.product)))) ||
+(ecmwfKoreaHires && getEcmwfKoreaSourceState()==='ready');
 if(!affected){
 renderModels();
+renderEcmwfSourceControls();
 return;
 }
+return reloadForecastView();
+}
+
+// 고른 시간을 지키면서 이미지 주소를 다시 만든다.
+function reloadForecastView(){
 let preserveForecastHour=getSelectedTimelineHourForPreserve();
 let previousModel=currentModel;
 invalidateSelectionAsyncWork({latest:false});
@@ -393,7 +400,8 @@ CDSPublicCharts.startPolling(refreshPublicChartManifestView,{
 isActive:()=>isPublicChartModel(currentModel,getSelectedUTCDate(),getSelectedTimelineHourForPreserve()) ||
 panelsUsePublicCharts(panel=>isPublicChartModel(panel.modelId,panel.runUTC,getPanelLeadHour(panel,getSelectedTimelineHourForPreserve()))) ||
 CDSPublicCharts.supportsReplacement?.(currentModel,getCurrentProduct(),getSelectedUTCDate()) ||
-panelsUsePublicCharts(panel=>CDSPublicCharts.supportsReplacement?.(panel.modelId,panel.product,panel.runUTC))
+panelsUsePublicCharts(panel=>CDSPublicCharts.supportsReplacement?.(panel.modelId,panel.product,panel.runUTC)) ||
+['ready','missing'].includes(getEcmwfKoreaSourceState())
 });
 }
 
@@ -671,6 +679,11 @@ return CDSPublicCharts.resolveUrls({modelId,product,runUTC,forecastHour,variant}
 if(typeof CDSPublicCharts!=='undefined' && CDSPublicCharts.supportsReplacement?.(modelId,product,runUTC)){
 let replacement=CDSPublicCharts.resolveUrls({modelId,product,runUTC,forecastHour,variant});
 if(replacement.length) return replacement;
+}
+
+if(typeof resolveChosenEcmwfKoreaUrls==='function'){
+let hires=resolveChosenEcmwfKoreaUrls({modelId,product,runUTC,forecastHour,variant});
+if(hires.length) return hires;
 }
 
 let resolvedPatterns=patterns ?? CDSChartUtils.getProductPatternsForDetail(

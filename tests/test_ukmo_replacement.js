@@ -24,7 +24,7 @@ Object.assign(context,{currentModel:'ukmo',modelCompareMode:false,compareModels:
 context.window=context;vm.createContext(context);
 vm.runInContext(fs.readFileSync(path.join(root,'public-charts.js'),'utf8'),context);
 const source=fs.readFileSync(path.join(root,'app.js'),'utf8');
-for(const name of ['makeChartImageUrls','getOrderedChartUrlCandidates','refreshPublicChartManifestView']){
+for(const name of ['makeChartImageUrls','getOrderedChartUrlCandidates','refreshPublicChartManifestView','reloadForecastView']){
   const start=source.search(new RegExp(`^function ${name}\\(`,'m'));
   let end=start;
   while((end=source.indexOf('\n}',end+1))>=0){

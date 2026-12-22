@@ -44,6 +44,7 @@ function fitToolbar(){
 const left=document.querySelector('.app-shell .toolbar-left');
 const time=left?.querySelector('.toolbar-time-row');
 const controls=document.getElementById('timelineTopControls');
+const source=document.getElementById('ecmwfSourceControls');
 if(!left || !time || !controls) return;
 let frame=0;
 const update=()=>{
@@ -58,14 +59,17 @@ const tools=controls.firstElementChild||controls;
 const toolGap=parseFloat(getComputedStyle(tools).columnGap)||8;
 const toolsWidth=[...tools.children].reduce((sum,child)=>sum+child.getBoundingClientRect().width,0)+
 Math.max(0,tools.children.length-1)*toolGap;
-const productWidth=SELECT_MINIMUM+8+toolsWidth;
+const sourceWidth=source&&!source.hidden?source.getBoundingClientRect().width+8:0;
+const productWidth=SELECT_MINIMUM+8+sourceWidth+toolsWidth;
 left.classList.toggle('is-stacked',timeWidth+gap+productWidth>left.clientWidth+1);
 // 따로 한 줄로도 좁으면: 선택 상자가 한 줄을 채우고 도구는 다음 줄에 펼친다.
 left.classList.toggle('is-tight',productWidth>left.clientWidth+1);
 });
 };
 new ResizeObserver(update).observe(left);
-new MutationObserver(update).observe(controls,{childList:true,subtree:true});
+const changes=new MutationObserver(update);
+changes.observe(controls,{childList:true,subtree:true});
+if(source) changes.observe(source,{childList:true});
 MOBILE?.addEventListener?.('change',update);
 update();
 }
