@@ -635,6 +635,12 @@ if(!values.t2m.some(value=>value!==null)) throw new Error('Open-Meteo 자료가 
 return {leads,values,grid:{lat:json.latitude,lon:json.longitude,terrain_m:Number.isFinite(json.elevation)?json.elevation:null}};
 }
 
+/* 예보가 1시간부터인 모델(WeatherNext 3)에 빈 리드 0을 앞에 붙인다. 첫 강수 구간(0~1시간)의 시작이 된다. */
+function fromHourZero(leads,values){
+if(leads[0]===0) return {leads,values};
+return {leads:[0,...leads],values:Object.fromEntries(Object.entries(values).map(([name,list])=>[name,list.length?[null,...list]:[]]))};
+}
+
 /* 겹쳐 볼 앞선 사이클: cycle보다 이른 사이클을 가까운 것부터 count개. */
 function previousCycles(modelRecord,cycle,count){
 return Object.keys((modelRecord && modelRecord.cycles)||{})
@@ -1020,7 +1026,7 @@ return objects;
 
 const api={GRID_MAGIC,DEM_MAGIC,BOX,FIELDS,DEFAULT_TIE_M,HOUR_MS,relativeHumidity,zoomWindow,panWindow,barsFrom,normalizeOrder,moveInOrder,
 parseGridHeader,parseDemHeader,bisectRight,distanceKm,insideGrid,selectPoint,pointRange,decodePoint,
-demOffset,readInt16,insideBox,windSpeed,windDirection,cycleTime,cycleKey,previousLeads,precipBars,extremeWindows,periodExtremes,ensembleExtremes,leadsAround,mix,leadLabel,LAPSE_RATE,heightCorrection,correctedPair,shiftPeriods,chooseCycle,previousCycles,OPEN_METEO,openMeteoMetaUrl,openMeteoCycle,openMeteoUrl,openMeteoSeries,
+demOffset,readInt16,insideBox,windSpeed,windDirection,cycleTime,cycleKey,previousLeads,precipBars,extremeWindows,periodExtremes,ensembleExtremes,leadsAround,mix,leadLabel,LAPSE_RATE,heightCorrection,correctedPair,shiftPeriods,chooseCycle,previousCycles,OPEN_METEO,openMeteoMetaUrl,openMeteoCycle,openMeteoUrl,openMeteoSeries,fromHourZero,
 niceScale,rangeTicks,zoomRange,obsSeries,obsPrecipBins,obsSnowBins,wetBulb,stationPressure,snowWindows,snowDepth,kmaSnowWindow,KMA_SNOW_WINDOW_CUTOVER,accumulate,stationFit,fitWithGuest,encodeGrid,buildSample,SAMPLE_STATIONS};
 
 if(typeof module!=='undefined' && module.exports) module.exports=api;

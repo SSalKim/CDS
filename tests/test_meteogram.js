@@ -384,6 +384,14 @@ test('station fit: the corrected order follows the elevation box, other elements
   assert.deepEqual(core.stationFit(file,'47108',true)[0].elements.t2m,raw.t2m);
 });
 
+test('a forecast that starts at +1 h gets an empty lead 0; one that starts at 0 is unchanged',()=>{
+  const own=core.fromHourZero([1,2],{t2m:[5,6],t850:[]});
+  assert.deepEqual(own,{leads:[0,1,2],values:{t2m:[null,5,6],t850:[]}});
+  assert.deepEqual(core.precipBars('2026122300',own.leads,[null,1,1],1),core.precipBars('2026122300',[0,1,2],[0,1,1],1));
+  const same=core.fromHourZero([0,1],{t2m:[4,5]});
+  assert.deepEqual(same,{leads:[0,1],values:{t2m:[4,5]}});
+});
+
 /* Open-Meteo WeatherNext 3: 응답 모양은 공개 문서와 서버 소스(JsonWriter.swift, ModelMetaJson.swift)를 따른 가짜 자료 */
 function openMeteoFixture(cycle,change){
   const start=core.cycleTime(cycle)/1000;
