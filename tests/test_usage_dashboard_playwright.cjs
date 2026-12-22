@@ -104,7 +104,7 @@ try{
   await count.hover();await popup.waitFor();await page.mouse.move(5,5);await page.waitForTimeout(450);assert.equal(await popup.count(),0);
   await count.click();await page.mouse.move(5,5);await page.waitForTimeout(450);assert.equal(await popup.count(),1);await page.keyboard.press('Escape');assert.equal(await popup.count(),0);
   // 브라우저 목록: 이름을 같게 붙이면 한 사람이 되고, '나'로 표시하면 빠진다.
-  await tab(page,'people');await settle(page);const names=()=>page.locator('.lane-name b').allTextContents();
+  await page.locator('[data-days="7"]').click();await tab(page,'people');await settle(page);const names=()=>page.locator('.lane-name b').allTextContents();
   const before=await names();assert(before.some(name=>name.startsWith('이름 없음')));
   const row=page.locator('.browser-table tbody tr').filter({hasText:'이름 없음'}).first();await row.locator('.pencil').click();await page.getByLabel('브라우저 이름').fill('동료 A');await page.getByLabel('이름 저장').click();
   await page.waitForFunction(()=>![...document.querySelectorAll('.lane-name b')].some(el=>el.textContent.startsWith('이름 없음')));

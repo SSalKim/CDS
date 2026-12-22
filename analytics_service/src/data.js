@@ -295,11 +295,11 @@ const RUN_SLIDER="menu IN ('edit','analysis','radar','typhoon')";
 
 // 화면의 모든 숫자는 이 요약 행에서 web/report.js가 센다. 네 화면이 같은 행을 나눠 쓰므로 기간·사람을 바꿔도 다시 읽지 않는다.
 // 요약 표를 기본 키(날짜)로 한 번만 훑고, SQLite가 날짜와 브라우저마다 JSON 하나로 묶어 Worker가 행을 하나씩 다루지 않게 한다.
-export const LOOK_FIELDS=['session','series','outcome','mode','device','menu','region','model_id','model_label','product_id','product_label',
+export const LOOK_FIELDS=['session','outcome','mode','device','menu','region','model_id','model_label','product_id','product_label',
   'run_utc','detail_token','detail_label','screen_category','events','first_seen','last_seen','max_lead'];
 export async function looks(db,scope){
   const [rows,aliases]=await db.batch([
-    db.prepare(`SELECT day,visitor_key,json_group_array(json_array(substr(session_key,1,12),substr(series_key,1,16),outcome,view_context,device_class,
+    db.prepare(`SELECT day,visitor_key,json_group_array(json_array(substr(session_key,1,16),outcome,view_context,device_class,
       menu,region,model_id,model_label,product_id,product_label,run_utc,detail_token,detail_label,screen_category,events,first_seen,last_seen,max_lead)) AS rows
       FROM series_daily WHERE ${scope.daily.where} GROUP BY day,visitor_key ORDER BY day,visitor_key`).bind(...scope.daily.args),
     db.prepare('SELECT visitor_key,nickname,mine FROM visitor_aliases')

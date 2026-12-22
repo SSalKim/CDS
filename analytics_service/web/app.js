@@ -39,7 +39,7 @@ const modelName=id=>MODEL.get(id)?.name||modelNames.get(id)||id;
 const colour=id=>MODEL.get(id)?.color||'#8a949b';
 const strip=id=>h('i.strip',{style:{background:colour(id)}});
 const isMap=item=>item.menu==='forecast'&&(item.region==='asia'||item.region==='hkor');
-const chartName=item=>isMap(item)&&SHORT.get(item.product_id)||item.product_label||item.product_id;
+const chartName=item=>isMap(item)&&SHORT.get(item.product_id)||(item.menu==='guidance'?menuName('guidance'):item.product_label||item.product_id);
 const placeName=item=>isMap(item)?{asia:'아시아',hkor:'한반도'}[item.region]:categoryName(item.menu,item.region);
 const placeOrMenu=item=>{const place=placeName(item);return place&&place!==chartName(item)?place:menuName(item.menu);};
 
@@ -270,7 +270,7 @@ function drawCharts(){
     return h('td',h('button.cell-box',{type:'button',class:'cell-box seen'+(level>.52?' dark':''),style:{'--level':String(.08+.92*level)},title:`${name}: ${seen.total}번, ${seen.people.size}명${grids?` (${grids})`:''}${made?`, 하루 ${made}장 만듦`:''}`,
       onclick:()=>openHistory({menu:'forecast',region:region.id,model_id:model.id,product_id:product,label})},number(seen.total)));
   };
-  const body=table.regions.flatMap(region=>[h('tr.region',h('th',{colspan:11},region.name)),...[...region.products,...region.extra.map(([id,label])=>[id,SHORT.get(id)||label])].map(([product,label])=>{
+  const body=table.regions.flatMap(region=>[h('tr.region',h('th',{colspan:9},region.name),h('td.sum',{colspan:2})),...[...region.products,...region.extra.map(([id,label])=>[id,SHORT.get(id)||label])].map(([product,label])=>{
     const rows=tally(look=>look.menu==='forecast'&&look.region===region.id&&look.product_id===product&&MODEL.has(look.model_id));
     return h('tr',h('th',{scope:'row'},label),P.MODELS.map(model=>cellOf(model,region,product,label)),h('td.sum',number(rows.length)),h('td.sum.soft',number(R.persons(rows))));})]);
   const maps=look=>look.menu==='forecast'&&look.region in {asia:1,hkor:1},perModel=(model,test=()=>true)=>tally(look=>look.model_id===model.id&&maps(look)&&test(look));
@@ -294,18 +294,20 @@ function drawCharts(){
   $('charts').replaceChildren(h('div.charts-grid',h('div.matrix-side',h('div.title-row',h('h2','그림별로 본 횟수',h('small','칸을 누르면 조회 이력으로')),h('span.grow'),
       h('span.key',h('i.unseen'),'만들지만 아무도 안 봄',h('i.scale'),'많이 볼수록 진하게')),
     h('div.matrix-scroll',h('table.matrix',h('thead',h('tr',h('th'),P.MODELS.map(model=>h('th',{scope:'col',style:{'--model':model.color}},h('span.full',model.name),h('span.brief',model.short))),h('th.sum','본 횟수'),h('th.sum','본 사람'))),
-      h('tbody',body),h('tfoot',foot.map(([label,value])=>h('tr',h('th',{scope:'row'},label),P.MODELS.map(model=>h('td',value(model))),h('td',{colspan:2})))))),selections),
+      h('tbody',body),h('tfoot',foot.map(([label,value])=>h('tr',h('th',{scope:'row'},label),P.MODELS.map(model=>h('td',value(model))),h('td.sum',{colspan:2})))))),selections),
     h('div.rail',unseen,others)));
   if(state.focusUnseen){state.focusUnseen=false;const target=$('unseen');target.scrollIntoView({block:'start'});target.focus({preventScroll:true});}
 }
-const otherName=item=>{const map=isMap(item)?`${categoryName(item.menu,item.region)}, 다른 모델`:categoryName(item.menu,item.region)||menuName(item.menu);return map===menuName(item.menu)?[map]:[map,h('small',menuName(item.menu))];};
+const otherName=item=>{if(item.menu==='guidance')return [menuName('guidance'),h('small',categoryName('guidance',item.region))];const map=isMap(item)?`${categoryName(item.menu,item.region)}, 다른 모델`:categoryName(item.menu,item.region)||menuName(item.menu);return map===menuName(item.menu)?[map]:[map,h('small',menuName(item.menu))];};
 
 /* ---------- 사람과 시간 ---------- */
 // 겹치면 뒤로 밀고, 오른쪽 끝을 넘으면 앞으로 당긴다.
-function place(visits,at,step,end){
+function place(visits,at,step,start,end){
+  // 하루에 너무 많으면 막대를 좁혀서라도 그날 칸 안에 둔다.
+  const bars=visits.reduce((sum,visit)=>sum+visit.items.length,0);step=Math.max(2,Math.min(step,Math.floor((end-start-8*visits.length)/Math.max(1,bars))));
   const x=[];visits.forEach((visit,i)=>x.push(Math.max(at(visit),i?x[i-1]+visits[i-1].items.length*step+8:0)));
-  for(let i=visits.length-1;i>=0;i--)x[i]=Math.max(0,Math.min(x[i],(i===visits.length-1?end:x[i+1]-8)-visits[i].items.length*step));
-  return visits.map((visit,i)=>[visit,x[i]]);
+  for(let i=visits.length-1;i>=0;i--)x[i]=Math.max(start,Math.min(x[i],(i===visits.length-1?end:x[i+1]-8)-visits[i].items.length*step));
+  return visits.map((visit,i)=>[visit,x[i],step]);
 }
 const visitTitle=visit=>`${report.people.get(visit.person).name} ${shortDay(visit.day)} ${clock(visit.start)}~${clock(visit.end)}, ${visit.items.length}장`;
 function visitButton(visit,x,step,height){
@@ -345,7 +347,7 @@ function timeline(days,order,phone){
     order.map(person=>{
       const own=person.visits.filter(visit=>days.includes(visit.day)),known=report.people.get(person.id),fav=R.topCharts(report.looks.filter(look=>look.person===person.id),1)[0];
       return h('div.lane',{style:{height:px(height)}},h('button.lane-name',{type:'button',title:'조회 이력 보기',onclick:()=>openHistory({person:person.id})},h('b',known.name),h('small',phone?(own.length?`${own.length}회 방문`:'안 봄'):[...known.devices].map(deviceName).join(', '))),
-        h('div.lane-track',ticks(),place(own,at,step,width-6).map(([visit,x])=>visitButton(visit,x,step,height))),
+        h('div.lane-track',ticks(),days.flatMap((day,index)=>place(own.filter(visit=>visit.day===day),at,step,index*dayWidth+5,(index+1)*dayWidth-5)).map(([visit,x,narrow])=>visitButton(visit,x,narrow,height))),
         phone?null:h('div.lane-side',h('b',`${number(person.total)}번, ${person.visits.length}회 방문`),h('small',fav?`${chartName(fav)} ${placeOrMenu(fav)}`:'저절로 뜬 첫 화면만')));}));
 }
 function dayGrid(days,order){

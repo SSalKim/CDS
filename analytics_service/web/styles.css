@@ -25,11 +25,11 @@ button:disabled{cursor:default}
 .tabs button:hover{color:var(--ink)}
 .tabs [aria-current=page]{border-color:var(--key);color:var(--ink);font-weight:700}
 .cell{white-space:nowrap}.label{display:block;height:16px;margin-bottom:5px;color:var(--soft);font-size:12px;line-height:16px}
-.presets{display:flex;align-items:center;gap:16px;font-size:16px;font-weight:500;line-height:24px;color:var(--soft)}
+.fresh .label{white-space:nowrap}.presets{display:flex;align-items:center;gap:16px;font-size:16px;font-weight:500;line-height:24px;color:var(--soft)}
 .presets button{border-bottom:2px solid transparent}
 .presets [aria-pressed=true]{border-color:var(--key);color:var(--key);font-weight:600}
 .dates{display:flex;align-items:center;gap:5px;font-size:13.5px}
-.dates input{width:112px;height:26px;padding:0 0 0 7px;border:1px solid #d5dadc;border-radius:4px;background:#fff}
+.dates input{width:122px;height:26px;padding:0 0 0 7px;border:1px solid #d5dadc;border-radius:4px;background:#fff}
 .check{display:inline-flex;align-items:center;gap:7px;font-size:16px;font-weight:600;line-height:24px;letter-spacing:-.01em;white-space:nowrap;cursor:pointer}
 .check.small{font-size:13px;font-weight:400}.check.disabled{opacity:.45}
 .check input{width:15px;height:15px;margin:0;accent-color:var(--key)}
@@ -60,7 +60,7 @@ button.row:hover,.row-details summary:hover{background:#f6f8f8}
 .chart-rows .models{flex:0 0 250px;color:var(--soft);font-size:12.5px;white-space:nowrap}.chart-rows .models span{margin-right:12px}
 .heat{display:grid;grid-template-columns:52px repeat(24,minmax(0,1fr));gap:2px;margin-top:16px}
 .heat .day{color:var(--soft);font-size:12px;line-height:32px;white-space:nowrap}.heat>i{height:32px;border-radius:2px;background:#f1f3f3}
-.heat>i.on,.day-grid>.on{background:color-mix(in srgb,var(--key) calc(var(--level)*100%),#fff)}
+.heat>i.on,.day-grid>button.on:not(.person){background:color-mix(in srgb,var(--key) calc(var(--level)*100%),#fff)}
 .heat .hour{grid-column:span 6;margin-top:4px;color:var(--soft);font-size:12px}
 .sat{color:#2563eb!important}.sun{color:#c81e2b!important}
 .reach{margin-top:16px}.reach svg{display:block;width:100%;height:auto;overflow:visible}
@@ -120,7 +120,7 @@ button.row:hover,.row-details summary:hover{background:#f6f8f8}
 .opening,.opening b{color:var(--soft)}.more-link{margin-top:14px}
 .hours{display:flex;align-items:flex-end;gap:7px;height:210px;margin:34px 0 26px;border-bottom:1px solid #aab3b8}.hours span{position:relative;display:flex;flex:1;flex-direction:column;justify-content:flex-end;align-items:center;height:100%}.hours i{width:100%;max-width:24px;border-radius:3px 3px 0 0;background:var(--key)}.hours b{font-size:13px;white-space:nowrap}.hours small{position:absolute;top:calc(100% + 4px);left:0;font-size:12px;white-space:nowrap}
 #browsers{margin-top:44px;scroll-margin-top:16px}input[type=search]{width:220px;height:32px;padding:0 10px;border:1px solid #c5cccf;border-radius:4px;background:#fff}
-.name-cell{display:flex;align-items:center;gap:8px}.pencil{display:flex;padding:4px;color:var(--soft)}.name-editor{display:flex;gap:4px}.name-editor input{width:150px;height:28px;padding:0 8px;border:1px solid var(--key);border-radius:4px}.name-editor button{display:flex;align-items:center;padding:5px}
+.browser-table .check{vertical-align:middle}.browser-table .check input{display:block}.name-cell{display:flex;align-items:center;gap:8px}.pencil{display:flex;padding:4px;color:var(--soft)}.name-editor{display:flex;gap:4px}.name-editor input{width:150px;height:28px;padding:0 8px;border:1px solid var(--key);border-radius:4px}.name-editor button{display:flex;align-items:center;padding:5px}
 
 /* ---------- 조회 이력 ---------- */
 .filters{display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px 14px;margin:16px 0 18px}.filters label{color:var(--soft);font-size:12px}.filters select{display:block;width:150px;height:32px;margin-top:3px;padding:0 6px;border:1px solid #c5cccf;border-radius:4px;background:#fff;color:var(--ink);font-size:13.5px}.filters .link{height:32px;font-size:13px}
@@ -154,9 +154,9 @@ td .lead-count,td .detail-count,td .run-count{margin-left:6px;padding:2px 5px;bo
 .band .fresh{order:1;padding:0}.fresh .label,.fresh .check,.fresh #logout{display:none}
 .tabs{order:2;flex:1 0 100%;gap:18px;height:42px;margin-top:4px}.tabs button{font-size:15px}
 .band .period{order:3;flex:1 0 100%;padding:10px 0 0;border-top:1px solid #d5dadc}.period .label,.who .label{display:none}
-.presets{font-size:15px}.presets .dates{margin-left:auto;font-size:12.5px}.dates input{width:96px;padding-left:4px}
+.presets{font-size:15px}.presets .dates{margin-left:auto;font-size:12.5px}.dates input{position:relative;width:84px;padding:0 0 0 5px;font-size:12px}.dates input::-webkit-calendar-picker-indicator{position:absolute;inset:0;width:100%;height:100%;opacity:0}
 .band .who{order:4;padding:8px 0 10px}.check{font-size:14px;font-weight:500}
-#error{margin:14px 16px 0}main{padding:0 16px 24px}.view{padding-top:20px}h2 small{display:inline-block}
+#error{margin:14px 16px 0}main{padding:0 16px 24px}.view{padding-top:20px}h2{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 10px}h2 small{margin:0}
 .lead{padding-top:0;font-size:20px;letter-spacing:-.025em}.lead br{display:none}
 .grid{row-gap:32px}.grid.top{margin-top:26px}.grid.bottom{margin-top:32px}.pair,.rail{grid-template-columns:minmax(0,1fr);gap:32px}
 .chart-rows .name{flex-basis:152px}.chart-rows .models{display:none}.row{min-height:40px}
@@ -164,7 +164,7 @@ td .lead-count,td .detail-count,td .run-count{margin-left:6px;padding:2px 5px;bo
 .model-counts{display:block}.model-counts button{display:flex;align-items:center;gap:8px;width:100%;height:32px}.model-counts .top{flex:0 0 16px}.model-counts span{flex:0 0 96px;margin:0}.model-counts .bar{display:block}.model-counts b{font-size:14px}
 .decide .row{display:grid;grid-template-columns:1fr auto;gap:2px 12px;padding:11px 0}.decide .value{order:1}.decide .text{order:2;color:var(--soft);font-size:13px}.decide .link{order:3;align-self:end}
 .who-rows .name{flex-basis:104px}.spark{flex-basis:92px}.who-rows .total{flex-basis:34px}.fav{display:none}.last{flex:1;text-align:right}
-.charts-grid{gap:32px}.rail{order:-1}.rail section:nth-child(2){display:block}.hero{font-size:34px;margin-top:6px}
+.charts-grid{gap:32px}.rail{display:contents}.unseen-list{order:-1}.hero{font-size:34px;margin-top:6px}
 .key{flex-wrap:wrap}.key .scale{margin-left:12px}
 .matrix thead th:first-child{width:96px}.matrix thead th{padding-right:1px}.matrix .full,.matrix .sum{display:none!important}.matrix .brief{display:block;padding-top:5px;font-size:10.5px;letter-spacing:-.05em;text-align:center}
 .matrix tbody th{font-size:12.5px;letter-spacing:-.03em}.cell-box{height:29px;padding:0;font-size:12.5px;line-height:29px;text-align:center}
@@ -181,7 +181,7 @@ input[type=search]{width:100%}.filters{display:grid;grid-template-columns:1fr 1f
 #historyTable,#historyTable tbody,.browser-table,.browser-table tbody{display:block}#historyTable thead,.browser-table thead{display:none}
 #historyTable tr,.browser-table tr{display:flex;flex-wrap:wrap;align-items:baseline;gap:1px 12px;padding:10px 0;border-bottom:1px solid var(--rule)}
 #historyTable td,.browser-table td{padding:0;border:0;font-size:12.5px}.table-scroll td[data-name]::before{content:attr(data-name)' ';color:var(--soft)}
-#historyTable td.when{order:1;color:var(--soft)}#historyTable td:nth-child(2){order:2}#historyTable td.model{order:3;flex:1 0 100%;max-width:none;font-size:14px}#historyTable td.chart{order:4;flex:1 0 100%;max-width:none;font-size:14px}#historyTable td{order:5}#historyTable.with-net .net{display:block}
+#historyTable td.when{order:1;color:var(--soft)}#historyTable td:nth-child(2){order:2}#historyTable td.model{order:3;flex:0 1 auto;max-width:none;font-size:14px}#historyTable td.chart{order:4;flex:1 1 56%;max-width:none;font-size:14px}#historyTable td:nth-child(7){margin-left:0}#historyTable td{order:5}#historyTable.with-net .net{display:block}
 #historyTable td.model::before,#historyTable td:nth-child(2)::before{content:none}
-.browser-table td.who{flex:1 0 60%;font-size:14px}
+.browser-table td.who{flex:1 0 60%;font-size:14px}.browser-table td .check{gap:0}
 }

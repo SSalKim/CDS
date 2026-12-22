@@ -39,7 +39,7 @@ export async function sample(db,now=Date.now(),span=30){
   if(at>now-60000)return;
   const event=cleanEvent({event_id:crypto.randomUUID(),occurred_at:at,outcome:'view',valid_utc:extra.run_utc,load_ms:300,view_mode:'single',forecast_hour:null,screen_category:extra.region,device_class:person.device,...extra},at);
   const series=JSON.stringify([event.menu,event.region,event.model_id,event.product_id,event.run_utc,event.detail_token]);
-  await insert(db,{...event,visitor_key:person.key.repeat(32),session_key:'session'+String(session).padStart(6,'0'),series_key:[...series].reduce((hash,char)=>(Math.imul(hash,31)+char.charCodeAt(0))>>>0,7).toString(16).padStart(16,'0')+series.length}).run();events++;
+  await insert(db,{...event,visitor_key:person.key.repeat(32),session_key:String(session).padStart(6,'0')+'session',series_key:[...series].reduce((hash,char)=>(Math.imul(hash,31)+char.charCodeAt(0))>>>0,7).toString(16).padStart(16,'0')+series.length}).run();events++;
  };
  for(let back=span-1;back>=0;back--)for(const person of PEOPLE){
   if(random()>person.days)continue;
