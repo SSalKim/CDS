@@ -61,7 +61,23 @@ assert.deepEqual(rows(1).map(panel=>[panel.key,panel.timelineLabel,!!panel.twoSo
 assert.equal(rows(2)[0].timelineLabel,'ECMWF 0.25°','A lead without it is named after the picture shown');
 assert.equal(rows(1)[0].source,undefined,'The row checks the picture that will be shown, stand-ins included');
 
+// 고른 해상도 대신 다른 해상도가 나오는 칸만 연한 색으로 구별한다. 그림이 없는 칸은 그대로 회색이다.
+const cell=(hour,state,panel=twoSource)=>{
+  const classes=new Set(),segment={dataset:{time:'t',lead:'l'},setAttribute(){},
+    classList:{add:name=>classes.add(name),remove:(...names)=>names.forEach(name=>classes.delete(name)),
+      toggle:(name,on)=>on?classes.add(name):classes.delete(name)}};
+  context.setTimelineSegmentAvailability(segment,state,context.getCompareStandIn(panel,hour));
+  return [classes.has('is-stand-in'),segment.title];
+};
+const marked=rows(1)[0];
+assert.deepEqual([0,48,252].map(hour=>cell(hour,'available',marked)),
+  [[false,'이미지 있음'],[true,'이미지 있음 (0.25°로 대신)'],[false,'이미지 있음']]);
+assert.deepEqual(cell(48,'missing',marked),[false,'이미지 없음']);
+assert.deepEqual(cell(48,'available'),[false,'이미지 있음'],'Other models have no stand-ins');
+
 context.setEcmwfKoreaFine(false);
+assert.deepEqual([24,48,252].map(hour=>cell(hour,'available',marked)[0]),[false,false,true],'After 240 h the 0.1 degree picture stands in');
+assert.equal(cell(252,'available',marked)[1],'이미지 있음 (0.1°로 대신)');
 assert.equal(reloads,1);
 assert.deepEqual(saved,{},'The choice is not kept for the next visit');
 assert.equal(urls(24),null);

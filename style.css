@@ -22,6 +22,7 @@
   --hover-label-bg:#c4b5fd;
   --hover-label-text:#1e1b4b;
   --available:paleturquoise;
+  --stand-in:#dcf7f7;
   --missing:lightgray;
   --unsupported:#afb4bb;
   --label-font-size:10px;
@@ -888,6 +889,12 @@ option.group-header{
 .forecast-segment.state-available,
 .compare-segment.state-available{
   background:var(--available);
+}
+
+/* 모델비교의 ECMWF 한 줄에서 고른 해상도 대신 다른 해상도 그림이 나오는 칸 */
+.compare-segment.state-available.is-stand-in:not(.active){
+  background:var(--stand-in);
+  box-shadow:inset 0 1px 0 #8fdcdc, inset 0 -1px 0 #8fdcdc;
 }
 
 .forecast-segment.state-unsupported,

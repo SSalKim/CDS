@@ -877,10 +877,18 @@ getCompareAvailabilityKey(panel.key,forecastHour)
 
 }
 
-function setTimelineSegmentAvailability(segment,state){
+// 고른 해상도가 없어 다른 해상도 그림이 대신 나오는 칸이면 그 해상도, 아니면 빈 문자열.
+function getCompareStandIn(panel,forecastHour){
+return panel.twoSources?getEcmwfStandIn(panel.product,panel.runUTC,Number(forecastHour)):'';
+}
+
+function setTimelineSegmentAvailability(segment,state,standIn=''){
 let label={loading:'이미지 확인 중',available:'이미지 있음',missing:'이미지 없음',unsupported:'미지원 예측시간'}[state];
-segment.classList.remove('state-loading','state-available','state-missing','state-unsupported');
+let replaced=state==='available' && !!standIn;
+if(replaced) label+=` (${standIn}로 대신)`;
+segment.classList.remove('state-loading','state-available','state-missing','state-unsupported','is-stand-in');
 segment.classList.add('state-'+state);
+if(replaced) segment.classList.add('is-stand-in');
 segment.dataset.availability=state;
 segment.title=label;
 segment.setAttribute('aria-label',`${segment.dataset.time} / ${segment.dataset.lead} / ${label}`);
@@ -906,7 +914,7 @@ if(!segment){
 return;
 }
 
-setTimelineSegmentAvailability(segment,getCompareImageAvailability(panel,forecastHour));
+setTimelineSegmentAvailability(segment,getCompareImageAvailability(panel,forecastHour),getCompareStandIn(panel,forecastHour));
 
 }
 
@@ -1850,7 +1858,7 @@ seg.dataset.index=String(i);
 seg.dataset.forecastHour=String(Number(fh));
 seg.dataset.time=getValidTimeLabelForForecastHour(fh);
 seg.dataset.lead=getForecastLeadLabelForHour(fh);
-setTimelineSegmentAvailability(seg,availability);
+setTimelineSegmentAvailability(seg,availability,getCompareStandIn(panel,fh));
 seg.onclick=()=>{
 focusTimelineForKeyboardControl();
 setCompareForecastIndex(i);

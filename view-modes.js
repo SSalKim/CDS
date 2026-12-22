@@ -633,10 +633,16 @@ return {token:shown==='fine'?'0p1':'0p25',label:ECMWF_SOURCE_ROWS.find(([source]
 }
 
 // 모델비교의 ECMWF 한반도 줄은 하나이고, 이름은 지금 보이는 자료를 따른다. 고른 자료가 없는 시각은 다른 자료가 나오므로
-// 칸의 상태도 실제로 나올 그림을 따른다(고른 자료만 따로 확인하지 않는다).
+// 칸의 상태도 실제로 나올 그림을 따른다(고른 자료만 따로 확인하지 않는다). 다른 자료가 나오는 칸은 연한 색으로 구별한다.
 function getShownEcmwfLabel(product,runUTC){
 let source=getShownEcmwfSource(product,runUTC,Number(currentForecastList[Number(slider.value || 0)] || 0));
 return ECMWF_SOURCE_ROWS.find(([row])=>row===source)[1];
+}
+
+function getEcmwfStandIn(product,runUTC,forecastHour){
+let shown=getShownEcmwfSource(product,runUTC,forecastHour);
+if(shown===(ecmwfKoreaFine?'fine':'low')) return '';
+return shown==='fine'?'0.1°':'0.25°';
 }
 
 function nameEcmwfTimelinePanels(panels){
