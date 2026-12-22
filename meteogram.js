@@ -38,6 +38,10 @@ const FIT_KEY='verify/stations.json';
 const FIT_WN3_KEY='verify/stations-weathernext.json';
 const TASTAT_KEY=day=>`verify/obs/tastat/${day}.json.gz`;
 const PRECIP_HOURS=6;
+// 모델 선은 리드가 이보다 넓게 비면 끊는다. 값 표의 사이 값도 같은 기준이다.
+const LINE_GAP=12*HOUR;
+// 바람깃을 1시간마다 그리는 가장 좁은 1시간 폭(px)
+const BARB_HOUR_MIN=11;
 // 적설 막대 색에 섞는 흰색 비율
 const SNOW_WHITE=0.5;
 // 처음에 켜 두는 요소가 바뀌어(12-22 사용자) 새 이름을 쓴다. 예전에 저장된 선택은 읽지 않는다.
@@ -53,6 +57,7 @@ const FIT_GROUP='d1_3';
 const FIT_ELEMENTS={t2m:'t2m',wind10:'wind',precip:'rain'};
 const WEEKDAYS=['일','월','화','수','목','금','토'];
 const DAY_OPTIONS=[5,10,15];
+const DAY_NAMES={5:'5일(단기)',10:'10일(중기)',15:'15일(중장기)'};
 // 표출 요소. 이 배열의 순서가 설정 줄과 그래프의 처음 순서이고, on:true가 처음에 보이는 것(기온, 습도, 바람, 강수, 500 고도. 12-22 사용자).
 // 등압면은 수집기가 낸 모델만 그려진다.
 const ELEMENTS=[
@@ -153,6 +158,7 @@ fit:null,
 fitFile:null,
 errors:[],
 loadSeq:0,
+pointSeq:0,
 dem:null,
 caches:{json:new Map(),grid:new Map(),point:new Map(),obs:new Map()}
 };
@@ -495,7 +501,7 @@ function optionGroup(name,children){
 return el('div',{className:'mg-group'},[el('span',{className:'mg-group-name',text:name}),el('div',{className:'mg-group-list'},children)]);
 }
 
-/* 휴대폰에서만 보이는 단추. 접으면 지점·기간·모델만, 펼치면 설정이 화면을 채운다. */
+/* 휴대폰에서만 보이는 단추. 접으면 지점·예보기간·모델만, 펼치면 설정이 화면을 채운다. */
 function foldButton(){
 const button=el('button',{type:'button',className:'mg-fold','aria-expanded':'false',text:'설정',onclick:()=>{
 const open=button.closest('.mg-sheet').classList.toggle('open');
@@ -511,26 +517,24 @@ const root=document.getElementById('meteogramApp');
 ui.station=el('select',{id:'mgStation','aria-label':'지점',onchange:()=>{
 if(ui.station.value) setLocation({type:'station',id:ui.station.value});
 }});
-ui.lat=el('input',{type:'number',step:'any',min:C.BOX.south,max:C.BOX.north,placeholder:'위도',inputmode:'decimal','aria-label':'위도',oninput:clearAutoElevation});
-ui.lon=el('input',{type:'number',step:'any',min:C.BOX.west,max:C.BOX.east,placeholder:'경도',inputmode:'decimal','aria-label':'경도',oninput:clearAutoElevation});
-ui.elev=el('input',{type:'number',step:'any',placeholder:'자동',inputmode:'decimal','aria-label':'해발고도(m)',oninput:()=>{ui.elev.dataset.auto='';}});
-const pointForm=el('form',{className:'mg-point',onsubmit:event=>{event.preventDefault();submitPoint();}},[
-cell('위도',ui.lat,'mg-coord'),cell('경도',ui.lon,'mg-coord'),cell('해발고도 m',ui.elev,'mg-elev'),
-el('div',{className:'mg-cell mg-point-buttons'},[
-el('button',{type:'submit',className:'mg-button',text:'보기'}),
-navigator.geolocation?el('button',{type:'button',className:'mg-button',text:'내 위치',onclick:useMyLocation}):null
-])]);
-ui.cycle=el('select',{'aria-label':'기준 사이클',onchange:()=>{state.target=ui.cycle.value;reload();}});
-// 표시 기간(시간축): 라디오 버튼으로 고른다(12-19 사용자, 휠 시간축 확대를 대신함).
-ui.days=el('div',{className:'mg-radios',role:'radiogroup','aria-label':'표시 기간'},DAY_OPTIONS.map(day=>{
-const input=el('input',{type:'radio',name:'mgDays',value:day,checked:day===state.days,onchange:()=>{
-if(!input.checked) return;
-state.days=day;
+// 「보기」 단추 없이 Enter를 누르거나 세 칸을 벗어나면 적용한다(12-22 사용자).
+const pointInput=(label,attrs,oninput)=>el('input',{type:'number',step:'any',inputmode:'decimal','aria-label':label,title:'Enter를 누르거나 칸 밖을 누르면 적용',...attrs,
+oninput:()=>{oninput();state.pointSeq++;ui.triedPoint=null;}});
+ui.lat=pointInput('위도',{min:C.BOX.south,max:C.BOX.north,placeholder:'위도'},clearAutoElevation);
+ui.lon=pointInput('경도',{min:C.BOX.west,max:C.BOX.east,placeholder:'경도'},clearAutoElevation);
+ui.elev=pointInput('해발고도(m)',{placeholder:'자동'},()=>{ui.elev.dataset.auto='';});
+const pointForm=el('div',{className:'mg-point',role:'group','aria-label':'위경도로 보기',
+onkeydown:event=>{if(event.key==='Enter'){event.preventDefault();applyPoint();}},
+// 세 칸 사이를 옮겨 다니거나 다른 창에 다녀오는 동안에는 아직 적용하지 않는다(초점은 칸에 남아 있다).
+onfocusout:()=>setTimeout(()=>{if(!pointForm.contains(document.activeElement)) applyPoint();})},[
+cell('위도',ui.lat,'mg-coord'),cell('경도',ui.lon,'mg-coord'),cell('해발고도 m',ui.elev,'mg-elev')]);
+ui.cycle=el('select',{'aria-label':'자료생산시각',onchange:()=>{state.target=ui.cycle.value;reload();}});
+// 예보기간(시간축 길이). 12-22 사용자: 라디오 버튼에서 드롭다운으로.
+ui.days=el('select',{'aria-label':'예보기간',onchange:()=>{
+state.days=Number(ui.days.value);
 syncUrl();
 renderCharts();
-}});
-return el('label',{className:'mg-check mg-radio'},[input,el('span',{text:`${day}일`})]);
-}));
+}},DAY_OPTIONS.map(day=>el('option',{value:day,text:DAY_NAMES[day],selected:day===state.days})));
 const elementBox=id=>{
 const element=ELEMENTS.find(item=>item.id===id);
 const box=el('input',{type:'checkbox',checked:state.show.has(id),onchange:()=>{
@@ -580,8 +584,8 @@ el('div',{className:'mg-head'},[
 el('div',{className:'mg-cell mg-title'},[
 el('div',{},[el('h1',{text:'주간예보가이던스'}),el('span',{className:'mg-sub',text:'Forecast Meteogram'})]),
 el('a',{className:'mg-link mg-phone',href:'index.html',text:'일기도'}),foldButton()]),
-cell('지점',pick(ui.station,stationText),'mg-stn'),pointForm,
-cell('기준 사이클',pick(ui.cycle),'mg-cyc'),cell('기간',ui.days,'mg-days')]),
+cell('자료생산시각',pick(ui.cycle),'mg-cyc'),cell('예보기간',pick(ui.days),'mg-days'),
+cell('지점',pick(ui.station,stationText),'mg-stn'),pointForm]),
 ui.gridCards,
 el('div',{className:'mg-opts'},[
 ...ELEMENT_ROWS.map(([name,ids])=>optionGroup(name,ids.map(elementBox))),
@@ -651,10 +655,17 @@ ui.cycle.replaceChildren(el('option',{value:'',text:'최신(모델별)'}),
 /* ---------- 위치 ---------- */
 
 function setLocation(location){
+state.pointSeq++;
 state.location=location;
+ui.station.value=location.type==='station'?location.id:'';
+fillPoint();
+reload();
+}
+
+/* 위도·경도·고도 칸에 지금 위치의 값을 채운다(12-19 사용자). 위경도를 고치면 고도는 비워 지형자료로 다시 읽는다. */
+function fillPoint(){
+const location=state.location;
 if(location.type==='station'){
-ui.station.value=location.id;
-// 지점을 고르면 위도·경도·고도 칸에 그 지점 값을 채운다(12-19 사용자). 위경도를 고치면 고도는 비워 지형자료로 다시 읽는다.
 const station=state.stationById.get(location.id);
 ui.lat.value=station?station.lat.toFixed(5):'';
 ui.lon.value=station?station.lon.toFixed(5):'';
@@ -662,13 +673,31 @@ ui.elev.value=station&&Number.isFinite(Number(station.elevation_m))?Number(Numbe
 ui.elev.dataset.auto=ui.elev.value===''?'':'1';
 }
 else{
-ui.station.value='';
 ui.lat.value=location.lat;
 ui.lon.value=location.lon;
 ui.elev.value=location.elevation===null?'':location.elevation;
 ui.elev.dataset.auto=location.elevationSource==='dem'?'1':'';
 }
-reload();
+ui.shownPoint=pointValues();
+ui.triedPoint=ui.shownPoint.join();
+}
+
+function pointValues(){
+return [ui.lat,ui.lon,ui.elev].map(input=>input.value===''?'':Number(input.value));
+}
+
+/* 칸의 값이 바뀐 때만 그 위치로 옮긴다. 고쳤다가 원래대로 돌려놓으면 지금 위치(지점)를 그대로 둔다. */
+function applyPoint(){
+const values=pointValues(),shown=ui.shownPoint||[];
+if(values.join()===ui.triedPoint) return;
+const samePlace=state.location && values[0]===shown[0] && values[1]===shown[1];
+if(samePlace && (values[2]===shown[2] || (values[2]==='' && state.location.elevationSource!=='user'))){
+fillPoint();
+showStatus('');
+return;
+}
+ui.triedPoint=values.join();
+submitPoint();
 }
 
 async function submitPoint(){
@@ -678,6 +707,7 @@ const box=(state.index&&state.index.box)||C.BOX;
 showStatus(`위경도는 북위 ${box.south}~${box.north}°, 동경 ${box.west}~${box.east}° 안이어야 합니다.`,true);
 return;
 }
+const seq=++state.pointSeq;
 let elevation=ui.elev.value===''?null:Number(ui.elev.value);
 let source=elevation===null?'none':(ui.elev.dataset.auto?'dem':'user');
 if(elevation===null){
@@ -694,17 +724,9 @@ catch(error){
 showStatus(`지형 고도를 읽지 못했습니다(${error.message}). 고도 없이 육지 최근접 격자를 씁니다.`,true);
 }
 }
+// 고도를 읽는 사이에 다른 지점을 고르거나 칸을 다시 고쳤으면 그만둔다.
+if(seq!==state.pointSeq) return;
 setLocation({type:'point',lat:Math.round(lat*1e5)/1e5,lon:Math.round(lon*1e5)/1e5,elevation,elevationSource:source});
-}
-
-function useMyLocation(){
-navigator.geolocation.getCurrentPosition(position=>{
-ui.lat.value=position.coords.latitude.toFixed(4);
-ui.lon.value=position.coords.longitude.toFixed(4);
-ui.elev.value='';
-ui.elev.dataset.auto='';
-submitPoint();
-},error=>showStatus(`위치를 가져오지 못했습니다: ${error.message}`,true),{timeout:10000,maximumAge:600000});
 }
 
 function syncUrl(){
@@ -760,7 +782,7 @@ state.models.forEach(model=>{
 const record=state.index.models[model];
 const choice=C.chooseCycle(record,state.target);
 if(!choice.cycle){
-// 기준 사이클을 정했는데 이 모델에 그 사이클이 없으면 옛 사이클로 대신하지 않는다.
+// 자료생산시각을 정했는데 이 모델에 그 사이클이 없으면 옛 사이클로 대신하지 않는다.
 if(state.target) missingCycle.push({model,role:'current',info:infoOf(model),missing:`${formatCycle(state.target)} 없음`});
 else if(model===WN3) missingCycle.push({model,role:'current',info:infoOf(model),missing:'Open-Meteo를 읽지 못함'});
 return;
@@ -801,8 +823,8 @@ renderAll();
 loadFit();
 }
 
-/* 이용 통계(통계 페이지의 「주간예보가이던스」): 지점이나 기준 사이클이 바뀌어 그래프가 그려질 때 한 번.
-   모델 켜고 끄기, 기간, 요소는 세지 않는다. 사용자 지점의 위경도는 연속 중복을 거르는 데만 쓰고 보내지 않는다. */
+/* 이용 통계(통계 페이지의 「주간예보가이던스」): 지점이나 자료생산시각이 바뀌어 그래프가 그려질 때 한 번.
+   모델 켜고 끄기, 예보기간, 요소는 세지 않는다. 사용자 지점의 위경도는 연속 중복을 거르는 데만 쓰고 보내지 않는다. */
 function trackView(loc){
 if(state.store.sample || dataBase()!==R2_BASE || !window.CDSAnalytics) return;
 const cycle=state.series.filter(s=>s.role==='current' && !s.obs && !s.missing && s.model!==WN3).map(s=>s.cycle).sort().pop();
@@ -916,7 +938,7 @@ return list.sort((a,b)=>rank(a.model)-rank(b.model) || (a.age||0)-(b.age||0));
 function timeDomain(list){
 const current=list.filter(series=>series.role==='current' && !series.obs);
 if(!current.length){
-// OBS만 켠 경우(12-21 사용자): 마지막 관측에서 「기간」만큼 거슬러 올라가 보인다.
+// OBS만 켠 경우(12-21 사용자): 마지막 관측에서 「예보기간」만큼 거슬러 올라가 보인다.
 const obs=list.find(series=>series.obs && series.times && series.times.length);
 if(!obs) return null;
 const end=obs.times[obs.times.length-1];
@@ -930,7 +952,7 @@ const past=list.some(series=>series.obs && series.times && series.times.length)?
 return {start:start-past,end:Math.min(latest,start+state.days*24*HOUR),sumStart:start};
 }
 
-/* OBS만 켠 경우 「기간」만큼의 관측이 없으면 더 앞의 관측 파일을 읽어 다시 그린다(12-21 사용자). */
+/* OBS만 켠 경우 「예보기간」만큼의 관측이 없으면 더 앞의 관측 파일을 읽어 다시 그린다(12-21 사용자). */
 function widenObs(){
 if(state.widening || !state.location || state.off.has('obs')) return;
 if(visibleSeries().some(s=>!s.obs && s.role==='current')) return;
@@ -1128,7 +1150,10 @@ out+=`<defs><clipPath id="mgClip-${element.id}"><rect x="${frame.left}" y="0" wi
 out+=panelTitle(element,frame,compact,rows.length?'':'자료 없음');
 out+=verticalGrid(frame,top,height-4);
 out+=`<g clip-path="url(#mgClip-${element.id})">`;
-const spacing=compact?15:17;
+// 바람깃 사이 최소 간격. 1시간 폭이 BARB_HOUR_MIN px 이상이면(5일 예보를 FHD 화면에서, 12-22 사용자) 깃을 그 폭에 맞춰 줄이고 1시간마다 그린다.
+const gap=compact?15:17,hourWidth=frame.x(frame.start+HOUR)-frame.x(frame.start);
+const hourly=hourWidth>=BARB_HOUR_MIN && hourWidth<gap;
+const spacing=hourly?hourWidth*0.99:gap,size=hourly?hourWidth/gap:1;
 rows.forEach((s,row)=>{
 const rowY=top+rowHeight/2+row*rowHeight;
 let lastX=-Infinity;
@@ -1140,7 +1165,7 @@ const x=frame.x(time);
 // 가장자리에서 바람깃이 잘리지 않게 양 끝 10 px 안쪽만 그린다.
 if(x<frame.left+10 || x>right-10 || x-lastX<spacing) return;
 lastX=x;
-out+=barbSvg(x,rowY,wind.speed*1.943844,wind.direction,s.info.color);
+out+=barbSvg(x,rowY,wind.speed*1.943844,wind.direction,s.info.color,size);
 });
 });
 out+='</g>';
@@ -1276,7 +1301,7 @@ s.times.forEach((time,k)=>{
 const value=valueOf(element,s,k);
 // 빈 리드는 건너뛰어 잇고(등압면은 CMC·ICON 6시간, KIM·UKUM 3시간 간격, 12-21), 관측은 3시간·모델은 12시간 넘게 비면 끊는다.
 if(value===null) return;
-if(lastTime!==null && time-lastTime>(s.obs?3:12)*HOUR) open=false;
+if(lastTime!==null && time-lastTime>(s.obs?3*HOUR:LINE_GAP)) open=false;
 const px=frame.x(time),py=y(value);
 path+=`${open?'L':'M'}${px.toFixed(1)} ${py.toFixed(1)}`;
 open=true;
@@ -1330,7 +1355,7 @@ out+=panelFit(element,frame,compact,empty?'자료 없음':'');
 return out+'</svg>';
 }
 
-/* 모델 종합 ▲▼: 평균 위치에 표시, 세로 막대는 최저~최고. 값은 「최고 / 평균 / 최저」 한 줄 또는 세 줄(state.extLayout).
+/* 모델 종합 ▲▼: 06시·15시 자리의 평균 높이에 표시, 세로 막대는 최저~최고. 값은 「최고 / 평균 / 최저」 한 줄 또는 세 줄(state.extLayout).
    ▲(낮최고)는 막대 위, ▼(아침최저)는 막대 아래에 적는다. */
 function ensembleMarks(days,frame,y,r,labels){
 let bands='',bars='',up='',down='';
@@ -1392,10 +1417,10 @@ return noNegativeZero(value.toFixed(digits));
 }
 
 /* 북반구 바람깃: 깃대는 바람이 불어오는 쪽, 깃은 깃대의 시계 방향 쪽. 단위 kt(반깃 5, 깃 10, 삼각기 50). */
-function barbSvg(x,y,knots,direction,color){
+function barbSvg(x,y,knots,direction,color,size){
 const kt=Math.round(knots/5)*5;
-if(kt<5) return `<circle cx="${x.toFixed(1)}" cy="${y}" r="2.6" fill="none" stroke="${color}" stroke-width="1.2"/>`;
-const length=13;
+if(kt<5) return `<circle cx="${x.toFixed(1)}" cy="${y}" r="${(2.6*size).toFixed(1)}" fill="none" stroke="${color}" stroke-width="1.2"/>`;
+const length=13*size;
 const rad=direction*Math.PI/180;
 const dx=Math.sin(rad),dy=-Math.cos(rad);
 const px=-dy,py=dx;
@@ -1404,30 +1429,30 @@ const tipX=baseX+dx*length,tipY=baseY+dy*length;
 let out=`<g class="mg-barb" stroke="${color}" fill="${color}"><line x1="${baseX.toFixed(1)}" y1="${baseY.toFixed(1)}" x2="${tipX.toFixed(1)}" y2="${tipY.toFixed(1)}"/>`;
 let rest=kt;
 let pos=0;
-const feather=6;
+const feather=6*size;
 const at=offset=>({x:tipX-dx*offset,y:tipY-dy*offset});
 while(rest>=50){
-const a=at(pos),b=at(pos+3.5);
+const a=at(pos),b=at(pos+3.5*size);
 out+=`<polygon points="${a.x.toFixed(1)},${a.y.toFixed(1)} ${(a.x+px*feather).toFixed(1)},${(a.y+py*feather).toFixed(1)} ${b.x.toFixed(1)},${b.y.toFixed(1)}" stroke-width="0.5"/>`;
-pos+=4.5;
+pos+=4.5*size;
 rest-=50;
 }
 while(rest>=10){
 const a=at(pos);
-out+=`<line x1="${a.x.toFixed(1)}" y1="${a.y.toFixed(1)}" x2="${(a.x+px*feather+dx*1.5).toFixed(1)}" y2="${(a.y+py*feather+dy*1.5).toFixed(1)}"/>`;
-pos+=2.6;
+out+=`<line x1="${a.x.toFixed(1)}" y1="${a.y.toFixed(1)}" x2="${(a.x+px*feather+dx*1.5*size).toFixed(1)}" y2="${(a.y+py*feather+dy*1.5*size).toFixed(1)}"/>`;
+pos+=2.6*size;
 rest-=10;
 }
 if(rest>=5){
-if(pos===0) pos=2.6;
+if(pos===0) pos=2.6*size;
 const a=at(pos);
-out+=`<line x1="${a.x.toFixed(1)}" y1="${a.y.toFixed(1)}" x2="${(a.x+px*feather/2+dx*0.75).toFixed(1)}" y2="${(a.y+py*feather/2+dy*0.75).toFixed(1)}"/>`;
+out+=`<line x1="${a.x.toFixed(1)}" y1="${a.y.toFixed(1)}" x2="${(a.x+px*feather/2+dx*0.75*size).toFixed(1)}" y2="${(a.y+py*feather/2+dy*0.75*size).toFixed(1)}"/>`;
 }
 return out+'</g>';
 }
 
 /* ---------- 세로축 확대 ----------
-   시간축(기간)은 위의 라디오 버튼으로 고른다(12-19 사용자: 휠 시간축 확대 삭제).
+   시간축은 위의 예보기간으로 고른다(12-19 사용자: 휠 시간축 확대 삭제).
    Shift+휠: 마우스가 올라간 그래프의 세로축만 확대·축소. 두 번 누르기 또는 「세로 확대 해제」: 처음으로. 휠만 돌리면 그래프 창이 위아래로 움직인다. */
 
 const drag={active:false};
@@ -1520,6 +1545,35 @@ const k=series.times.indexOf(time);
 return k<0?-1:k;
 }
 
+/* 그 시각 자료가 없는 모델의 값(12-22 사용자): 그래프 선이 지나는 값, 곧 앞뒤 리드의 직선 보간. 관측은 채우지 않는다.
+   바람은 풍속을 보간하고 풍향은 앞뒤 바람벡터를 보간해 얻는다(벡터만 쓰면 풍향이 바뀔 때 풍속이 약해진다). */
+function betweenText(element,s,time){
+if(s.obs) return '-';
+const has=element.barbsOnly?k=>windAt(s,element,k).speed!==null:k=>valueOf(element,s,k)!==null;
+const around=C.leadsAround(s.times,time,has,LINE_GAP);
+if(!around) return '-';
+const {before,after,ratio}=around;
+let text;
+if(element.barbsOnly){
+const part=name=>C.mix(s.values[name][before],s.values[name][after],ratio);
+text=windText(element,C.mix(windAt(s,element,before).speed,windAt(s,element,after).speed,ratio),C.windDirection(part(element.u),part(element.v)));
+}
+else text=fixed(C.mix(valueOf(element,s,before),valueOf(element,s,after),ratio),element.digits??1);
+return `<span class="mg-between">${text}</span>`;
+}
+
+/* 지상 바람은 방위와 m/s, 등압면 바람은 knots(12-19 사용자). */
+function windText(element,speed,direction){
+return element.knots?fixed(speed*1.943844,0):`${compass(direction)} ${fixed(speed,1)}`;
+}
+
+/* 모델 이름 옆 리드. 그 시각 자료가 없으면 값을 낸 앞뒤 리드를 적는다(+144~150h). */
+function leadText(s,k,time){
+const hours=t=>(t-C.cycleTime(s.cycle))/HOUR;
+const around=k<0?C.leadsAround(s.times,time,n=>s.leads[n]<=s.lastLead,LINE_GAP):null;
+return around?`+${hours(s.times[around.before])}~${hours(s.times[around.after])}h`:`+${hours(time)}h`;
+}
+
 function tooltipCell(element,s,k,time,part){
 if(element.bars){
 const bar=barsFor(element,s).find(item=>item.start<time && time<=item.end);
@@ -1531,14 +1585,12 @@ return total&&total.value!==null?fixed(total.value,1):'-';
 }
 return bar.value===null?'-':fixed(bar.value,1);
 }
-if(k<0) return '-';
 if(element.barbsOnly){
-const wind=windAt(s,element,k);
-if(wind.speed===null) return '-';
-// 지상 바람은 방위와 m/s, 등압면 바람은 knots(12-19 사용자).
-return element.knots?fixed(wind.speed*1.943844,0):`${compass(wind.direction)} ${fixed(wind.speed,1)}`;
+const wind=k<0?null:windAt(s,element,k);
+return wind && wind.speed!==null?windText(element,wind.speed,wind.direction):betweenText(element,s,time);
 }
-return fixed(valueOf(element,s,k),element.digits??1);
+const value=k<0?null:valueOf(element,s,k);
+return value===null?betweenText(element,s,time):fixed(value,element.digits??1);
 }
 
 function showTooltip(time,event,svg){
@@ -1548,7 +1600,7 @@ const columns=shown.flatMap(element=>element.acc?[{element,part:'bar',head:eleme
 :[{element,head:element.short}]);
 const rows=state.visible.filter(s=>s.role==='current').map(s=>{
 const k=valueAt(s,time);
-const lead=s.obs?'':`<small>+${(time-C.cycleTime(s.cycle))/HOUR}h</small>`;
+const lead=s.obs?'':`<small>${leadText(s,k,time)}</small>`;
 const day=state.ext&&state.show.has('t2m')?periodsOf(s).find(item=>item.start<=time && time<item.start+24*HOUR):null;
 const extreme=state.ext&&state.show.has('t2m')?`<td class="mg-ext mg-ext-min">${day&&day.min?fixed(day.min.value,1):'-'}</td><td class="mg-ext mg-ext-max">${day&&day.max?fixed(day.max.value,1):'-'}</td>`:'';
 return `<tr><th><i style="background:${s.info.color}"></i>${escapeHtml(s.info.name)}${lead}</th>`+
@@ -1557,7 +1609,7 @@ columns.map(column=>`<td>${tooltipCell(column.element,s,k,time,column.part)}</td
 const extra=state.ext&&state.show.has('t2m');
 const head=columns.map(column=>`<th>${column.head}</th>`).join('')+(extra?'<th class="mg-ext-min">아침최저</th><th class="mg-ext-max">낮최고</th>':'');
 const units=columns.map(column=>`<th class="mg-tip-unit">${column.element.tip||''}</th>`).join('')+(extra?'<th class="mg-tip-unit">℃</th><th class="mg-tip-unit">℃</th>':'');
-ui.tooltip.innerHTML=`<div class="mg-tip-time">${formatKst(time)}</div><table><thead><tr><th></th>${head}</tr><tr><th></th>${units}</tr></thead><tbody>${rows}</tbody></table>`;
+ui.tooltip.innerHTML=`<div class="mg-tip-time">${formatKst(time)}${rows.includes('mg-between')?'<small>옅은 숫자는 앞뒤 예보 사이 값</small>':''}</div><table><thead><tr><th></th>${head}</tr><tr><th></th>${units}</tr></thead><tbody>${rows}</tbody></table>`;
 ui.tooltip.hidden=false;
 // 툴팁은 스크롤하는 그래프 창 안에 있으므로 스크롤한 만큼 더해 위치를 잡는다.
 const scroller=ui.scroller;
@@ -1638,13 +1690,14 @@ if(match) sources.add(match[1]); else if(text) extra.add(text);
 });
 if(state.location&&state.location.type==='point'&&state.location.elevationSource==='dem'&&state.demAttribution) extra.add(state.demAttribution);
 const rows=[
-['조작','휠은 위아래 이동, Shift+휠은 그래프 세로축 확대. 두 번 누르면 풀림. 그래프 이름 왼쪽 화살표로 순서 바꾸기.'],
+['조작','휠은 위아래 이동, Shift+휠은 그래프 세로축 확대. 두 번 누르면 풀림. 그래프 이름 왼쪽 화살표로 순서 바꾸기. 위도·경도·해발고도는 Enter를 누르거나 칸 밖을 누르면 적용.'],
 ['격자','주변 4개 중 지점과 고도가 가장 비슷한 육지 격자.'],
 ['기온',state.corr?`격자와 지점의 고도차 100 m마다 ${C.LAPSE_RATE*100}°C 보정. 역전층이나 분지에서는 틀릴 수 있음.`:'모델 격자 값 그대로.'],
 ['습도','기온과 이슬점으로 계산. AIGFS는 상층 습도로 추정(점선).'],
 ['바람','반깃 5, 깃 10, 삼각기 50 kt.'],
 ['강수·적설','막대는 6시간 합, 선은 누적(오른쪽 축). 적설은 밝은 색 막대. 관측은 가장 먼저 시작하는 모델과 같은 시각부터 쌓음. 모델 적설은 기상청 적설비 식으로 계산.'],
-['▲▼','▲ 낮최고(09~18시), ▼ 아침최저(03~09시). 숫자는 위부터 최고·평균·최저, 「n개」는 남은 모델 수.'],
+['▲▼','▲ 낮최고(09~18시), ▼ 아침최저(03~09시). 숫자는 위부터 최고·평균·최저, 「n개」는 남은 모델 수. 모델 종합은 15시와 06시 자리에, 모델 하나와 관측은 값이 나온 시각에 표시.'],
+['옅은 숫자','그 시각 예보가 없는 모델의 앞뒤 예보 사이 값(직선 보간). 이름 옆 +144~150h는 그 앞뒤 예보 시간.'],
 ['예측력','이 지점의 최근 30일 관측과 1~3일 예보를 비교한 결과.'],
 ['관측','기상청 ASOS와 일 기온 통계. 몇 시간 늦을 수 있음.'],
 ['자료 출처',[...sources].join(', ')],

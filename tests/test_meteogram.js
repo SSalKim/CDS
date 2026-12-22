@@ -225,9 +225,25 @@ test('12-21 additions: wet bulb, snow ratio parity, accumulation, multi-model ex
   const other = start => ({start, min: {value: -3, time: start + 8 * 3600e3}, max: {value: 7, time: start + 13 * 3600e3}});
   const ens = core.ensembleExtremes([[day(0)], [other(0)], [{start: 86400e3, min: null, max: null}]]);
   assert.strictEqual(ens.length, 1);
-  assert.deepStrictEqual([ens[0].max.max, ens[0].max.mean, ens[0].max.min, ens[0].max.time], [7, 6, 5, 14 * 3600e3]);
-  assert.deepStrictEqual([ens[0].min.max, ens[0].min.mean, ens[0].min.min], [-1, -2, -3]);
+  assert.deepStrictEqual([ens[0].max.max, ens[0].max.mean, ens[0].max.min, ens[0].max.time], [7, 6, 5, 15 * 3600e3]);
+  assert.deepStrictEqual([ens[0].min.max, ens[0].min.mean, ens[0].min.min, ens[0].min.time], [-1, -2, -3, 6 * 3600e3]); // fixed at 06 and 15 KST, not the mean of 06/08 and 15/13
   assert.strictEqual(core.ensembleExtremes([[day(0)]]).length, 0); // one model is not an ensemble
+});
+
+test('between leads: the value on the line, none outside the forecast or across a broken line',()=>{
+  const H=core.HOUR_MS,times=[0,3,6,12,18,36].map(h=>h*H);
+  const values=[0,3,null,9,12,20];
+  const at=h=>{
+    const around=core.leadsAround(times,h*H,k=>values[k]!==null,12*H);
+    return around&&core.mix(values[around.before],values[around.after],around.ratio);
+  };
+  assert.equal(at(3),3);        // a lead keeps its own value
+  assert.equal(at(1),1);
+  assert.equal(at(6),5);        // an empty lead is bridged from 3 h to 12 h, as the line is
+  assert.equal(at(15),10.5);
+  assert.equal(at(24),null);    // 18 h gap: the line breaks
+  assert.deepEqual([at(-1),at(37)],[null,null]);
+  assert.equal(core.leadsAround([],0,()=>true,12*H),null);
 });
 
 test('observed sums start with the forecast: the bars before it are left out',()=>{
@@ -267,6 +283,14 @@ test('guidance opens with temperature, humidity, wind, precipitation and 500 hPa
   const page=fs.readFileSync(path.join(__dirname,'..','meteogram.js'),'utf8');
   const elements=page.slice(page.indexOf('const ELEMENTS=['),page.indexOf('// 값 표(툴팁) 열 순서'));
   assert.deepEqual([...elements.matchAll(/\{id:'(\w+)'.*on:true/g)].map(match=>match[1]),['t2m','rh','wind10','precip','z500']);
+});
+
+test('settings line: run time, forecast length, station, position; a position needs no button',()=>{
+  const page=fs.readFileSync(path.join(__dirname,'..','meteogram.js'),'utf8');
+  const head=page.slice(page.indexOf("cell('자료생산시각'"),page.indexOf('ui.gridCards,\nel('));
+  assert.deepEqual([...head.matchAll(/cell\('([^']+)'|(pointForm)/g)].map(match=>match[1]||match[2]),['자료생산시각','예보기간','지점','pointForm']);
+  assert.match(page,/DAY_NAMES=\{5:'5일\(단기\)',10:'10일\(중기\)',15:'15일\(중장기\)'\}/);
+  assert.doesNotMatch(page,/geolocation|내 위치/);
 });
 
 test('station fit: no order before enough dates, the best model and those as good',()=>{
