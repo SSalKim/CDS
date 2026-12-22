@@ -376,6 +376,18 @@ img.src=url;
 
 }
 
+/*
+가로 3패널 합성도(1752x666)를 모델비교용 세로 3패널(584x1998)로 다시 쌓는 표시. 주소 끝에 붙인다.
+생산 쪽은 같은 패널을 가로·세로 두 벌로 올렸는데, R2 쓰기를 줄이려고 가로 한 벌만 올린다(12-22).
+*/
+const STACKED_PANELS=3;
+const STACKED_SUFFIX='#stack3';
+const STACKED_CACHE_LIMIT=80;
+
+function isStackedUrl(url){
+return typeof url==='string' && url.endsWith(STACKED_SUFFIX);
+}
+
 function createImageLoader({
 decodeTimeoutMs=20000,
 cacheLimit=500,
@@ -383,6 +395,55 @@ trimTo=250
 }={}){
 
 let decodedImageCache=new Map();
+let stackedImageCache=new Map();
+
+// 쌓은 이미지는 blob 주소라 직접 풀어 줘야 한다. 화면에 붙은 것(사본 포함)은 확대·캡처가 주소를 쓰므로 남긴다.
+function trimStackedCache(){
+if(stackedImageCache.size<=STACKED_CACHE_LIMIT) return;
+let shown=new Set([...document.images].map(img=>img.src));
+for(const [url,entry] of [...stackedImageCache].slice(0,-STACKED_CACHE_LIMIT/2)){
+if(!entry.image || shown.has(entry.image.src)) continue;
+stackedImageCache.delete(url);
+URL.revokeObjectURL(entry.image.src);
+}
+}
+
+// 패널을 원본 화소 그대로 위에서 아래로 옮긴다. 쌓지 못하면 null.
+async function stackPanels(source,url){
+let width=source.naturalWidth/STACKED_PANELS;
+let height=source.naturalHeight;
+if(!Number.isInteger(width) || !height || source.naturalWidth<height*1.8) return null; // 이미 패널 1개짜리
+let canvas=document.createElement('canvas');
+canvas.width=width;
+canvas.height=height*STACKED_PANELS;
+let context=canvas.getContext('2d');
+for(let panel=0;panel<STACKED_PANELS;panel++){
+context.drawImage(source,panel*width,0,width,height,0,panel*height,width,height);
+}
+let blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));
+canvas.width=canvas.height=0;
+if(!blob) return null;
+let img=new Image();
+img.src=URL.createObjectURL(blob);
+try{ await img.decode(); }catch(e){ URL.revokeObjectURL(img.src); return null; }
+img.dataset.chartUrl=url;
+return img;
+}
+
+function getStackedImage(source,url){
+let entry=stackedImageCache.get(url);
+if(!entry){
+entry={image:null};
+entry.promise=stackPanels(source,url).catch(()=>null).then(img=>{
+if(img) entry.image=img;
+else stackedImageCache.delete(url);
+trimStackedCache();
+return img;
+});
+stackedImageCache.set(url,entry);
+}
+return entry.promise;
+}
 
 function resetCacheIfLarge(){
 
@@ -402,9 +463,13 @@ if(decodedImageCache.has(url)){
 return decodedImageCache.get(url);
 }
 
+let stacked=isStackedUrl(url);
+let source=stacked ? url.slice(0,-STACKED_SUFFIX.length) : url;
 let promise=new Promise(resolve=>{
 let done=false;
 let img=new Image();
+// 캔버스로 옮기려면 CORS로 받아야 한다. 실패하면 가로 그림을 그대로 쓴다.
+if(stacked) img.crossOrigin='anonymous';
 img.decoding='async';
 img.loading='eager';
 
@@ -437,8 +502,10 @@ clearTimeout(timer);
 resolve({ok:false,url,img:null});
 };
 
-img.src=url;
+img.src=source;
 });
+
+if(stacked) promise=promise.then(result=>result.ok ? result : getDecodedImage(source,timeoutMs));
 
 decodedImageCache.set(url,promise);
 
@@ -453,6 +520,19 @@ return promise;
 
 }
 
+// 쌓기는 한 장에 수십 ms가 걸려, 곧 볼 시간의 그림을 한 장씩 미리 쌓아 둔다. 새 요청이 오면 앞 요청은 멈춘다.
+let prepareSeq=0;
+async function prepareStackedImages(urls){
+let seq=++prepareSeq;
+for(const url of urls){
+if(!isStackedUrl(url) || stackedImageCache.has(url)) continue;
+let result=await getDecodedImage(url);
+if(seq!==prepareSeq) return;
+if(result.ok && result.img) await getStackedImage(result.img,url);
+if(seq!==prepareSeq) return;
+}
+}
+
 async function createDecodedDisplayImage(url){
 
 let result=await getDecodedImage(url);
@@ -462,6 +542,7 @@ return null;
 }
 
 let img=result.img;
+if(isStackedUrl(url)) img=await getStackedImage(img,url) || img;
 // 캐시된 <img>가 이미 화면(또는 다른 칸)에 붙어 있으면 그대로 옮기지 않고 사본을 쓴다.
 // 옮기면 새 배치를 붙이기 전까지 지금 보이는 이미지가 사라져 화면이 하얗게 깜빡인다.
 if(img.parentNode){
@@ -516,6 +597,7 @@ img.style.transition='';
 
 return {
 getDecodedImage,
+prepareStackedImages,
 createDecodedDisplayImage,
 revealPreparedImages,
 resetCacheIfLarge

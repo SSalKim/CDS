@@ -22,7 +22,8 @@ function isCompare(){return !!root()?.classList.contains('compare-images');}
 
 // 이미지 안의 패널 배치: {count, vertical}. 겨울철 3패널 합성도가 아니면 패널 1개.
 function layoutFor(img){
-const src=img.currentSrc||img.src||'',w=img.naturalWidth,h=img.naturalHeight;
+// 화면에서 쌓은 세로 합성도는 blob 주소라 원래 주소를 따로 적어 둔다(chart-utils.js).
+const src=img.dataset?.chartUrl||img.currentSrc||img.src||'',w=img.naturalWidth,h=img.naturalHeight;
 if(!w||!h||!WINTER_COMPOSITE.test(src.split('?')[0].split('/').pop()))return {count:1,vertical:false};
 if(h/w>=VERTICAL_MIN_RATIO)return {count:PANELS,vertical:true};
 if(w/h>=HORIZONTAL_MIN_RATIO)return {count:PANELS,vertical:false};
