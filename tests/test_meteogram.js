@@ -285,6 +285,14 @@ test('guidance opens with temperature, humidity, wind, precipitation and 500 hPa
   assert.deepEqual([...elements.matchAll(/\{id:'(\w+)'.*on:true/g)].map(match=>match[1]),['t2m','rh','wind10','precip','z500']);
 });
 
+test('settings line: run time, forecast length, station, position; a position needs no button',()=>{
+  const page=fs.readFileSync(path.join(__dirname,'..','meteogram.js'),'utf8');
+  const head=page.slice(page.indexOf("cell('자료생산시각'"),page.indexOf('ui.gridCards,\nel('));
+  assert.deepEqual([...head.matchAll(/cell\('([^']+)'|(pointForm)/g)].map(match=>match[1]||match[2]),['자료생산시각','예보기간','지점','pointForm']);
+  assert.match(page,/DAY_NAMES=\{5:'5일\(단기\)',10:'10일\(중기\)',15:'15일\(중장기\)'\}/);
+  assert.doesNotMatch(page,/geolocation|내 위치/);
+});
+
 test('station fit: no order before enough dates, the best model and those as good',()=>{
   const objects=core.buildSample(Date.UTC(2026,11,22));
   const file=objects.get('verify/stations.json');
