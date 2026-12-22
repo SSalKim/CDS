@@ -6951,9 +6951,14 @@ select option.unsupported-option{
 .compare-timeline-list.wide-row-labels .compare-timeline-row{grid-template-columns:var(--compare-row-label-width,70px) minmax(120px,1fr) !important;}
 /* ECMWF 한반도 두 줄(0.25°/0.1°) 가운데 지금 보이지 않는 자료의 이름 */
 .compare-timeline-row.is-other-source .compare-row-model{color:#94a3b8;font-weight:700;}
+/* 두 줄의 칸을 눌러 자료를 고르므로, 막대 위아래의 빈 곳도 그 줄로 누를 수 있게 한다. */
+.source-timeline-list .compare-track::before{content:'';position:absolute;inset:-3px 0;}
+.source-timeline-list .compare-track{touch-action:pan-y;}
 
 @media (max-width: 700px) and (orientation: portrait){
   .app-shell .trend-controls{grid-column:1 / -1;grid-row:3;height:28px;}
+  .app-shell .source-timeline-list .compare-timeline-row{min-height:24px !important;}
+  .app-shell .source-timeline-list .compare-track::before{inset:-8px 0;}
   .app-shell .trend-control-group{height:28px;width:100%;border-radius:6px;}
   .app-shell .trend-segment{padding:0 6px;font-size:10px;}
   .app-shell .ecmwf-source-option{flex:1 1 50%;font-size:12px;}
