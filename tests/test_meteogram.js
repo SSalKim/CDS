@@ -230,6 +230,45 @@ test('12-21 additions: wet bulb, snow ratio parity, accumulation, multi-model ex
   assert.strictEqual(core.ensembleExtremes([[day(0)]]).length, 0); // one model is not an ensemble
 });
 
+test('observed sums start with the forecast: the bars before it are left out',()=>{
+  const H=core.HOUR_MS,start=core.cycleTime('2026122012');
+  // Winter ASOS: 3-hour amounts at 00, 03, 06 ... UTC, 0 in between. The file starts at 00 UTC, 12 h before the forecast.
+  const amounts={3:2.3,6:4.8,9:7.7,12:6.2,15:6.2,18:0.1};
+  const times=[],rn=[],sd3=[];
+  for(let h=0;h<=24;h++){times.push(start+(h-12)*H);rn.push(amounts[h]||0);sd3.push(h%3?null:amounts[h]||0);}
+  const forecast=core.precipBars('2026122012',[0,3,6,9,12],[0,1,1,1,1],6);
+  for(const bins of [core.obsPrecipBins(times,rn,6),core.obsSnowBins(times,sd3,6)]){
+    assert.equal(core.accumulate(bins).at(-1).value,27.3);
+    const kept=core.barsFrom(bins,start);
+    // Same 6 h intervals as the forecast bars, and the sum starts from 0 at the same time.
+    assert.deepEqual(kept.map(bar=>[bar.start,bar.end]),forecast.map(bar=>[bar.start,bar.end]));
+    assert.deepEqual(core.accumulate(kept).map(point=>point.value),[0,6.3,6.3]);
+    assert.equal(core.accumulate(kept)[0].time,core.accumulate(forecast)[0].time);
+  }
+  assert.equal(core.barsFrom(forecast,null),forecast);
+});
+
+test('graph order: arrows step over hidden graphs, a saved order survives new and unknown names',()=>{
+  const all=['a','b','c','d','e'];
+  const shown=new Set(['a','c','e']);
+  assert.deepEqual(core.moveInOrder(all,shown,'e',-1),['a','b','e','c','d']);
+  assert.deepEqual(core.moveInOrder(all,shown,'a',1),['b','c','a','d','e']);
+  assert.equal(core.moveInOrder(all,shown,'a',-1),all);
+  assert.equal(core.moveInOrder(all,shown,'e',1),all);
+  assert.equal(core.moveInOrder(all,shown,'b',1),all);
+  assert.deepEqual(core.moveInOrder(core.moveInOrder(all,shown,'c',1),shown,'c',-1).filter(id=>shown.has(id)),['a','c','e']);
+  assert.deepEqual(core.normalizeOrder(null,all),all);
+  assert.deepEqual(core.normalizeOrder(['x'],all),all);
+  assert.deepEqual(core.normalizeOrder(['e','a','e','x','c'],all),['e','a','b','c','d']);
+  assert.deepEqual(core.normalizeOrder(['c','b'],all),['a','c','d','e','b']);
+});
+
+test('guidance opens with temperature, humidity, wind, precipitation and 500 hPa height, in that order',()=>{
+  const page=fs.readFileSync(path.join(__dirname,'..','meteogram.js'),'utf8');
+  const elements=page.slice(page.indexOf('const ELEMENTS=['),page.indexOf('// 값 표(툴팁) 열 순서'));
+  assert.deepEqual([...elements.matchAll(/\{id:'(\w+)'.*on:true/g)].map(match=>match[1]),['t2m','rh','wind10','precip','z500']);
+});
+
 test('station fit: no order before enough dates, the best model and those as good',()=>{
   const objects=core.buildSample(Date.UTC(2026,11,22));
   const file=objects.get('verify/stations.json');

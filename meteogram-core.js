@@ -309,6 +309,31 @@ open=true;
 return points;
 }
 
+/* 막대 가운데 start부터 시작하는 것만(12-22 사용자: 관측 강수·적설의 막대와 누적을 예보와 같은 시각부터). */
+function barsFrom(bars,start){
+return start===null || start===undefined?bars:bars.filter(bar=>bar.start>=start);
+}
+
+/* 그래프 순서(12-22 사용자: ↑↓로 바꾸기). 저장된 순서에서 모르는 이름과 중복은 빼고, 빠진 요소는 처음 순서의 앞 요소 바로 뒤에 넣는다. */
+function normalizeOrder(saved,defaults){
+const order=[...new Set(Array.isArray(saved)?saved:[])].filter(id=>defaults.includes(id));
+if(!order.length) return defaults.slice();
+defaults.forEach((id,n)=>{
+if(!order.includes(id)) order.splice(n?order.indexOf(defaults[n-1])+1:0,0,id);
+});
+return order;
+}
+
+/* id를 보이는 그래프(shown) 기준으로 한 칸 위(-1)·아래(+1)로 옮긴 새 순서. 더 갈 곳이 없으면 그대로. */
+function moveInOrder(order,shown,id,step){
+const visible=order.filter(item=>shown.has(item));
+const neighbor=visible[visible.indexOf(id)+step];
+if(!visible.includes(id) || !neighbor) return order;
+const next=order.filter(item=>item!==id);
+next.splice(next.indexOf(neighbor)+(step>0?1:0),0,id);
+return next;
+}
+
 /* 관측 3시간 신적설(sd3, cm, 3·6·9… KST 시각)을 UTC binHours 구간으로 합친다. 구간에 관측 시각이 하나도 없으면 null. */
 function obsSnowBins(times,sd3,binHours){
 const size=binHours*HOUR_MS;
@@ -937,7 +962,7 @@ objects.set('verify/stations.json',sampleStationFit(now));
 return objects;
 }
 
-const api={GRID_MAGIC,DEM_MAGIC,BOX,FIELDS,DEFAULT_TIE_M,HOUR_MS,relativeHumidity,zoomWindow,panWindow,
+const api={GRID_MAGIC,DEM_MAGIC,BOX,FIELDS,DEFAULT_TIE_M,HOUR_MS,relativeHumidity,zoomWindow,panWindow,barsFrom,normalizeOrder,moveInOrder,
 parseGridHeader,parseDemHeader,bisectRight,distanceKm,insideGrid,selectPoint,pointRange,decodePoint,
 demOffset,readInt16,insideBox,windSpeed,windDirection,cycleTime,cycleKey,previousLeads,precipBars,extremeWindows,periodExtremes,ensembleExtremes,LAPSE_RATE,heightCorrection,correctedPair,shiftPeriods,chooseCycle,previousCycles,OPEN_METEO,openMeteoMetaUrl,openMeteoCycle,openMeteoUrl,openMeteoSeries,
 niceScale,rangeTicks,zoomRange,obsSeries,obsPrecipBins,obsSnowBins,wetBulb,stationPressure,snowWindows,snowDepth,accumulate,stationFit,fitWithGuest,encodeGrid,buildSample,SAMPLE_STATIONS};
