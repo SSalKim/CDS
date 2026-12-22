@@ -7037,6 +7037,8 @@ select option.unsupported-option{
   .radar-analysis-section{margin-top:-3px;padding-top:5px;}
   /* 접힌 '종료모델'은 글자 아래 여백이 있어 2px 더 붙여야 구분선이 가운데로 보인다. */
   .collapsible-model-section:has(> .model-button-list.hidden) + .radar-analysis-section{margin-top:-5px;}
+  /* 편집일기도처럼 위에 모델이 없으면 상자 둥근 모서리에 걸리지 않게 원래 간격을 쓴다. */
+  .radar-analysis-section:first-child{margin-top:0;padding-top:8px;}
 }
 
 /* 툴팁 공통 디자인: 흰 반투명 바탕, 검은 글자, 강조는 진한 파랑 */
