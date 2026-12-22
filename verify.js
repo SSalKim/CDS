@@ -253,7 +253,8 @@ return;
 }
 const models=activeModels([...new Set(history.flatMap(item=>Object.keys(item.ranks)))]);
 const width=Math.max(320,ui.bump.clientWidth||900);
-const left=40,right=86,top=16,row=24;
+// Room for the longest name at the end of its line: WeatherNext 3 is wider than KIM_GDAPS.
+const left=40,right=models.includes(V.GUEST)?104:86,top=16,row=24;
 const height=top+row*Math.max(models.length,1)+22;
 const step=history.length>1?(width-left-right)/(history.length-1):0;
 const x=k=>left+(history.length>1?k*step:(width-left-right)/2);
