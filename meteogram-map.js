@@ -104,7 +104,8 @@ const room=small?{width:global.innerWidth-24,height:global.innerHeight-76}:{widt
 const ratio=projection(box,1).height;
 view=projection(box,Math.round(Math.max(240,Math.min(room.width,room.height/ratio))));
 const zoom=`scale(${(view.scale/data.units_per_degree).toFixed(6)})`;
-marks=node('g');
+// 표시는 마우스가 움직일 때마다 새로 그린다. 눌린 대상이 되면 손이 조금만 흔들려도 클릭이 사라지므로 마우스를 받지 않는다.
+marks=node('g',{'pointer-events':'none'});
 const svg=node('svg',{class:'mg-map-svg',width:view.width,height:Math.round(view.height)},[
 node('g',{transform:zoom},[node('path',{class:'mg-map-far',d:data.neighbors}),node('path',{class:'mg-map-land',d:data.land}),node('path',{class:'mg-map-border',d:data.borders})]),
 node('g',{},options.stations().map(place=>node('circle',{class:'mg-map-dot',r:2.6,cx:view.x(place.lon).toFixed(1),cy:view.y(place.lat).toFixed(1)}))),marks]);
