@@ -1828,7 +1828,7 @@ info.title=panel.label;
 
 let track=document.createElement('div');
 track.className='compare-track';
-track.style.gridTemplateColumns=`repeat(${count}, minmax(4px, 1fr))`;
+track.style.gridTemplateColumns=`repeat(${count}, minmax(0, 1fr))`;
 
 for(let i=0;i<count;i++){
 let fh=currentForecastList[i] ?? 0;
