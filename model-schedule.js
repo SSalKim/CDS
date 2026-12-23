@@ -42,7 +42,7 @@ const SCHEDULE=[
 {model:'ICON',id:'icon',runs:[
 [0,'000~180','self','02:45','03:25'],[6,'000~120','self','08:45','09:20'],
 [12,'000~180','self','14:45','15:35'],[18,'000~120','self','20:45','21:15']]},
-// WeatherNext 3은 로그인이 확인된 사람에게만 보인다(private-access.js). 비공개 서버는 올린 시각을 주지 않아 시각은 늘 예상이다.
+// WeatherNext 3은 로그인이 확인된 사람에게만 보인다(private-access.js). 시각도 비공개 서버의 목록에서 읽는다(memberTime).
 {model:'WN3',id:'weathernext',member:true,runs:[[0,'006~240','self','08:05','08:15'],[12,'006~240','self','20:05','20:15']]},
 {model:'KIM_RDAPS',status:'kim_rdps',kma:['KIMR1','kim_rdps_erly_asia_gph500_s{fh}_{run}.png'],runs:[
 [0,'000~120','kma','03:55','05:30'],[6,'000~072','kma','09:45','10:50'],
@@ -91,6 +91,31 @@ return [entry.start,entry.end];
 function setMeasured(windows){measured=windows&&typeof windows==='object'?windows:null;}
 function measuredActive(){return Boolean(measured&&Object.values(measured).some(entry=>entry?.samples>=MEASURED_MIN_SAMPLES));}
 
+// WeatherNext 3의 시각은 공개 기록에 없고 비공개 목록에만 있다. 그리는 중이면 last가, 12-24 전의 사이클은 둘 다 없다.
+function memberTime(cycleMs,kind){
+return Date.parse(global.CDSPublicCharts?.getPrivateTimes?.()?.[cycleText(cycleMs)]?.[kind]||'');
+}
+
+// 생산 쪽 기록과 같은 방법의 예상: 최근 2일 사이클의 시작·끝 중앙값, 5분 단위 올림.
+function memberWindow(cycle){
+if(!memberReady()) return null;
+const lags={first:[],last:[]};
+const latest=Math.floor(nowMs()/HOUR_MS)*HOUR_MS;
+for(let cycleMs=latest;cycleMs>=latest-2*DAY*MINUTE;cycleMs-=HOUR_MS){
+if(new Date(cycleMs).getUTCHours()!==cycle) continue;
+const first=memberTime(cycleMs,'first'),last=memberTime(cycleMs,'last');
+if(!Number.isFinite(first) || !Number.isFinite(last)) continue;
+lags.first.push((first-cycleMs)/MINUTE);
+lags.last.push((last-cycleMs)/MINUTE);
+}
+if(!lags.first.length) return null;
+return [lags.first,lags.last].map(list=>{
+list.sort((a,b)=>a-b);
+const middle=(list[Math.floor((list.length-1)/2)]+list[Math.floor(list.length/2)])/2;
+return clock(cycle*60+Math.ceil(Math.floor(middle)/5)*5);
+});
+}
+
 function windows(){
 const rows=[];
 for(const entry of SCHEDULE){
@@ -100,7 +125,7 @@ start:hour*60+entry.hourly.start,end:hour*60+entry.hourly.end,hourly:true});
 continue;
 }
 for(const [cycle,leads,source,start,end,checks={}] of entry.runs){
-const real=measuredWindow(source==='kma'?entry.status:entry.record||entry.id,cycle,leads,source);
+const real=entry.member?memberWindow(cycle):measuredWindow(source==='kma'?entry.status:entry.record||entry.id,cycle,leads,source);
 let from=minutes(real?real[0]:start),to=minutes(real?real[1]:end);
 if(to<from) to+=DAY;
 const kind=source==='self'?'public':'kma';
@@ -242,6 +267,11 @@ function leadTime(run,hour,ctx){
 if(run.source!=='self'){
 const entry=releaseEntry(run,ctx);
 const value=entry?Date.parse(hour===leadRange(run.leads)[0]?entry.first:entry.last):NaN;
+return Promise.resolve(Number.isFinite(value)?value:null);
+}
+if(run.member){
+const [first,last]=leadRange(run.leads);
+const value=hour===first?memberTime(run.cycleMs,'first'):hour===last?memberTime(run.cycleMs,'last'):NaN;
 return Promise.resolve(Number.isFinite(value)?value:null);
 }
 const store=global.CDSPublicCharts;

@@ -210,6 +210,8 @@ const privateBase=access?.base() || '';
 // 'off' 보이지 않음, 'loading', 'login' 다시 로그인 필요, 'ready', 'failed'.
 let privateState=privateBase && access.isMember()?'loading':'off';
 let privateRuns={};
+// 사이클마다 첫 일기도와 전부가 목록에 오른 시각({first,last}). 시간표가 쓴다.
+let privateTimes={};
 let privateReadAt=-Infinity;
 let lastManifest=null;
 let entries=new Map();
@@ -272,20 +274,22 @@ url:`${privateBase}weathernext/charts/${cycle}/${String(lead).padStart(3,'0')}_$
 async function loadPrivate(){
 if(!privateBase || Date.now()-privateReadAt<PRIVATE_POLL_MS) return false;
 privateReadAt=Date.now();
-let state,runs=privateRuns;
+let state,runs=privateRuns,times=privateTimes;
 try{
-const {cycles}=await access.request('charts/index.json',{timeout:5000});
+const {cycles,times:listed}=await access.request('charts/index.json',{timeout:5000});
 runs=Object.fromEntries(Object.entries(cycles || {}).filter(([cycle])=>parseCycle(cycle)));
+times=listed || {};
 state='ready';
 }catch(error){
 // 한 번 읽은 목록은 잠깐 못 읽어도 그대로 쓴다.
 if(!error.login && privateState==='ready') return false;
-if(error.login) runs={};
+if(error.login) runs=times={};
 state=!access.isMember()?'off':error.login?'login':'failed';
 }
 const stateChanged=state!==privateState;
 privateState=state;
 privateRuns=runs;
+privateTimes=times;
 const changed=replaceManifest(lastManifest);
 if(stateChanged && !changed) notifyChange();
 return changed;
@@ -634,7 +638,7 @@ return load();
 }
 
 return {isModel,usesSource,ukmoFullCatalog,ukmoCurrent,publicWindowCurrent,publicWindowExpired,isReplacementProduct,supportsReplacement,supportsProduct,supportsZeroAccumulation,hasPublishedCharts,resolveUrls,ecmwfExtension,koreaHiresState,resolveKoreaHires,replacementFallbacks,readyHours,readyCycles,
-isPrivateImageUrl,packedImage,getPrivateState:()=>privateState,
+isPrivateImageUrl,packedImage,getPrivateState:()=>privateState,getPrivateTimes:()=>privateTimes,
 getPrivateLoginUrl:back=>access.loginUrl(back),load,startPolling,stopPolling,getRevision:()=>revision,getStatus:()=>status,getSource:()=>source,getR2Base:()=>r2Origin};
 }
 

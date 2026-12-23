@@ -124,7 +124,7 @@ assert.match(schedule.runText(run,'KST'),/^ECMWF 0\.25° 12Z · \+252~360h · �
 assert.match(schedule.runText({...run,state:'done',realEnd:true,progress:undefined},'UTC'),/실제 19:01 시작 → 19:45 완료 \(UTC\)$/);
 assert.match(schedule.runText(dress(find(runs,'GFS',18,'000~360')),'KST'),/기본값 예상 06:40 → 08:15/);
 
-// Against a store: what is out, what runs, and a run without times (WeatherNext 3).
+// Against a store: what is out, what runs, and WeatherNext 3 with and without the times of its private list.
 (async()=>{
   const uploads={gfs:[...Array(29).keys()].map(index=>index*3),icon:[0,180],weathernext:[6,240]};
   context.CDSPublicCharts={getPrivateState:()=>'ready',getSource:()=>'r2',getR2Base:()=>'https://r2/',load:async()=>({ok:true}),
@@ -144,6 +144,22 @@ assert.match(schedule.runText(dress(find(runs,'GFS',18,'000~360')),'KST'),/기�
   assert.equal(state('ECMWF',6,'0.25°').state,'late');                                 // due 12:50, nothing there
   assert.equal(state('WN3',12).state,'next');
   const later=(await schedule.resolveStates(Date.UTC(2026,11,23,20,20))).states.find(item=>item.model==='WN3');
-  assert.deepEqual([later.state,later.realEnd],['done',false]);                        // its server gives no times
+  assert.deepEqual([later.state,later.realEnd],['done',false]);                        // drawn before the list had times
+  const times={'2026122312':{first:'2026-12-23T20:07:10+00:00',last:'2026-12-23T20:13:40+00:00'}};
+  context.CDSPublicCharts.getPrivateTimes=()=>times;
+  const wn3=async()=>(await schedule.resolveStates(Date.UTC(2026,11,23,20,20))).states.find(item=>item.model==='WN3');
+  const timed=await wn3();
+  assert.match(schedule.runText(timed,'KST'),/^WN3 12Z .* 실제 05:07 시작 → 05:13 완료 \(KST\)$/);
+  delete times['2026122312'].last;                                                      // still drawing: only the start is known
+  const drawing=await wn3();
+  assert.deepEqual([drawing.realStart,drawing.realEnd],[true,false]);
+
+  // Its estimate is the median of the last two days, rounded up to five minutes; older and unfinished runs do not count.
+  context.CDSPublicCharts.clockNow=()=>Date.UTC(2026,11,25,3);
+  const window=()=>{const row=find(schedule.windows(),'WN3',12,'006~240');return [clock(row.start),clock(row.end),row.measured].join();};
+  assert.equal(window(),'20:05,20:15,false');
+  Object.assign(times,{'2026122212':{first:'2026-12-22T23:00:00Z',last:'2026-12-22T23:30:00Z'},
+    '2026122312':{first:'2026-12-23T20:07:10Z',last:'2026-12-23T20:13:40Z'},'2026122412':{first:'2026-12-24T20:31:00Z',last:'2026-12-24T20:37:00Z'}});
+  assert.equal(window(),'20:20,20:25,true');
   console.log('model schedule ok');
 })().catch(error=>{console.error(error);process.exit(1);});
