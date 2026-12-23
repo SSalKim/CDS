@@ -4262,6 +4262,18 @@ body.radar-overlay-modal-open{
   cursor:pointer !important;
 }
 
+.timeline-step-arrow{
+  display:block;
+  width:18px;
+  height:18px;
+  margin:auto;
+  fill:none;
+  stroke:currentColor;
+  stroke-width:3;
+  stroke-linecap:round;
+  stroke-linejoin:round;
+}
+
 .timeline-playback-controls button:first-child{
   border-top-left-radius:8px !important;
   border-bottom-left-radius:8px !important;
@@ -6282,6 +6294,17 @@ select option.unsupported-option{
   animation:schedule-spin .9s linear infinite;
 }
 
+/* '대기'·'지연' 문구와 같은 색 */
+.schedule-spinner.is-due{
+  border-color:#ffe48a;
+  border-top-color:#c79400;
+}
+
+.schedule-spinner.is-late{
+  border-color:#ffc9c2;
+  border-top-color:#d4574a;
+}
+
 @keyframes schedule-spin{
   to{transform:rotate(360deg);}
 }
@@ -6332,6 +6355,27 @@ select option.unsupported-option{
 .schedule-grid thead strong{
   font-size:16px;
   font-weight:900;
+}
+
+.schedule-corner{
+  vertical-align:middle;
+}
+
+/* 지금 시각: 고른 시간대는 표의 시각과 같은 남색, 다른 쪽은 회색 */
+.schedule-clock{
+  display:flex;
+  flex-direction:column;
+  padding-left:8px;
+  color:#8b939d;
+  font-size:13px;
+  font-weight:700;
+  font-variant-numeric:tabular-nums;
+  line-height:1.4;
+  white-space:nowrap;
+}
+
+.schedule-clock .is-on{
+  color:#0f2f6b;
 }
 
 .schedule-scale{
@@ -6385,18 +6429,6 @@ select option.unsupported-option{
   color:var(--ink);
   font:inherit;
   text-align:left;
-  cursor:pointer;
-}
-
-.schedule-cell:hover{
-  background:#f6f7f8;
-}
-
-.schedule-cell:focus-visible,
-.schedule-cell.is-selected,
-.schedule-row:focus-visible{
-  outline:2px solid var(--ink);
-  outline-offset:-2px;
 }
 
 /* 채워지면 기상청, 테두리와 빗금이면 자체생산. 아직 안 나온 부분은 흐리게.
@@ -6435,7 +6467,7 @@ select option.unsupported-option{
 .schedule-seg.is-self > *,
 .schedule-span.is-self{
   border:1.5px solid var(--bar);
-  background:repeating-linear-gradient(135deg,var(--bar) 0 1px,transparent 1px 5px) var(--own);
+  background:repeating-linear-gradient(135deg,transparent 0 .35px,var(--bar) .35px 1.05px,transparent 1.05px 50%) 0 0/8px 8px var(--own);
 }
 
 .schedule-seg.is-self > b,
@@ -6482,14 +6514,29 @@ select option.unsupported-option{
   white-space:nowrap;
 }
 
+.schedule-line.is-done .schedule-reach,
 .schedule-line.is-live .schedule-reach{
   color:#0f2f6b;
+}
+
+.schedule-line.is-live .schedule-reach{
   font-weight:700;
 }
 
 .schedule-icon.is-done{
   color:#187a3c;
   font-weight:900;
+}
+
+/* 아직 시작 안 한 모델: 스피너와 같은 자리를 차지하는 작은 빈 동그라미 */
+.schedule-icon.is-next{
+  flex:none;
+  display:inline-block;
+  width:7px;
+  height:7px;
+  margin:0 2px;
+  border:1px solid #8b939d;
+  border-radius:50%;
 }
 
 .schedule-flag{
@@ -6576,11 +6623,7 @@ select option.unsupported-option{
   color:var(--ink);
   font:inherit;
   text-align:left;
-  cursor:pointer;
 }
-
-.schedule-row:hover{background:#f3f4f6;}
-.schedule-row.is-selected{background:#e2e6eb;}
 
 .schedule-track{
   position:relative;
@@ -6655,25 +6698,6 @@ select option.unsupported-option{
   transform:translateX(-50%);
 }
 
-/* 고른 칸 설명: 두 줄 자리를 늘 비워 둔다. */
-.schedule-detail{
-  display:flex;
-  flex-direction:column;
-  justify-content:center;
-  min-height:48px;
-  margin:0;
-  padding:6px 18px;
-  border-top:1px solid var(--ink);
-  font-size:12px;
-  font-weight:700;
-  line-height:1.5;
-}
-
-.schedule-detail.is-empty{
-  color:var(--muted);
-  font-weight:500;
-}
-
 /* 범례 */
 .schedule-legend{
   display:flex;
@@ -6681,7 +6705,7 @@ select option.unsupported-option{
   align-items:center;
   gap:5px 16px;
   padding:9px 18px 12px;
-  border-top:1px solid var(--rule);
+  border-top:1px solid var(--ink);
   color:#555555;
   font-size:11px;
 }
@@ -6698,15 +6722,18 @@ select option.unsupported-option{
   margin-left:auto;
 }
 
+/* 어느 시간대의 색도 아닌 회색 */
 .schedule-key{
+  --bar:#555d67;
+  --own:#d3d7dc;
   display:inline-block;
   width:18px;
   height:8px;
-  border:1.5px solid var(--c12-bar);
-  background:var(--c12-bar);
+  border:1.5px solid var(--bar);
+  background:var(--bar);
 }
 
-.schedule-key.is-self{background:repeating-linear-gradient(135deg,var(--c12-bar) 0 1px,transparent 1px 5px) var(--c12-own);}
+.schedule-key.is-self{background:repeating-linear-gradient(135deg,transparent 0 .35px,var(--bar) .35px 1.05px,transparent 1.05px 50%) 0 0/8px 8px var(--own);}
 
 @media (max-width: 700px){
   .schedule-dialog{
@@ -6753,8 +6780,13 @@ select option.unsupported-option{
     font-size:13px;
   }
 
-  .schedule-grid .schedule-count,
-  .schedule-grid .schedule-date{
+  .schedule-clock{
+    padding-left:1px;
+    font-size:9px;
+    letter-spacing:-.3px;
+  }
+
+  .schedule-grid .schedule-count{
     display:block;
     float:none;
     margin:0;
@@ -6801,12 +6833,6 @@ select option.unsupported-option{
     font-size:10px;
   }
 
-  .schedule-detail{
-    min-height:62px;
-    padding:6px 10px;
-    font-size:11px;
-  }
-
   .schedule-legend{
     gap:4px 12px;
     padding:8px 10px 10px;
@@ -6827,8 +6853,8 @@ select option.unsupported-option{
 .trend-controls[hidden]{display:none !important;}
 /* ECMWF 한반도 이미지 고르기: [● 기상청(0.25°) | ○ 고해상도(0.1°)] (예측경향 버튼과 같은 자리, 함께 나오지 않는다) */
 .ecmwf-source-option{gap:6px;}
-.ecmwf-source-option input{width:13px;height:13px;margin:0;accent-color:var(--blue);cursor:inherit;}
-.ecmwf-source-option:has(input:checked){color:var(--blue);}
+.ecmwf-source-option input{width:13px;height:13px;margin:0;accent-color:#0f2f6b;cursor:inherit;}
+.ecmwf-source-option:has(input:checked){color:#0f2f6b;}
 .ecmwf-source-option.is-disabled{color:#a3adba;cursor:default;background:transparent;}
 .trend-control-group{display:inline-flex;align-items:stretch;height:32px;border:1px solid #cfd8e3;border-radius:9px;background:#fff;}
 .trend-segment{display:inline-flex;align-items:center;justify-content:center;border:0;border-left:1px solid #cfd8e3;background:transparent;padding:0 10px;font-size:12px;font-weight:800;color:#475569;cursor:pointer;white-space:nowrap;}

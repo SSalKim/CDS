@@ -53,7 +53,7 @@ const SCHEDULE=[
 {model:'KIM_KLAPS',hourly:{leads:'000~012',source:'kma',start:15,end:20}}
 ];
 const SOURCE_LABEL={kma:'기상청',self:'자체생산'};
-const STATE_LABEL={done:'완료',live:'생산중',next:'예정',due:'대기',late:'지연',wait:'기상청 대기'};
+const STATE_LABEL={due:'대기',late:'지연'};
 const DAY=1440;
 const MINUTE=60000;
 const HOUR_MS=3600000;
@@ -435,9 +435,10 @@ return part;
 
 // ---------- 글 ----------
 const pad3=value=>String(value).padStart(3,'0');
-// "+054/144h": 나온 곳/끝. 아직 나온 것이 없으면 앞자리를 비운다.
-function leadText({reached,to}){
-return (reached===null?'–':'+'+pad3(reached))+'/'+pad3(to)+'h';
+// "+054/144h": 나온 곳/끝. 아직 나온 것이 없으면 +000, 확인 전이거나 어디까지 나왔는지 모르면 '–'.
+function leadText({run,reached,to}){
+const shown=reached??(!run.unchecked&&(run.pending||['next','wait'].includes(run.state))?0:null);
+return (shown===null?'–':'+'+pad3(shown))+'/'+pad3(to)+'h';
 }
 
 function runTimes(run,mode){
@@ -471,10 +472,11 @@ function currentMode(){
 try{return typeof timeMode==='string'&&timeMode==='UTC'?'UTC':'KST';}catch{return 'KST';}
 }
 
+// 시각 앞의 상태: ○ 시작 전 → 스피너 → ✓ 완료.
 function stateIcon(run){
 if(run.state==='done') return element('span','schedule-icon is-done','✓');
-if(['live','due','late'].includes(run.state)) return element('span','schedule-spinner');
-return null;
+if(['live','due','late'].includes(run.state)) return element('span','schedule-spinner is-'+run.state);
+return element('span','schedule-icon is-next');
 }
 
 // 늦은 모델도 기다리는 중이라 스피너를 그대로 두고, '대기'·'지연'은 시각 오른쪽에 붙인다.
@@ -491,12 +493,10 @@ node.append(element('span',run.realStart?'':'is-est',start),document.createTextN
 return node;
 }
 
-function cellButton(className,key,runs,mode,onSelect){
-const node=element('button',className);
-node.type='button';node.dataset.key=key;
+// 한 칸(표)·한 줄(시간축). 자세한 시각은 마우스를 올리면 나온다.
+function cellNode(className,runs,mode){
+const node=element('div',className);
 node.title=runs.map(run=>runText(run,mode)).join('\n');
-node.setAttribute('aria-label',runs.map(run=>`${runText(run,mode)}, ${STATE_LABEL[run.state]}`).join('; '));
-node.addEventListener('click',()=>onSelect(key));
 return node;
 }
 
@@ -534,11 +534,29 @@ return segment;
 return bar;
 }
 
-function renderGrid(container,view,mode,onSelect){
+// 표의 모델명 위 빈칸: 두 시간대의 지금 시각. 고른 쪽이 남색이다.
+function clockText(now,mode){
+const local=new Date(now+offsetFor(mode)*MINUTE);
+return [local.getUTCHours(),local.getUTCMinutes(),local.getUTCSeconds()].map(pad).join(':')+' '+mode;
+}
+
+function clockNode(mode){
+const node=element('div','schedule-clock');
+node.append(...['KST','UTC'].map(zone=>{
+const line=element('span',zone===mode?'is-on':'',clockText(nowMs(),zone));
+line.dataset.zone=zone;
+return line;
+}));
+return node;
+}
+
+function renderGrid(container,view,mode){
 const rows=visibleRows();
 const table=element('table','schedule-grid');
 const head=element('tr');
-head.append(element('td','schedule-corner'));
+const corner=element('td','schedule-corner');
+corner.append(clockNode(mode));
+head.append(corner);
 for(const cycleMs of view.cycles){
 const th=element('th','c'+pad(new Date(cycleMs).getUTCHours()));
 th.scope='col';
@@ -548,8 +566,7 @@ const tick=element('i','',hour===LEAD_MAX?hour+'h':String(hour));
 tick.style.left=percent(hour,LEAD_MAX);
 scale.append(tick);
 }
-th.append(element('span','schedule-count',countText(view,rows,cycleMs)),element('strong','',pad(new Date(cycleMs).getUTCHours())+'UTC'),
-element('span','schedule-date',cycleDate(cycleMs,mode)),scale);
+th.append(element('span','schedule-count',countText(view,rows,cycleMs)),element('strong','',pad(new Date(cycleMs).getUTCHours())+'UTC'),scale);
 head.append(th);
 }
 const thead=element('thead');
@@ -567,7 +584,7 @@ for(const cycleMs of view.cycles){
 const td=element('td','c'+pad(new Date(cycleMs).getUTCHours()));
 const parts=cellRuns(view.states,entry,cycleMs);
 if(parts.length){
-const cell=cellButton('schedule-cell',`${rowName(entry)}|${cycleMs}`,parts.map(part=>part.run),mode,onSelect);
+const cell=cellNode('schedule-cell',parts.map(part=>part.run),mode);
 cell.append(leadBar(parts));
 for(const part of parts){
 const line=element('span','schedule-line is-'+part.run.state);
@@ -609,7 +626,7 @@ return [{from:run.showStart,to:split,real:true},{from:split,to:end,real:false}].
 return [{from:run.showStart,to:end,real:false}];
 }
 
-function renderAxis(container,view,mode,now,onSelect){
+function renderAxis(container,view,mode,now){
 const rows=visibleRows();
 const [from,to]=axisRange(view.states,view.cycles);
 const at=ms=>percent(ms-from,to-from);
@@ -635,7 +652,7 @@ const lines=rows.map(entry=>({entry,parts:cellRuns(view.states,entry,cycleMs)}))
 .sort((a,b)=>a.parts[0].run.showStart-b.parts[0].run.showStart);
 for(const {entry,parts} of lines){
 const runs=parts.map(part=>part.run);
-const row=cellButton('schedule-row',`${rowName(entry)}|${cycleMs}`,runs,mode,onSelect);
+const row=cellNode('schedule-row',runs,mode);
 const track=element('span','schedule-track');
 let end=0;
 for(const run of runs){
@@ -683,7 +700,7 @@ dialog.setAttribute('aria-labelledby','scheduleTitle');
 let mode=currentMode();
 let tab='grid';
 try{if(localStorage.getItem(TAB_STORE)==='axis') tab='axis';}catch{}
-let states=null,cycles=null,selected=null;
+let states=null,cycles=null;
 
 const header=element('header','schedule-header');
 const title=element('h2','schedule-title','모델 표출 시간표');
@@ -712,43 +729,27 @@ close.onclick=()=>dialog.close();
 header.append(title,checking,tabs.box,modes.box,close,progress);
 
 const panel=element('div','schedule-panel');
-const detail=element('p','schedule-detail');
-detail.setAttribute('aria-live','polite');
 
 const legend=element('footer','schedule-legend');
 const key=(className,text)=>{const node=element('span','schedule-legend-group');node.append(element('i','schedule-key '+className),document.createTextNode(text));return node;};
 const hourly=SCHEDULE.find(entry=>entry.hourly);
 const keys=element('span','schedule-keys');
 keys.append(key('is-kma','기상청'),key('is-self','자체생산'));
-legend.append(element('span','',`${hourly.model}: 매시 ${hourly.hourly.start}~${hourly.hourly.end}분, +${hourly.hourly.leads}h`),keys);
+const note=element('span');
+note.append(element('strong','',hourly.model),` 매시 ${hourly.hourly.start}~${hourly.hourly.end}분, +${hourly.hourly.leads}h`);
+legend.append(note,keys);
 
-dialog.append(header,panel,detail,legend);
-
-const showDetail=()=>{
-let runs=[];
-for(const node of panel.querySelectorAll('[data-key]')){
-const own=node.dataset.key===selected;
-node.classList.toggle('is-selected',own);
-node.setAttribute('aria-pressed',String(own));
-if(own) runs=node.title.split('\n');
-}
-detail.classList.toggle('is-empty',!runs.length);
-detail.replaceChildren(...(runs.length?runs:['모델 칸을 누르면 자세한 내용이 여기에 나옵니다.']).map(text=>element('span','',text)));
-};
-const select=key=>{selected=selected===key?null:key;showDetail();};
+dialog.append(header,panel,legend);
 
 function render(){
 const now=nowMs();
 if(!states) cycles=columnCycles(now);
-const view={cycles,checking:!states,states:states||occurrences(now,cycles).map(run=>({...run,showStart:run.startMs,showEnd:run.endMs,state:'next'}))};
-const focused=panel.contains(document.activeElement)?document.activeElement.dataset.key:null;
+const view={cycles,checking:!states,states:states||occurrences(now,cycles).map(run=>({...run,showStart:run.startMs,showEnd:run.endMs,state:'next',unchecked:true}))};
 tabs.press(tab);modes.press(mode);
 dialog.classList.toggle('is-checking',view.checking);
 checking.hidden=progress.hidden=!view.checking;
-if(tab==='grid') renderGrid(panel,view,mode,select);
-else renderAxis(panel,view,mode,now,select);
-showDetail();
-if(focused) [...panel.querySelectorAll('[data-key]')].find(node=>node.dataset.key===focused)?.focus({preventScroll:true});
+if(tab==='grid') renderGrid(panel,view,mode);
+else renderAxis(panel,view,mode,now);
 }
 
 let busy=false;
@@ -765,7 +766,15 @@ if(dialog.open) render();
 }
 
 const timer=setInterval(()=>{if(dialog.open){render();refresh();}},60000);
-dialog.addEventListener('close',()=>{clearInterval(timer);dialog.remove();});
+// 시계는 초가 바뀌는 순간에 맞춰 글자만 바꾼다.
+let clockTimer=0;
+const tick=()=>{
+const now=nowMs();
+for(const line of panel.querySelectorAll('.schedule-clock [data-zone]')) line.textContent=clockText(now,line.dataset.zone);
+clockTimer=setTimeout(tick,1000-now%1000);
+};
+tick();
+dialog.addEventListener('close',()=>{clearInterval(timer);clearTimeout(clockTimer);dialog.remove();});
 dialog.addEventListener('click',event=>{if(event.target===dialog) dialog.close();});
 document.body.append(dialog);
 dialog.showModal();
@@ -782,5 +791,5 @@ node.onclick=open;
 return node;
 }
 
-global.CDSModelSchedule={button,open,windows,occurrences,resolveStates,followKma,columnCycles,cellRuns,leadText,runText,axisSegments,visibleRows,SCHEDULE,setMeasured,measuredActive};
+global.CDSModelSchedule={button,open,windows,occurrences,resolveStates,followKma,columnCycles,cellRuns,leadText,runText,axisSegments,visibleRows,clockText,SCHEDULE,setMeasured,measuredActive};
 })(window);

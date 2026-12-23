@@ -1203,13 +1203,19 @@ button.classList.toggle('is-playing',!!comparePlayTimer);
 
 }
 
+// 이전·다음: 글꼴의 꺾쇠(‹ ›)는 작아서 화살표를 직접 그린다.
+function setStepArrow(button,label,path){
+button.title=label;
+button.setAttribute('aria-label',label);
+button.innerHTML=`<svg class="timeline-step-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="${path}"/></svg>`;
+}
+
 function renderTimelinePlaybackControls(){
 
 let prev=document.createElement('button');
 prev.type='button';
 prev.className='timeline-step-button';
-prev.textContent='‹';
-prev.title='이전 이미지';
+setStepArrow(prev,'이전 이미지','M20 12H4M11 5l-7 7 7 7');
 prev.onclick=()=>moveTimelineSelection(-1);
 
 let play=document.createElement('button');
@@ -1223,8 +1229,7 @@ play.onclick=toggleTimelineAnimation;
 let next=document.createElement('button');
 next.type='button';
 next.className='timeline-step-button';
-next.textContent='›';
-next.title='다음 이미지';
+setStepArrow(next,'다음 이미지','M4 12h16M13 5l7 7-7 7');
 next.onclick=()=>moveTimelineSelection(1);
 
 let playback=document.createElement('div');
