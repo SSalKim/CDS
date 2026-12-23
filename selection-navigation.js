@@ -51,7 +51,7 @@ let left=Math.max(12,bounds?.left || 0);
 let right=Math.min(width-12,bounds?.right || width);
 let top=Math.max(12,bounds?.top || 0);
 let bottom=Math.min(innerHeight-12,bounds?.bottom || innerHeight);
-dialog.style.width=Math.min(maxWidth,width-32,Math.max(240,right-left-16))+'px';
+dialog.style.width=Math.min(typeof maxWidth==='function'?maxWidth():maxWidth,width-32,Math.max(240,right-left-16))+'px';
 let height=dialog.getBoundingClientRect().height;
 let x=Math.min(width-dialog.offsetWidth/2-12,Math.max(dialog.offsetWidth/2+12,(left+right)/2));
 let y=Math.min(innerHeight-height/2-12,Math.max(height/2+12,(top+bottom)/2));

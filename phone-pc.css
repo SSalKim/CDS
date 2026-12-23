@@ -1,0 +1,90 @@
+/* 휴대폰에서 PC 버전으로 볼 때만 읽는 배치(12-23 사용자). phone-view.js가 html에 phone-pc, 세로면 phone-pc-portrait를 붙인다.
+   세로는 폭 800px 화면이 휴대폰 폭(약 375px)에 들어가 글자가 절반으로 보이고 아래가 많이 비므로,
+   누르는 칸과 글자를 키우고 창을 폭에 맞춘다. 가로는 높이가 모자라므로 위쪽 여백만 줄인다. */
+
+/* ---------- 세로: 메인 ---------- */
+html.phone-pc-portrait .app-shell .sidebar{width:128px;min-width:128px;flex-basis:128px;}
+html.phone-pc-portrait .app-shell .menu-btn{height:44px;min-height:44px;font-size:16px;}
+html.phone-pc-portrait .app-shell .model-section-title{font-size:15px;}
+html.phone-pc-portrait .app-shell .view-mode-option{height:36px;min-height:36px;font-size:14px;}
+html.phone-pc-portrait .app-shell .model-cell{height:38px;min-height:38px;font-size:14px;}
+html.phone-pc-portrait .app-shell .radar-analysis-launcher,
+html.phone-pc-portrait .app-shell .typhoon-guidance-launcher,
+html.phone-pc-portrait .app-shell .meteogram-launcher{min-height:54px;font-size:14px;}
+html.phone-pc-portrait .app-shell .toolbar button:not(.time-mode),
+html.phone-pc-portrait .app-shell .toolbar select,
+html.phone-pc-portrait .app-shell .toolbar input[type=date]{height:42px !important;min-height:42px !important;font-size:15px !important;}
+html.phone-pc-portrait .app-shell .time-mode{height:21px;min-height:21px;font-size:12px;}
+html.phone-pc-portrait .app-shell .toolbar .main-datetime-group,
+html.phone-pc-portrait .app-shell .toolbar .run-shift-group,
+html.phone-pc-portrait .app-shell .toolbar .viewer-fit-control{height:auto;}
+html.phone-pc-portrait .app-shell .toolbar .toolbar-time-row{align-items:center;}
+html.phone-pc-portrait .app-shell .toolbar .run-shift-group{margin-top:0;margin-bottom:0;align-self:center;}
+html.phone-pc-portrait .app-shell .toolbar .viewer-fit-control .compare-fit-toggle{height:42px !important;min-height:42px !important;font-size:15px !important;}
+html.phone-pc-portrait .app-shell .toolbar #runDate{width:138px;}
+html.phone-pc-portrait .app-shell .toolbar #runHour{width:84px;}
+html.phone-pc-portrait .app-shell .toolbar .timeline-step-button,
+html.phone-pc-portrait .app-shell .toolbar .timeline-play-toggle,
+html.phone-pc-portrait .app-shell .toolbar .viewer-icon-button:not(.schedule-button){width:46px;}
+
+/* ---------- 세로: 레이더. 줄 바꿈과 창 배치는 태블릿과 같다(style.css, radar-analysis.js). ---------- */
+html.phone-pc-portrait .radar-controls-body{gap:6px;}
+html.phone-pc-portrait .radar-controls button,
+html.phone-pc-portrait .radar-controls select,
+html.phone-pc-portrait .radar-controls .radar-datetime-input,
+html.phone-pc-portrait .radar-controls .radar-datetime-picker-control,
+html.phone-pc-portrait .radar-controls .radar-check,
+html.phone-pc-portrait .radar-controls .radar-wind-control{height:38px !important;min-height:38px !important;font-size:14px !important;}
+html.phone-pc-portrait .radar-controls .radar-shift-controls,
+html.phone-pc-portrait .radar-controls .radar-inline-field{height:auto !important;}
+html.phone-pc-portrait .radar-controls .radar-inline-label{font-size:12px;}
+html.phone-pc-portrait .radar-pane-controls select{height:36px !important;min-height:36px !important;font-size:14px !important;line-height:normal !important;}
+
+/* ---------- 세로: 태풍 ---------- */
+html.phone-pc-portrait .typhoon-header select,
+html.phone-pc-portrait .typhoon-header .typhoon-fcst-toggle,
+html.phone-pc-portrait .typhoon-header .typhoon-fcst-option{height:42px;min-height:42px;font-size:15px;}
+html.phone-pc-portrait .typhoon-model-info-name,
+html.phone-pc-portrait .typhoon-model-info-description{font-size:14px;}
+html.phone-pc-portrait .typhoon-model-info-row{grid-template-columns:180px max-content;}
+
+/* ---------- 세로: 주간예보가이던스. 남는 높이는 그래프를 키우는 데 쓴다(meteogram.js). ---------- */
+html.phone-pc-portrait #meteogramApp .mg-opts{font-size:16px;line-height:36px;}
+html.phone-pc-portrait #meteogramApp .mg-group-name{font-size:14px;}
+html.phone-pc-portrait #meteogramApp .mg-check:not(.mg-radio) span::before{width:18px;height:18px;margin-bottom:-4px;}
+html.phone-pc-portrait #meteogramApp .mg-label,
+html.phone-pc-portrait #meteogramApp .mg-sub{font-size:13px;line-height:17px;}
+html.phone-pc-portrait #meteogramApp .mg-cell{height:42px;}
+html.phone-pc-portrait #meteogramApp .mg-cell:not(.mg-title){padding-left:12px;}
+html.phone-pc-portrait #meteogramApp .mg-title{padding-right:6px;}
+html.phone-pc-portrait #meteogramApp .mg-cell .mg-pick-value,
+html.phone-pc-portrait #meteogramApp .mg-cell>input{font-size:16px;line-height:22px;}
+html.phone-pc-portrait #meteogramApp .mg-day{font-size:14px;}
+html.phone-pc-portrait #meteogramApp .mg-hour{font-size:11.5px;}
+html.phone-pc-portrait #meteogramApp .mg-panel-title{font-size:14px;}
+html.phone-pc-portrait #meteogramApp .mg-ytick,
+html.phone-pc-portrait #meteogramApp .mg-barb-name{font-size:12px;}
+html.phone-pc-portrait #meteogramApp .mg-tooltip{font-size:13px;}
+html.phone-pc-portrait #meteogramApp .mg-tooltip thead th,
+html.phone-pc-portrait #meteogramApp .mg-tip-time small{font-size:12px;}
+
+/* ---------- 세로: 시간표·캡처·맞춤 방향 창. 화면이 절반으로 줄어 보이는 만큼 키운다. ---------- */
+html.phone-pc-portrait .schedule-dialog{zoom:1.25;width:calc(100% - 20px);max-height:calc(100% - 20px);}
+html.phone-pc-portrait .schedule-board td{padding-right:6px;padding-left:6px;}
+html.phone-pc-portrait .schedule-board-wrap{max-height:540px;}
+html.phone-pc-portrait .fit-direction-menu label{padding:14px 18px;font-size:20px;}
+html.phone-pc-portrait .fit-direction-menu input{width:22px;height:22px;}
+html.phone-pc-portrait .viewer-fit-control .viewer-fit-direction{width:42px;}
+html.phone-pc-portrait .selection-confirmation p{font-size:22px;}
+html.phone-pc-portrait .selection-confirmation-actions button{min-height:64px;min-width:130px;font-size:22px;}
+html.phone-pc-portrait .selection-confirmation-actions button svg{width:30px;height:30px;}
+html.phone-pc-portrait .capture-lens-toggle{font-size:22px;}
+html.phone-pc-portrait .capture-lens-toggle input{width:26px;height:26px;}
+
+/* ---------- 세로: 검증. 그래프 두 개를 위아래로 놓아 폭을 다 쓴다. ---------- */
+html.phone-pc-portrait .vf-two{display:block;}
+html.phone-pc-portrait .vf-two .vf-part+.vf-part{margin-top:28px;}
+
+/* ---------- 가로: 그림이 보이는 높이를 늘린다 ---------- */
+html.phone-pc:not(.phone-pc-portrait) .app-shell .toolbar{padding-top:4px;padding-bottom:4px;}
+html.phone-pc:not(.phone-pc-portrait) .app-shell .toolbar-left{gap:4px 10px !important;}

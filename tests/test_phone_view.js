@@ -21,15 +21,15 @@ test('the choice: PC stays, mobile rests for the day, never stays quiet',()=>{
   assert.equal(view.decide(today,tomorrow),'ask');
   assert.equal(view.decide('never',tomorrow),'mobile');
   assert.equal(view.decide('pc',tomorrow),'pc');
-  assert.ok(view.PC_WIDTH>760); // the widest phone layout is 760 px
+  assert.ok(view.PC_WIDTH>760 && view.PC_WIDTH_PORTRAIT>760); // the widest phone layout is 760 px
 });
 
-test('the PC version fits the screen width of the current direction, also on an iPhone that keeps its portrait width',()=>{
-  const width=(w,h,type,angle)=>view.screenWidth({screen:{width:w,height:h,orientation:type&&{type}},orientation:angle});
-  assert.equal(width(360,800,'portrait-primary',0),360);
-  assert.equal(width(800,360,'landscape-primary',90),800);
-  assert.equal(width(390,844,'landscape-primary',90),844);
-  assert.equal(width(390,844,undefined,-90),844);
+test('the PC version fits the screen of the current direction, also on an iPhone that keeps its portrait width',()=>{
+  const shape=(w,h,type,angle)=>view.screenShape({screen:{width:w,height:h,orientation:type&&{type}},orientation:angle});
+  assert.deepEqual(shape(360,800,'portrait-primary',0),{landscape:false,width:360});
+  assert.deepEqual(shape(800,360,'landscape-primary',90),{landscape:true,width:800});
+  assert.deepEqual(shape(390,844,'landscape-primary',90),{landscape:true,width:844});
+  assert.deepEqual(shape(390,844,undefined,-90),{landscape:true,width:844});
 });
 
 test('every viewer page reads the choice right after its viewport line',()=>{

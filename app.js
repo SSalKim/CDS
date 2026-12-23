@@ -38,7 +38,9 @@ let compareModels=[];
 let compareForecastHourMap=new Map();
 let comparePlayTimer=null;
 let compareFitToScreen=true;
-let singleFitToScreen=false;
+// 태블릿과 휴대폰의 PC 버전처럼 화면이 좁거나 손으로 쓰는 기기는 그림이 옆으로 잘리지 않게 처음부터 화면에 맞춘다.
+let singleFitToScreen=document.documentElement.classList.contains('phone-pc') ||
+window.matchMedia('(min-width:701px) and (max-width:1100px), (min-width:701px) and (pointer:coarse)').matches;
 let compareLayoutMode='auto';
 let compareManualLayout=null;
 let compareHoverIndex=null;

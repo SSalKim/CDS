@@ -1214,6 +1214,53 @@ function isRadarMobilePortrait(){
 return window.matchMedia('(max-width: 700px) and (orientation: portrait)').matches;
 }
 
+/* 창 배치: PC처럼 옆으로 긴 화면은 높이에 맞춘 기본 배치(큰 창 옆에 작은 창 두 개)를 그대로 쓰고(null),
+   그 배치가 화면 폭을 넘으면(태블릿, 세로 화면) 모든 창이 한 화면에 들어오는 배치 중 그림이 가장 큰 것을 고른다.
+   grid: 같은 크기로 줄 맞춤, lead: 첫 창을 폭 전체로, side: 기본 배치에서 크기만 줄임. */
+function fitRadarPanes({count,width,height,header}){
+const gap=8,frameWidth=RADAR_IMAGE_WIDTH_MARGIN+2,frameHeight=header+RADAR_IMAGE_HEIGHT_MARGIN+2;
+const side=count>2,large=side?count-2:count;
+const full=height-frameHeight,half=Math.max(RADAR_MIN_IMAGE_SIZE,(height-gap)/2-frameHeight);
+const cell=size=>Math.max(RADAR_MIN_IMAGE_SIZE,size)+frameWidth;
+if(large*cell(full)+(side?cell(half):0)+gap*(large+(side?1:0)-1)<=width) return null;
+const byWidth=(columns,space=width)=>(space-gap*(columns-1))/columns-frameWidth;
+const options=[];
+for(const columns of count>1?[1,2]:[1]){
+const rows=Math.ceil(count/columns);
+const size=Math.min(byWidth(columns),(height-gap*(rows-1))/rows-frameHeight);
+options.push({layout:'grid',columns,sizes:Array(count).fill(size)});
+}
+if(count===3 && byWidth(1)+byWidth(2)+2*frameHeight+gap<=height){
+options.push({layout:'lead',columns:2,sizes:[byWidth(1),byWidth(2),byWidth(2)]});
+}
+if(side){
+const size=Math.min(full,(width-cell(half)-gap*large)/large-frameWidth);
+if(size>=half) options.push({layout:'side',columns:0,sizes:[...Array(large).fill(size),half,half]});
+}
+const area=option=>option.sizes.reduce((sum,size)=>sum+size*size,0);
+const best=options.filter(option=>option.sizes.every(size=>size>=RADAR_MIN_IMAGE_SIZE)).sort((a,b)=>area(b)-area(a))[0];
+if(best) return best;
+// 한 화면에 다 넣으면 너무 작아지는 낮은 화면: 폭에 맞추고 아래로 스크롤한다(16px은 스크롤 막대 자리).
+const columns=count>1 && byWidth(2,width-16)>=RADAR_MIN_IMAGE_SIZE?2:1;
+return {layout:'grid',columns,sizes:Array(count).fill(Math.min(byWidth(columns,width-16),Math.max(RADAR_MIN_IMAGE_SIZE,full)))};
+}
+
+/* 고른 배치를 창 격자에 적용하고, 창마다 그림 크기를 돌려준다(기본 배치면 null). */
+function applyRadarPaneFit(paneElements){
+const grid=radarState.paneGrid;
+if(!grid || !paneElements.length) return null;
+const header=Math.max(0,...paneElements.map(pane=>pane.querySelector('.radar-pane-header')?.getBoundingClientRect().height || 0));
+const fit=isRadarMobilePortrait() || !grid.offsetWidth || !grid.offsetHeight?null:
+fitRadarPanes({count:paneElements.length,width:grid.offsetWidth-14,height:grid.offsetHeight-13,header});
+grid.classList.toggle('is-fitted',!!fit && fit.layout!=='side');
+grid.classList.toggle('is-lead',fit?.layout==='lead');
+if(fit?.columns){
+const column=fit.sizes[fit.sizes.length-1]+RADAR_IMAGE_WIDTH_MARGIN+2;
+grid.style.setProperty('--radar-fit-columns',`repeat(${fit.columns},${Math.floor(column)}px)`);
+}
+return fit?.sizes || null;
+}
+
 function buildRadarUrl({pane,frameTime,size}){
 let {level1,level2,level3}=normalizeRadarPaneSelection(pane);
 let params={
@@ -1244,6 +1291,7 @@ return `${baseUrl}?${query.toString()}`;
 
 function updateRadarPaneSizes(){
 let paneElements=getRadarPaneElements();
+let fitted=applyRadarPaneFit(paneElements);
 let nextSizes=radarState.panes.map((pane,index)=>{
 let paneElement=paneElements[index];
 let header=paneElement?.querySelector('.radar-pane-header');
@@ -1251,7 +1299,10 @@ let paneRect=paneElement?.getBoundingClientRect();
 let headerRect=header?.getBoundingClientRect();
 let size=radarState.paneSizes[index];
 
-if(isRadarMobilePortrait() && paneRect?.width){
+if(fitted){
+size=Math.floor(fitted[index]);
+}
+else if(isRadarMobilePortrait() && paneRect?.width){
 size=paneRect.width-RADAR_IMAGE_WIDTH_MARGIN-2;
 }
 else if(paneRect?.height){
@@ -3785,6 +3836,8 @@ root.replaceChildren(page);
 radarState.timeline=timeline;
 radarState.timeLabel=timeLabel;
 radarState.paneGrid=paneGrid;
+// 도구 줄이 줄을 바꿔 창 자리의 높이가 달라져도 다시 맞춘다.
+if(window.ResizeObserver) new ResizeObserver(scheduleRadarSizeRefresh).observe(paneGrid);
 
 renderRadarTimeline();
 updateRadarTimeLabel();

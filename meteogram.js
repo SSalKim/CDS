@@ -1037,6 +1037,7 @@ const rightAxis=shown.some(element=>element.acc);
 const frame={width,left:compact?40:50,right:rightAxis?(compact?30:40):(compact?8:14),start:view.start,end:view.end};
 frame.x=time=>frame.left+(time-frame.start)/(frame.end-frame.start)*(frame.width-frame.left-frame.right);
 frame.time=x=>frame.start+(x-frame.left)/(frame.width-frame.left-frame.right)*(frame.end-frame.start);
+frame.plot=compact?92:plotHeight(shown,list,frame);
 state.frame=frame;
 state.visible=list;
 state.scales={};
@@ -1047,6 +1048,17 @@ svg.addEventListener('pointermove',onPointer);
 svg.addEventListener('pointerdown',onPointer);
 svg.addEventListener('pointerleave',event=>{if(event.pointerType==='mouse') hideTooltip();});
 });
+}
+
+/* 위아래로 긴 화면(세로로 든 휴대폰·태블릿, 큰 모니터)은 아래가 비므로, 그래프가 화면을 채우는 높이까지 키운다. */
+function plotHeight(shown,list,frame){
+const plots=shown.filter(element=>!element.barbsOnly).length;
+if(!plots) return 118;
+const barbs=shown.filter(element=>element.barbsOnly)
+.reduce((sum,element)=>sum+30+22*Math.max(1,list.filter(s=>s.role==='current' && hasData(element,s,frame)).length),0);
+const extremes=state.ext && state.extLayout==='stack' && shown.some(element=>element.extremes)?56:0;
+const room=window.innerHeight-ui.scroller.getBoundingClientRect().top-60-barbs-extremes;
+return Math.max(118,Math.min(220,Math.floor(room/plots-26)));
 }
 
 /* 그래프마다 제목 왼쪽(세로축 글자 위 빈자리)의 작은 ↑↓ 단추(12-22 사용자) */
@@ -1226,7 +1238,7 @@ return out+'</svg>';
 
 function panelSvg(element,list,frame,compact){
 const top=18;
-let plot=compact?92:118;
+let plot=frame.plot;
 const series=element.bars?list.filter(s=>s.role==='current'):list;
 let min=Infinity,max=-Infinity;
 const bars=new Map();

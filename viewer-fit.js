@@ -11,8 +11,11 @@ const phoneCompare=root.classList.contains('compare-images')&&typeof usesMobileC
 // 비율 기반 자동 배치(compare-auto-layout.js)는 칸 크기를 직접 정한다.
 const justified=root.classList.contains('justified-layout');
 // 상하와 자동은 높이 기준으로 그린다. 자동은 칸 폭도 넘지 않게 줄여 가로 스크롤바가 생기지 않는다.
-const heightFit=root.classList.contains('fit-screen')&&(axis==='height'||axis==='auto')&&!phoneCompare&&!justified;
+// 휴대폰에서 PC 버전으로 볼 때 그림 하나의 자동 맞춤은 폭을 채운다(가로로 들면 높이에 맞춘 그림이 너무 작다).
+const phonePcSingle=axis==='auto'&&root.classList.contains('single-images')&&document.documentElement.classList.contains('phone-pc');
+const heightFit=root.classList.contains('fit-screen')&&(axis==='height'||axis==='auto')&&!phoneCompare&&!justified&&!phonePcSingle;
 root.classList.toggle('fit-height',heightFit);
+root.classList.toggle('fit-width',root.classList.contains('fit-screen')&&root.classList.contains('single-images')&&!heightFit);
 if(!heightFit)return;
 const contain=axis==='auto';
 const cells=[...root.children].filter(cell=>cell.matches('.compare-image-item,.single-image-item'));
