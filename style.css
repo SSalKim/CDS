@@ -6155,10 +6155,10 @@ select option.unsupported-option{
   --ink:#111111;
   --muted:#777777;
   --rule:#dddddd;
-  --c00:#ffe98a;--c00-bar:#d9ad00;
-  --c06:#d3f2bd;--c06-bar:#5c9e38;
-  --c12:#cfe5ff;--c12-bar:#3b7fcc;
-  --c18:#ffd7e5;--c18-bar:#cf5a84;
+  --c00:#ffe98a;--c00-bar:#d9ad00;--c00-own:#ffdf66;
+  --c06:#d3f2bd;--c06-bar:#5c9e38;--c06-own:#aede8a;
+  --c12:#cfe5ff;--c12-bar:#3b7fcc;--c12-own:#a5ccfb;
+  --c18:#ffd7e5;--c18-bar:#cf5a84;--c18-own:#ffb0cb;
   position:fixed;
   inset:0;
   margin:auto;
@@ -6286,11 +6286,11 @@ select option.unsupported-option{
   to{transform:rotate(360deg);}
 }
 
-/* 자료시각 색: 막대(--bar)와 옅은 바탕(--tint) */
-.schedule-dialog .c00{--bar:var(--c00-bar);--tint:var(--c00);}
-.schedule-dialog .c06{--bar:var(--c06-bar);--tint:var(--c06);}
-.schedule-dialog .c12{--bar:var(--c12-bar);--tint:var(--c12);}
-.schedule-dialog .c18{--bar:var(--c18-bar);--tint:var(--c18);}
+/* 자료시각 색: 막대(--bar), 자체생산에서 이미 나온 부분(--own), 아직 안 나온 부분과 머리글의 옅은 바탕(--tint) */
+.schedule-dialog .c00{--bar:var(--c00-bar);--own:var(--c00-own);--tint:var(--c00);}
+.schedule-dialog .c06{--bar:var(--c06-bar);--own:var(--c06-own);--tint:var(--c06);}
+.schedule-dialog .c12{--bar:var(--c12-bar);--own:var(--c12-own);--tint:var(--c12);}
+.schedule-dialog .c18{--bar:var(--c18-bar);--own:var(--c18-own);--tint:var(--c18);}
 
 .schedule-count{
   float:right;
@@ -6435,6 +6435,11 @@ select option.unsupported-option{
 .schedule-seg.is-self > *,
 .schedule-span.is-self{
   border:1.5px solid var(--bar);
+  background:var(--own);
+}
+
+.schedule-seg.is-self > b,
+.schedule-span.is-self.is-ahead{
   background:var(--tint);
 }
 
@@ -6692,7 +6697,7 @@ select option.unsupported-option{
   background:var(--c12-bar);
 }
 
-.schedule-key.is-self{background:var(--c12);}
+.schedule-key.is-self{background:var(--c12-own);}
 .schedule-key.is-ahead{opacity:.45;}
 .schedule-key.is-none{border-color:#e9ebee;background:#e9ebee;}
 
