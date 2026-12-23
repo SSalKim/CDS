@@ -1696,7 +1696,7 @@ const head=columns.map(column=>`<th>${column.head}</th>`).join('')+(extra?'<th c
 const units=columns.map(column=>`<th class="mg-tip-unit">${column.element.tip||''}</th>`).join('')+(extra?'<th class="mg-tip-unit mg-ext-min">℃</th><th class="mg-tip-unit mg-ext-max">℃</th>':'');
 // 별표 안내는 별표가 없는 시각에도 늘 적는다(12-23 사용자: 시각을 옮길 때마다 깜빡이지 않게).
 // 시각과 별표 안내는 모델 이름 열 위의 빈 두 칸(항목 줄, 단위 줄)에 넣어 표를 한 줄 줄인다(12-24 사용자).
-ui.tooltip.innerHTML=`<table><thead><tr><th class="mg-tip-time">${formatKst(time)}</th>${head}</tr><tr><th class="mg-tip-note"><span>*(별표): 선형보간에 따른 내삽값</span></th>${units}</tr></thead><tbody>${rows}</tbody></table>`;
+ui.tooltip.innerHTML=`<table><thead><tr><th class="mg-tip-time">${formatKst(time)}</th>${head}</tr><tr><th class="mg-tip-note">별표(*): 내삽값</th>${units}</tr></thead><tbody>${rows}</tbody></table>`;
 ui.tooltip.hidden=false;
 // 툴팁은 스크롤하는 그래프 창 안에 있으므로 스크롤한 만큼 더해 위치를 잡는다.
 const scroller=ui.scroller;

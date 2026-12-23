@@ -281,7 +281,7 @@ test('value table label: cycle hour and lead, a star when the lead is interpolat
   assert.equal(core.leadLabel(cycle,base+240*H,false,range),'00Z'); // past the model's last lead
   assert.equal(core.leadLabel(cycle,base+3*H,false,range),'00Z'); // before its first lead
   const page=fs.readFileSync(path.join(__dirname,'..','meteogram.js'),'utf8');
-  assert.match(page,/\*\(별표\): 선형보간에 따른 내삽값<\/span>/);
+  assert.match(page,/별표\(\*\): 내삽값<\/th>/);
 });
 
 test('snow follows the charts: KMA display windows from the cutover cycle, 3 h-equivalent before it',()=>{
@@ -503,7 +503,7 @@ test('value table: blank where nothing is observed or forecast yet, a dash only 
   assert.deepEqual([-1,0,100,168,169,240].map(h=>core.emptyText(0,168*H,h*H)),['','-','-','-','','']);
   const page=fs.readFileSync(path.join(__dirname,'..','meteogram.js'),'utf8');
   const tip=page.slice(page.indexOf('function showTooltip'),page.indexOf('function hideTooltip'));
-  assert.match(tip,/<th class="mg-tip-time">\$\{formatKst\(time\)\}<\/th>\$\{head\}.*<th class="mg-tip-note"><span>\*\(별표\)[^$]*\$\{units\}/);  // time and the note (always there) above the model names
+  assert.match(tip,/<th class="mg-tip-time">\$\{formatKst\(time\)\}<\/th>\$\{head\}.*<th class="mg-tip-note">별표\(\*\)[^$]*\$\{units\}/);  // time and the note (always there) above the model names
   assert.doesNotMatch(tip,/mg-lead-between/);
   assert.match(tip,/mg-tip-unit mg-ext-min">℃.*mg-tip-unit mg-ext-max">℃/);
 });
