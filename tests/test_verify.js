@@ -134,6 +134,26 @@ test('upper air is compared with WeatherNext 3 from its first ranked day, variab
   assert.equal(core.leadCurve(on.leads,'t850','rmse').gfs[0].value,1);
 });
 
+test('the lead curve has WeatherNext 3 aloft from its first scores, before any ranked day',()=>{
+  const cell=value=>[1,value,value*value,Math.abs(value)];
+  const summary={models:['gfs'],
+    days:[{date:'20261221',ranked:['z500'],sums:{z500:{gfs:cell(9)}}},
+      {date:'20261222',ranked:[],sums:{z500:{gfs:cell(9)}},guests:{weathernext:{ranked:[],contingency:{},sums:{z500:{gfs:cell(7),weathernext:cell(5)}}}}}],
+    leads:{sums:{z500:{gfs:{12:cell(9),24:cell(9)}},t850:{gfs:{12:cell(1)}}}},
+    guests:{weathernext:{from:'20261221',leads:{sums:{z500:{gfs:{12:cell(7)},weathernext:{12:cell(5)}}}}}}};
+  const on=core.withGuest(summary,'weathernext');
+  const curve=core.leadCurve(on.leads,'z500','rmse');
+  assert.deepEqual([curve.weathernext.map(p=>p.value),curve.gfs.map(p=>p.value)],[[5],[7]]);
+  assert.equal(core.leadCurve(on.leads,'t850','rmse').gfs[0].value,1);
+  // Ranks and period sums still wait.
+  assert.deepEqual(on.days[1].sums.z500,{gfs:cell(9)});
+  assert.equal(core.guestUpperStart(summary,'weathernext','z500'),'20261222');
+  assert.equal(core.guestUpperStart(summary,'weathernext','t850'),null);
+  assert.equal(core.guestUpperStart(summary,'weathernext','t2m'),null);
+  summary.days[1].guests.weathernext.ranked=['z500'];
+  assert.equal(core.guestUpperStart(summary,'weathernext','z500'),null);
+});
+
 test('its first rank waits for its own first day, not for the other ranks',()=>{
   const day=(date,found)=>({date,ranked:['t2m'],missing:[],sums:{},...(found?{guests:{weathernext:{ranked:[],sums:{},contingency:{}}}}:{})});
   const on=core.withGuest({models:['gfs'],days:[day('20261221'),day('20261222',true)],guests:{weathernext:{}}},'weathernext');

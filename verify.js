@@ -420,6 +420,8 @@ chart.appendChild(group);
 chart.appendChild(svg('text',{x:left,y:10,class:'mg-unit'},categoricalStat?`${V.STAT_NAMES[state.leadStat]} (1 mm)`:`${V.STAT_NAMES[state.leadStat]} (${info.unit})`));
 ui.lead.appendChild(chart);
 ui.lead.appendChild(el('div',{className:'vf-key'},models.map(model=>el('span',{},[el('i',{style:`background:${(V.MODEL_INFO[model]||{}).color}`}),(V.MODEL_INFO[model]||{name:model}).name]))));
+const since=state.guest?V.guestUpperStart(state.source,V.GUEST,name):null;
+if(since) ui.lead.appendChild(el('p',{className:'vf-note',text:`WeatherNext 3의 고층 자료가 ${dateLabel(since)} 초기부터라 모든 모델을 그 뒤 사례만으로 비교했습니다. 아직 표본이 적습니다.`}));
 }
 
 function rankDays(){
@@ -437,7 +439,7 @@ const rows=[
 ['순위',`초기일마다 1~${rankDays()}일 예보를 합쳐 매김. 모든 모델이 검증된 날만 매겨서 ${rankDays()}~${rankDays()+1}일 늦음.`],
 ['리드타임',`모든 모델을 같은 사례로 비교.${ends.length?` 먼저 끝나는 모델: ${ends.join(', ')}.`:''}`],
 ['누적 점수','순위와 같은 날만 합침. 칸에 마우스를 올리면 MAE와 표본 수(강수는 POD, FAR, FBI).'],
-['WeatherNext 3',state.guest?`점수는 이 모델도 있는 날만 합침(지상은 ${dateLabel((state.source.guests[V.GUEST]||{}).from||'')} 초기부터, 고층은 2026.12.23. 이후 자료부터이며 그 점수가 나오기 전에는 이 모델 없이 비교). 기온·이슬점은 지상 관측소용 예보(0.05°)라 고도 보정 없이 비교. 앙상블 평균이라 약한 비는 넓고 강한 비는 약하게 나옴. 원자료 Google DeepMind(CC BY 4.0), 일부 날짜는 <a href="https://open-meteo.com/" target="_blank" rel="noopener">Weather data by Open-Meteo.com</a>, 점수는 CDS가 계산.`:''],
+['WeatherNext 3',state.guest?`점수는 이 모델도 있는 날만 합침(지상은 ${dateLabel((state.source.guests[V.GUEST]||{}).from||'')} 초기부터, 고층은 2026.12.22. 12UTC 초기부터이며 순위와 누적 점수에는 ${rankDays()}일 예보까지 검증된 뒤부터 넣음). 기온·이슬점은 지상 관측소용 예보(0.05°)라 고도 보정 없이 비교. 앙상블 평균이라 약한 비는 넓고 강한 비는 약하게 나옴. 원자료 Google DeepMind(CC BY 4.0), 일부 날짜는 <a href="https://open-meteo.com/" target="_blank" rel="noopener">Weather data by Open-Meteo.com</a>, 점수는 CDS가 계산.`:''],
 ['갱신',updated?`${updated} KST`:'']
 ];
 ui.footer.innerHTML='<dl>'+rows.filter(row=>row[1]).map(([name,text])=>`<dt>${name}</dt><dd>${text}</dd>`).join('')+'</dl>';
