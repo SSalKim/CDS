@@ -617,18 +617,6 @@ if(leads[0]===0) return {leads,values};
 return {leads:[0,...leads],values:Object.fromEntries(Object.entries(values).map(([name,list])=>[name,list.length?[null,...list]:[]]))};
 }
 
-/* 고층은 00·12Z 사이클에만 있는 모델(WeatherNext 3)의 850 hPa 기온을 빌려 올, 가장 가까운 앞선 00·12Z 사이클. */
-function upperCycleBefore(cycle){
-return cycleKey(cycleTime(cycle)-(Number(cycle.slice(8))%12===0?12:6)*HOUR_MS);
-}
-
-/* 다른 사이클의 값(otherLeads, values)을 같은 시각끼리 이 사이클의 리드에 맞춘다. 없는 시각은 null. */
-function borrowed(cycle,leads,other,otherLeads,values){
-const shift=Math.round((cycleTime(cycle)-cycleTime(other))/HOUR_MS);
-const at=new Map(otherLeads.map((lead,k)=>[lead-shift,values[k]]));
-return leads.map(lead=>at.get(lead)??null);
-}
-
 /* 겹쳐 볼 앞선 사이클: cycle보다 이른 사이클을 가까운 것부터 count개. */
 function previousCycles(modelRecord,cycle,count){
 return Object.keys((modelRecord && modelRecord.cycles)||{})
@@ -1015,7 +1003,7 @@ return objects;
 const api={GRID_MAGIC,DEM_MAGIC,BOX,FIELDS,DEFAULT_TIE_M,HOUR_MS,relativeHumidity,zoomWindow,panWindow,barsFrom,normalizeOrder,moveInOrder,
 parseGridHeader,parseDemHeader,bisectRight,distanceKm,insideGrid,selectPoint,pointRange,decodePoint,stationHeadPoint,
 demOffset,readInt16,insideBox,windSpeed,windDirection,cycleTime,cycleKey,previousLeads,precipBars,extremeWindows,PERIODS,periodExtremes,ensembleExtremes,leadsAround,emptyText,mix,leadLabel,LAPSE_RATE,heightCorrection,correctedPair,shiftPeriods,chooseCycle,previousCycles,fromHourZero,
-niceScale,rangeTicks,zoomRange,obsSeries,obsPrecipBins,obsSnowBins,wetBulb,stationPressure,snowWindows,upperCycleBefore,borrowed,snowDepth,kmaSnowWindow,KMA_SNOW_WINDOW_CUTOVER,accumulate,stationFit,fitWithGuest,encodeGrid,buildSample,SAMPLE_STATIONS};
+niceScale,rangeTicks,zoomRange,obsSeries,obsPrecipBins,obsSnowBins,wetBulb,stationPressure,snowWindows,snowDepth,kmaSnowWindow,KMA_SNOW_WINDOW_CUTOVER,accumulate,stationFit,fitWithGuest,encodeGrid,buildSample,SAMPLE_STATIONS};
 
 if(typeof module!=='undefined' && module.exports) module.exports=api;
 else global.MeteogramCore=api;
