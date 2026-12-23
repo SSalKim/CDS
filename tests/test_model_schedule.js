@@ -65,6 +65,12 @@ schedule.followKma(states,Date.UTC(2026,11,22,19,16));
 assert.equal(states[1].state,'live');
 assert.equal(states[1].showEnd-states[1].showStart,5*MIN);
 assert.equal(states[1].showStart,Date.UTC(2026,11,22,19,15));
+// With nothing out it waits ten minutes from there, then it is late (12-24, user).
+for(const [minute,state] of [[15,'due'],[25,'due'],[26,'late']]){
+  Object.assign(states[1],{pending:true,state:'late',showStart:states[1].startMs,showEnd:states[1].endMs});
+  schedule.followKma(states,Date.UTC(2026,11,22,19,minute));
+  assert.equal(states[1].state,state);
+}
 
 // Three columns: the last cycle whose charts have begun is in the middle, the finished one before it on the left (12-24, user).
 const hours=at=>Array.from(schedule.columnCycles(at),ms=>(ms-Date.UTC(2026,11,23))/3600000);
@@ -118,11 +124,13 @@ const spans=(item,moment)=>Array.from(schedule.axisSegments(item,moment),part=>[
 assert.deepEqual(spans(run,Date.UTC(2026,11,23,19,12)),['true,11','false,33']);
 assert.deepEqual(spans({...run,state:'next'},at),['false,44']);
 assert.deepEqual(spans({...run,state:'late'},Date.UTC(2026,11,23,20,1)),['true,60']);
+assert.deepEqual(spans({...run,state:'late',pending:true},Date.UTC(2026,11,23,20,1)),['false,60']);   // nothing out: never drawn as real
 
 // The line below the timetable.
 assert.match(schedule.runText(run,'KST'),/^ECMWF 0\.25° 12Z · \+252~360h · 자체생산 · 실제 04:01 시작 · \+276h까지 나옴 · 04:45 완료 예상 \(KST\)$/);
 assert.match(schedule.runText({...run,state:'done',realEnd:true,progress:undefined},'UTC'),/실제 19:01 시작 → 19:45 완료 \(UTC\)$/);
 assert.match(schedule.runText(dress(find(runs,'GFS',18,'000~360')),'KST'),/기본값 예상 06:40 → 08:15/);
+assert.match(schedule.runText(dress(find(runs,'GFS',18,'000~360'),{state:'due',pending:true}),'KST'),/대기 · 아직 나온 것 없음 · 기본값 예상 06:40 → 08:15/);
 
 // Against a store: what is out, what runs, and WeatherNext 3 with and without the times of its private list.
 (async()=>{
@@ -143,6 +151,12 @@ assert.match(schedule.runText(dress(find(runs,'GFS',18,'000~360')),'KST'),/기�
   assert.deepEqual([state('ECMWF',6,'0.1°').state,state('ECMWF',6,'0.1°').realStart],['done',true]);
   assert.equal(state('ECMWF',6,'0.25°').state,'late');                                 // due 12:50, nothing there
   assert.equal(state('WN3',12).state,'next');
+  // AIGFS 12Z has nothing: due from its expected start, late after ten minutes.
+  const aigfs=find(schedule.windows(),'AIGFS',12,'000~360').start*MIN+Date.UTC(2026,11,23);
+  for(const [minute,expected] of [[-1,'next'],[0,'due'],[10,'due'],[11,'late']]){
+    const run=(await schedule.resolveStates(aigfs+minute*MIN)).states.find(item=>item.model==='AIGFS'&&item.cycleMs===noon);
+    assert.equal(run.state,expected,'AIGFS '+minute);
+  }
   const later=(await schedule.resolveStates(Date.UTC(2026,11,23,20,20))).states.find(item=>item.model==='WN3');
   assert.deepEqual([later.state,later.realEnd],['done',false]);                        // drawn before the list had times
   const times={'2026122312':{first:'2026-12-23T20:07:10+00:00',last:'2026-12-23T20:13:40+00:00'}};

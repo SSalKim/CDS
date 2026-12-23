@@ -53,7 +53,7 @@ const SCHEDULE=[
 {model:'KIM_KLAPS',hourly:{leads:'000~012',source:'kma',start:15,end:20}}
 ];
 const SOURCE_LABEL={kma:'기상청',self:'자체생산'};
-const STATE_LABEL={done:'완료',live:'생산중',next:'예정',late:'지연',wait:'대기'};
+const STATE_LABEL={done:'완료',live:'생산중',next:'예정',due:'대기',late:'지연',wait:'기상청 대기'};
 const DAY=1440;
 const MINUTE=60000;
 const HOUR_MS=3600000;
@@ -63,6 +63,8 @@ const LATE_WINDOW=3*60;
 // 예상 종료가 지난 생산 중인 런은 리드가 계속 들어오는 동안 '생산중'으로 남고,
 // 이 시간 동안 새 리드가 없을 때에만 지연으로 본다.
 const STALL_MS=10*MINUTE;
+// 예상 시작이 지났는데 아무것도 안 나온 런은 이 시간까지 '대기', 넘으면 '지연'이다(12-24 사용자).
+const DUE_MS=10*MINUTE;
 const TAB_STORE='cds.schedule.tab';
 const PRODUCT={category:'asia',id:'gph500'};
 
@@ -307,6 +309,11 @@ const value=Date.parse(releaseEntry(run,ctx)?.latest_at||'');
 return Promise.resolve(Number.isFinite(value)?value:null);
 }
 
+// 아직 아무것도 안 나온 런(pending)의 상태.
+function pendingState(now,startMs){
+return now<startMs?'next':now-startMs<=DUE_MS?'due':'late';
+}
+
 async function resolveRun(run,now,ctx){
 const duration=run.endMs-run.startMs;
 const estimate={...run,showStart:run.startMs,showEnd:run.endMs,realStart:false,realEnd:false};
@@ -342,7 +349,7 @@ state='live';
 return {...estimate,state,showStart,showEnd,realStart:!!start,progress};
 }
 if(finished===false && started===false){
-return {...estimate,state:now>run.endMs?'late':'next'};
+return {...estimate,pending:true,state:pendingState(now,run.startMs)};
 }
 // 알 수 없음: 예상만 쓰며, 이 경우 지연이라고 표시하지 않는다.
 return {...estimate,state:now<run.startMs?'next':now<run.endMs?'live':'done'};
@@ -381,6 +388,8 @@ run.showStart=Math.max(run.showStart,kma.state==='late'?Math.max(kma.showEnd,now
 run.showEnd=Math.max(run.showEnd,run.showStart+duration);
 if(kma.state!=='done'){
 if(run.cycleMs<=now) run.state='wait';
+}else if(run.pending){
+run.state=pendingState(now,run.showStart);
 }else if(run.state==='late' && now<=run.showEnd){
 run.state=now<run.showStart?'next':'live';
 }
@@ -444,6 +453,7 @@ const basis=run.measured?'최근 2일 실측 예상':'기본값 예상';
 let body;
 if(run.state==='done') body=run.realEnd?`실제 ${run.realStart?start+' 시작 → ':''}${end} 완료`:`완료 · ${basis} ${start} → ${end}`;
 else if(run.state==='live') body=`${run.realStart?'실제':basis} ${start} 시작${reached} · ${end} 완료 예상`;
+else if(run.pending && ['due','late'].includes(run.state)) body=`${STATE_LABEL[run.state]} · 아직 나온 것 없음 · ${basis} ${start} → ${end}`;
 else if(run.state==='late') body=`지연${run.realStart?` · 실제 ${start} 시작`:''}${reached} · 예상 완료 ${end} 지남`;
 else body=`${run.state==='wait'?'기상청 자료 대기 · ':''}${basis} ${start} → ${end}`;
 return `${head} · ${body} (${mode})`;
@@ -463,9 +473,13 @@ try{return typeof timeMode==='string'&&timeMode==='UTC'?'UTC':'KST';}catch{retur
 
 function stateIcon(run){
 if(run.state==='done') return element('span','schedule-icon is-done','✓');
-if(run.state==='live') return element('span','schedule-spinner');
-if(run.state==='late') return element('span','schedule-icon is-late','지연');
+if(['live','due','late'].includes(run.state)) return element('span','schedule-spinner');
 return null;
+}
+
+// 늦은 모델도 기다리는 중이라 스피너를 그대로 두고, '대기'·'지연'은 시각 오른쪽에 붙인다.
+function flag(run){
+return ['due','late'].includes(run.state)?[element('span','schedule-flag is-'+run.state,STATE_LABEL[run.state])]:[];
 }
 
 // 시각: 실제는 남색 굵게, 예상은 회색.
@@ -561,7 +575,7 @@ const time=element('span','schedule-when');
 const icon=view.checking?null:stateIcon(part.run);
 if(icon) time.append(icon);
 time.append(timeNode(part.run,mode));
-line.append(time,element('span','schedule-reach',leadText(part)));
+line.append(time,...(view.checking?[]:flag(part.run)),element('span','schedule-reach',leadText(part)));
 cell.append(line);
 }
 td.append(cell);
@@ -582,9 +596,11 @@ return [hour(Math.min(...shown.map(run=>run.showStart))),hour(Math.max(...shown.
 }
 
 // 지금까지는 진하게, 그 뒤(예상)는 흐리게. 늦어지는 런은 끝을 모르므로 지금까지만 그린다.
+// 아직 아무것도 안 나온 런은 늦어도 흐리게 둔다.
 function axisSegments(run,now){
 const end=Math.max(run.showEnd,run.showStart+MINUTE);
 if(run.state==='done') return [{from:run.showStart,to:end,real:true}];
+if(run.pending) return [{from:run.showStart,to:Math.max(now,end),real:false}];
 if(run.state==='late') return [{from:run.showStart,to:Math.max(now,end),real:true}];
 if(run.state==='live'){
 const split=Math.min(Math.max(now,run.showStart),end);
@@ -634,11 +650,11 @@ end=Math.max(end,segment.to);
 const label=element('span','schedule-label');
 label.style.left=at(end);
 // 두 구간이면 진행 중인 쪽, 없으면 마지막 구간의 진행도를 적는다.
-const current=parts.find(part=>['live','late'].includes(part.run.state))||parts[parts.length-1];
+const current=parts.find(part=>['live','due','late'].includes(part.run.state))||parts[parts.length-1];
 const icon=view.checking?null:stateIcon(current.run);
 if(icon) label.append(icon);
 label.append(element('strong','',rowName(entry)),timeNode({...runs[runs.length-1],showStart:runs[0].showStart,realStart:runs[0].realStart},mode),
-element('span','schedule-reach',leadText(current)));
+...(view.checking?[]:flag(current.run)),element('span','schedule-reach',leadText(current)));
 track.append(label);
 row.append(track);
 band.append(row);
@@ -701,12 +717,10 @@ detail.setAttribute('aria-live','polite');
 
 const legend=element('footer','schedule-legend');
 const key=(className,text)=>{const node=element('span','schedule-legend-group');node.append(element('i','schedule-key '+className),document.createTextNode(text));return node;};
-const barNote=element('span');
-const noneKey=key('is-none','만들지 않는 예측시간');
 const hourly=SCHEDULE.find(entry=>entry.hourly);
-legend.append(key('is-kma','기상청'),key('is-self','자체생산'),key('is-kma is-ahead','아직 안 나온 부분'),noneKey,barNote,
-element('span','','굵은 시각은 실제, 회색은 예상(최근 2일 실측, 없으면 기본값)'),
-element('span','',`${hourly.model}: 매시 ${hourly.hourly.start}~${hourly.hourly.end}분, +${hourly.hourly.leads}h`));
+const keys=element('span','schedule-keys');
+keys.append(key('is-kma','기상청'),key('is-self','자체생산'));
+legend.append(element('span','',`${hourly.model}: 매시 ${hourly.hourly.start}~${hourly.hourly.end}분, +${hourly.hourly.leads}h`),keys);
 
 dialog.append(header,panel,detail,legend);
 
@@ -731,8 +745,6 @@ const focused=panel.contains(document.activeElement)?document.activeElement.data
 tabs.press(tab);modes.press(mode);
 dialog.classList.toggle('is-checking',view.checking);
 checking.hidden=progress.hidden=!view.checking;
-noneKey.hidden=tab!=='grid';
-barNote.textContent=tab==='grid'?'막대 길이: 예측시간 0~360h':'막대 길이: 나오는 데 걸리는 시간';
 if(tab==='grid') renderGrid(panel,view,mode,select);
 else renderAxis(panel,view,mode,now,select);
 showDetail();

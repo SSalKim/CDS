@@ -6399,7 +6399,7 @@ select option.unsupported-option{
   outline-offset:-2px;
 }
 
-/* 채워지면 기상청, 테두리와 옅은 바탕이면 자체생산. 아직 안 나온 부분은 흐리게.
+/* 채워지면 기상청, 테두리와 빗금이면 자체생산. 아직 안 나온 부분은 흐리게.
    회색 바탕은 그 모델이 만들지 않는 예측시간이다. */
 .schedule-lead{
   position:relative;
@@ -6435,12 +6435,12 @@ select option.unsupported-option{
 .schedule-seg.is-self > *,
 .schedule-span.is-self{
   border:1.5px solid var(--bar);
-  background:var(--own);
+  background:repeating-linear-gradient(135deg,var(--bar) 0 1px,transparent 1px 5px) var(--own);
 }
 
 .schedule-seg.is-self > b,
 .schedule-span.is-self.is-ahead{
-  background:var(--tint);
+  background-color:var(--tint);
 }
 
 .schedule-seg.is-self > i[style="width: 0%;"]{
@@ -6492,12 +6492,19 @@ select option.unsupported-option{
   font-weight:900;
 }
 
-.schedule-icon.is-late{
-  padding:0 3px;
-  background:#c8261b;
-  color:#ffffff;
+.schedule-flag{
+  padding:0 4px;
+  border-radius:3px;
+  background:#ffd9d4;
+  color:#a5281c;
   font-size:10px;
   font-weight:700;
+  white-space:nowrap;
+}
+
+.schedule-flag.is-due{
+  background:#fff0b0;
+  color:#735400;
 }
 
 .is-checking .schedule-panel{
@@ -6685,8 +6692,10 @@ select option.unsupported-option{
   gap:5px;
 }
 
-.schedule-legend-group[hidden]{
-  display:none;
+.schedule-keys{
+  display:inline-flex;
+  gap:14px;
+  margin-left:auto;
 }
 
 .schedule-key{
@@ -6697,9 +6706,7 @@ select option.unsupported-option{
   background:var(--c12-bar);
 }
 
-.schedule-key.is-self{background:var(--c12-own);}
-.schedule-key.is-ahead{opacity:.45;}
-.schedule-key.is-none{border-color:#e9ebee;background:#e9ebee;}
+.schedule-key.is-self{background:repeating-linear-gradient(135deg,var(--c12-bar) 0 1px,transparent 1px 5px) var(--c12-own);}
 
 @media (max-width: 700px){
   .schedule-dialog{
