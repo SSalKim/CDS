@@ -6155,10 +6155,10 @@ select option.unsupported-option{
   --ink:#111111;
   --muted:#777777;
   --rule:#dddddd;
-  --c00:#ffe98a;--c00-bar:#d9ad00;--c00-ink:#7a6000;
-  --c06:#d3f2bd;--c06-bar:#5c9e38;--c06-ink:#3a6d20;
-  --c12:#cfe5ff;--c12-bar:#3b7fcc;--c12-ink:#1d5799;
-  --c18:#ffd7e5;--c18-bar:#cf5a84;--c18-ink:#9b2f55;
+  --c00:#ffe98a;--c00-bar:#d9ad00;
+  --c06:#d3f2bd;--c06-bar:#5c9e38;
+  --c12:#cfe5ff;--c12-bar:#3b7fcc;
+  --c18:#ffd7e5;--c18-bar:#cf5a84;
   position:fixed;
   inset:0;
   margin:auto;
@@ -6179,22 +6179,6 @@ select option.unsupported-option{
   background:rgba(17,17,17,.35);
 }
 
-.schedule-dialog .mono,
-.schedule-board-time,
-.schedule-board-cycle,
-.schedule-board-leads,
-.schedule-axis-tick,
-.schedule-bar-tag,
-.schedule-now-label,
-.schedule-table-cycle,
-.schedule-table-leads,
-.schedule-table-time,
-.schedule-mark{
-  font-family:"Noto Sans KR","Malgun Gothic","Apple SD Gothic Neo",sans-serif;
-  font-variant-numeric:tabular-nums;
-  letter-spacing:0;
-}
-
 .schedule-header{
   position:sticky;
   top:0;
@@ -6209,6 +6193,7 @@ select option.unsupported-option{
 
 .schedule-title{
   margin-right:auto;
+  white-space:nowrap;
   font-size:18px;
   font-weight:900;
   letter-spacing:-.5px;
@@ -6221,6 +6206,7 @@ select option.unsupported-option{
 
 .schedule-mode button{
   height:26px;
+  white-space:nowrap;
   padding:0 10px;
   border:0;
   background:#ffffff;
@@ -6251,328 +6237,429 @@ select option.unsupported-option{
   color:#555555;
 }
 
-/* 보드 */
-.schedule-scroll-wrap{
-  position:relative;
+.schedule-dialog.is-checking .schedule-title{
+  margin-right:0;
 }
 
-.schedule-scroll{
-  overflow-x:auto;
-  scrollbar-width:thin;
-}
-
-.schedule-scroll-more{
-  display:none;
-}
-
-.schedule-board{
-  width:100%;
-  border-collapse:collapse;
-}
-
-.schedule-board td{
-  padding:7px 10px;
-  border-bottom:1px dotted #bbbbbb;
-  font-size:13px;
+/* 처음 열어 실제 자료를 확인하는 동안: 제목 옆 스피너와 머리글 아래 줄의 진행 막대. */
+.schedule-checking{
+  display:inline-flex;
+  align-items:center;
+  gap:6px;
+  margin-right:auto;
+  color:var(--muted);
+  font-size:11px;
   white-space:nowrap;
 }
 
-.schedule-board td:first-child{
-  padding-left:18px;
+.schedule-checking[hidden],
+.schedule-progress[hidden]{
+  display:none;
 }
 
-.schedule-board-state{
-  width:64px;
+.schedule-dialog.is-checking .schedule-header{
+  border-bottom-color:#dddddd;
 }
 
-.schedule-state{
+.schedule-progress{
+  position:absolute;
+  left:0;
+  bottom:-3px;
+  width:0;
+  height:3px;
+  background:var(--ink);
+  transition:width .2s;
+}
+
+.schedule-spinner{
+  flex:none;
   display:inline-block;
-  padding:1px 6px;
-  border:1px solid transparent;
+  width:11px;
+  height:11px;
+  border:2px solid #cfd5dc;
+  border-top-color:var(--ink);
+  border-radius:50%;
+  animation:schedule-spin .9s linear infinite;
+}
+
+@keyframes schedule-spin{
+  to{transform:rotate(360deg);}
+}
+
+/* 자료시각 색: 막대(--bar)와 옅은 바탕(--tint) */
+.schedule-dialog .c00{--bar:var(--c00-bar);--tint:var(--c00);}
+.schedule-dialog .c06{--bar:var(--c06-bar);--tint:var(--c06);}
+.schedule-dialog .c12{--bar:var(--c12-bar);--tint:var(--c12);}
+.schedule-dialog .c18{--bar:var(--c18-bar);--tint:var(--c18);}
+
+.schedule-count{
+  float:right;
   font-size:11px;
   font-weight:700;
-  font-style:normal;
-  line-height:1.4;
 }
 
-.schedule-state.is-live{
-  background:#f2c200;
-  color:var(--ink);
+.schedule-date{
+  margin-left:5px;
+  font-size:11px;
+  font-weight:500;
 }
 
-.schedule-state.is-next{
-  border-color:#bbbbbb;
-  color:var(--muted);
+/* 표: 모델 × 과거·현재·미래 */
+.schedule-grid{
+  width:100%;
+  table-layout:fixed;
+  border-collapse:separate;
+  border-spacing:0;
 }
 
-.schedule-state.is-late{
-  background:#c8261b;
-  color:#ffffff;
+.schedule-corner,
+.schedule-model{
+  width:132px;
 }
 
-.schedule-state.is-wait{
-  border-color:#bbbbbb;
-  border-style:dashed;
-  color:var(--muted);
+.schedule-grid thead th,
+.schedule-corner{
+  position:sticky;
+  top:58px;
+  z-index:3;
+  padding:7px 10px 4px;
+  border-bottom:1px solid var(--ink);
+  background:var(--tint,#ffffff);
+  text-align:left;
+  line-height:1.35;
 }
 
-.schedule-board-time{
-  font-size:15px;
-  font-weight:700;
-}
-
-.schedule-board-cycle .schedule-mark,
-.schedule-table-cycle .schedule-mark{
-  font-weight:700;
-}
-
-.schedule-mark{
-  padding:0 3px;
-  color:inherit;
-  background:linear-gradient(transparent 38%,var(--mark) 38%,var(--mark) 92%,transparent 92%);
-}
-
-.schedule-mark.c00{--mark:var(--c00);}
-.schedule-mark.c06{--mark:var(--c06);}
-.schedule-mark.c12{--mark:var(--c12);}
-.schedule-mark.c18{--mark:var(--c18);}
-
-.schedule-board-source,
-.schedule-board-leads,
-.schedule-table-source{
-  color:var(--muted);
-  font-size:12px;
-}
-
-.schedule-board-model{
+.schedule-grid thead strong{
+  font-size:16px;
   font-weight:900;
 }
 
-/* 생산 중인 런의 진행 정도: 실제 자료이므로 실제 시각과 같은 남색. */
-.schedule-board-leads.is-progress{
+.schedule-scale{
+  position:relative;
+  display:block;
+  height:13px;
+  margin-top:3px;
+  color:#444444;
+  font-size:10px;
+  font-weight:500;
+}
+
+.schedule-scale i{
+  position:absolute;
+  font-style:normal;
+  transform:translateX(-50%);
+}
+
+.schedule-scale i:first-child{transform:none;}
+.schedule-scale i:last-child{transform:translateX(-100%);}
+
+.schedule-grid tbody th,
+.schedule-grid tbody td{
+  border-bottom:1px solid var(--rule);
+}
+
+.schedule-grid tbody td{
+  height:1px; /* 칸 버튼이 줄 높이를 채우게 한다 */
+  padding:0;
+  border-left:1px solid #eceff2;
+}
+
+.schedule-model{
+  padding:5px 8px 5px 18px;
+  text-align:left;
+  font-size:13px;
+  font-weight:900;
+  line-height:1.3;
+}
+
+.schedule-cell{
+  display:flex;
+  flex-direction:column;
+  justify-content:center;
+  gap:3px;
+  width:100%;
+  height:100%;
+  padding:6px 10px;
+  border:0;
+  background:transparent;
+  color:var(--ink);
+  font:inherit;
+  text-align:left;
+  cursor:pointer;
+}
+
+.schedule-cell:hover{
+  background:#f6f7f8;
+}
+
+.schedule-cell:focus-visible,
+.schedule-cell.is-selected,
+.schedule-row:focus-visible{
+  outline:2px solid var(--ink);
+  outline-offset:-2px;
+}
+
+/* 채워지면 기상청, 테두리와 옅은 바탕이면 자체생산. 아직 안 나온 부분은 흐리게.
+   회색 바탕은 그 모델이 만들지 않는 예측시간이다. */
+.schedule-lead{
+  position:relative;
+  display:block;
+  height:10px;
+  background:#e9ebee;
+}
+
+.schedule-seg{
+  position:absolute;
+  top:0;
+  bottom:0;
+  background:#ffffff;
+}
+
+.schedule-seg > *{
+  position:absolute;
+  top:0;
+  bottom:0;
+  left:0;
+}
+
+.schedule-seg > b{
+  right:0;
+  opacity:.45;
+}
+
+.schedule-seg.is-kma > *,
+.schedule-span.is-kma{
+  background:var(--bar);
+}
+
+.schedule-seg.is-self > *,
+.schedule-span.is-self{
+  border:1.5px solid var(--bar);
+  background:var(--tint);
+}
+
+.schedule-seg.is-self > i[style="width: 0%;"]{
+  display:none;
+}
+
+.schedule-line{
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  justify-content:space-between;
+  gap:0 6px;
+  font-size:12px;
+  line-height:1.4;
+  font-variant-numeric:tabular-nums;
+}
+
+.schedule-when{
+  display:inline-flex;
+  align-items:center;
+  gap:5px;
+}
+
+.schedule-time{
+  color:#0f2f6b;
+  font-weight:700;
+  white-space:nowrap;
+}
+
+.schedule-time .is-est{
+  color:#5c5c5c;
+  font-weight:500;
+}
+
+.schedule-reach{
+  margin-left:auto;
+  color:var(--muted);
+  font-size:11px;
+  white-space:nowrap;
+}
+
+.schedule-line.is-live .schedule-reach{
   color:#0f2f6b;
   font-weight:700;
 }
 
-.schedule-board-remain{
-  width:100%;
-  padding-right:18px !important;
-  text-align:right;
-  color:#555555;
-  font-size:12px;
+.schedule-icon.is-done{
+  color:#187a3c;
+  font-weight:900;
 }
 
-.schedule-board tr.is-late .schedule-board-remain{
-  color:#c8261b;
-  font-weight:700;
-}
-
-/* 탭 */
-.schedule-tabs{
-  display:flex;
-  gap:18px;
-  padding:14px 18px 0;
-}
-
-.schedule-tabs button{
-  padding:0 0 4px;
-  border:0;
-  border-bottom:2px solid transparent;
-  background:transparent;
-  color:#999999;
-  font-size:13px;
-  font-weight:700;
-  cursor:pointer;
-}
-
-.schedule-tabs button[aria-selected="true"]{
-  border-bottom-color:var(--ink);
-  color:var(--ink);
-}
-
-.schedule-panel{
-  padding:12px 18px 4px;
-}
-
-.schedule-panel[hidden]{
-  display:none;
-}
-
-/* 타임라인 */
-.schedule-timeline{
-  --label:86px;
-  position:relative;
-}
-
-.schedule-axis,
-.schedule-lane{
-  display:grid;
-  grid-template-columns:var(--label) minmax(0,1fr);
-  align-items:center;
-}
-
-.schedule-axis{
-  height:16px;
-}
-
-.schedule-axis-track,
-.schedule-lane-track{
-  position:relative;
-  height:100%;
-}
-
-.schedule-axis-tick{
-  position:absolute;
-  top:0;
-  transform:translateX(-50%);
-  color:var(--muted);
+.schedule-icon.is-late{
+  padding:0 3px;
+  background:#c8261b;
+  color:#ffffff;
   font-size:10px;
-}
-
-
-.schedule-lane{
-  height:27px;
-}
-
-.schedule-lane-name{
-  overflow:hidden;
-  font-size:11px;
   font-weight:700;
-  white-space:nowrap;
-  text-overflow:ellipsis;
 }
 
-.schedule-lane-track{
-  border-bottom:1px solid #eeeeee;
+.is-checking .schedule-panel{
+  animation:schedule-pulse 1.2s ease-in-out infinite;
 }
 
-.schedule-bar{
+@keyframes schedule-pulse{
+  50%{opacity:.5;}
+}
+
+/* 시간축: 세 시간대를 이어진 한 축에 */
+.schedule-axis-scroll{
+  overflow-x:auto;
+  scrollbar-width:thin;
+}
+
+.schedule-axis-inner{
+  --label:236px;
+  position:relative;
+  min-width:860px;
+}
+
+.schedule-ticks{
+  position:relative;
+  height:22px;
+  margin:0 var(--label) 0 10px;
+}
+
+.schedule-ticks span{
   position:absolute;
-  top:14px;
-  height:8px;
-  min-width:3px;
+  top:3px;
+  color:var(--muted);
+  font-size:11px;
+  white-space:nowrap;
+  transform:translateX(-50%);
+}
+
+.schedule-band{
+  border-top:1px solid var(--ink);
+  padding-bottom:4px;
+}
+
+.schedule-band h3{
+  margin:0 0 2px;
+  padding:2px 10px;
+  background:var(--tint);
+  font-size:13px;
+  font-weight:900;
+}
+
+/* 옆으로 밀어도 시간대 이름은 왼쪽에 남는다. */
+.schedule-band h3 > span{
+  position:sticky;
+  left:10px;
+}
+
+.schedule-band h3 .schedule-count{
+  float:none;
+  margin-left:12px;
+}
+
+.schedule-row{
+  display:block;
+  width:100%;
+  height:17px;
   padding:0;
-  border:1.5px solid var(--bar,#111111);
-  border-radius:0;
-  background:var(--bar,#111111);
+  border:0;
+  background:transparent;
+  color:var(--ink);
+  font:inherit;
+  text-align:left;
   cursor:pointer;
 }
 
-.schedule-bar.is-self{
-  background:var(--tint,#ffffff);
+.schedule-row:hover{background:#f3f4f6;}
+.schedule-row.is-selected{background:#e2e6eb;}
+
+.schedule-track{
+  position:relative;
+  display:block;
+  height:100%;
+  margin:0 var(--label) 0 10px;
 }
 
-/* 실제(진하게), 최근 2일 실측 예상(연하게), 기본값 예상(연한 점선), 12-23 */
-.schedule-bar.is-measured,
-.schedule-bar.is-default{
+.schedule-span{
+  position:absolute;
+  top:4px;
+  height:9px;
+  min-width:3px;
+}
+
+.schedule-span.is-ahead{
   opacity:.45;
 }
 
-.schedule-bar.is-default{
-  border-style:dashed;
-  background:transparent;
-}
-
-.schedule-bar.c00{--bar:var(--c00-bar);--tint:var(--c00);}
-.schedule-bar.c06{--bar:var(--c06-bar);--tint:var(--c06);}
-.schedule-bar.c12{--bar:var(--c12-bar);--tint:var(--c12);}
-.schedule-bar.c18{--bar:var(--c18-bar);--tint:var(--c18);}
-
-.schedule-bar.is-hourly{
-  top:15px;
-  width:2px !important;
-  min-width:2px;
-  height:6px;
-  border:0;
-  background:#999999;
-}
-
-.schedule-bar:hover,
-.schedule-bar:focus-visible,
-.schedule-bar.is-selected{
-  outline:2px solid var(--ink);
-  outline-offset:1px;
-  z-index:2;
-}
-
-.schedule-bar-tag{
+.schedule-label{
   position:absolute;
-  top:2px;
-  font-size:9px;
-  font-weight:600;
-  line-height:1;
+  top:1px;
+  margin-left:3px;
+  display:inline-flex;
+  align-items:center;
+  gap:5px;
+  padding:0 3px;
+  font-size:11px;
+  line-height:15px;
+  font-variant-numeric:tabular-nums;
   white-space:nowrap;
-  pointer-events:none;
 }
 
-.schedule-bar-tag.c00{color:var(--c00-ink);}
-.schedule-bar-tag.c06{color:var(--c06-ink);}
-.schedule-bar-tag.c12{color:var(--c12-ink);}
-.schedule-bar-tag.c18{color:var(--c18-ink);}
+.schedule-label strong{
+  font-weight:800;
+}
 
-.schedule-bar-tag[hidden]{
-  display:none;
+.schedule-label .schedule-reach{
+  margin-left:0;
+  font-size:10.5px;
+}
+
+.schedule-label .schedule-spinner{
+  width:9px;
+  height:9px;
+}
+
+/* 현재 시각 선은 글자 위로 끊기지 않고 지나간다(12-24 사용자). */
+.schedule-now-track{
+  position:absolute;
+  z-index:1;
+  inset:0 var(--label) 0 10px;
+  pointer-events:none;
 }
 
 .schedule-now{
   position:absolute;
   top:0;
   bottom:0;
-  left:calc(var(--label) + (100% - var(--label)) * var(--now,0));
-  width:0;
   border-left:1px solid #d00000;
-  pointer-events:none;
-  z-index:3;
 }
 
-.schedule-now-label{
+.schedule-now span{
   position:absolute;
-  top:-1px;
-  left:4px;
-  padding:0 2px;
-  background:#ffffff;
-  color:#d00000;
-  font-size:10px;
-  font-weight:600;
-}
-
-.schedule-detail{
-  min-height:18px;
-  margin-top:10px;
-  font-size:12px;
-  font-weight:700;
-}
-
-/* 표 */
-.schedule-table{
-  width:100%;
-  border-collapse:collapse;
-  font-size:13px;
-}
-
-.schedule-table th,
-.schedule-table td{
-  padding:6px 10px;
-  border-bottom:1px dotted #bbbbbb;
-  text-align:left;
-  white-space:nowrap;
-}
-
-.schedule-table thead th{
-  border-bottom:1px solid var(--ink);
-  color:var(--muted);
+  top:3px;
+  left:0;
+  padding:0 4px;
+  background:#d00000;
+  color:#ffffff;
   font-size:11px;
   font-weight:700;
+  transform:translateX(-50%);
 }
 
-.schedule-table-model{
-  vertical-align:top;
-  font-weight:900;
+/* 고른 칸 설명: 두 줄 자리를 늘 비워 둔다. */
+.schedule-detail{
+  display:flex;
+  flex-direction:column;
+  justify-content:center;
+  min-height:48px;
+  margin:0;
+  padding:6px 18px;
+  border-top:1px solid var(--ink);
+  font-size:12px;
+  font-weight:700;
+  line-height:1.5;
 }
 
-.schedule-table-time .schedule-state{
-  margin-left:8px;
-  font-family:"Noto Sans KR",sans-serif;
+.schedule-detail.is-empty{
+  color:var(--muted);
+  font-weight:500;
 }
 
 /* 범례 */
@@ -6580,9 +6667,8 @@ select option.unsupported-option{
   display:flex;
   flex-wrap:wrap;
   align-items:center;
-  gap:8px 18px;
-  margin-top:8px;
-  padding:10px 18px 14px;
+  gap:5px 16px;
+  padding:9px 18px 12px;
   border-top:1px solid var(--rule);
   color:#555555;
   font-size:11px;
@@ -6594,318 +6680,130 @@ select option.unsupported-option{
   gap:5px;
 }
 
-.schedule-legend-group .schedule-mark{
-  margin-right:3px;
-  font-size:11px;
+.schedule-legend-group[hidden]{
+  display:none;
 }
 
 .schedule-key{
   display:inline-block;
-  width:16px;
-  height:7px;
-  margin-left:6px;
-  border:1.5px solid var(--ink);
-  background:var(--ink);
+  width:18px;
+  height:8px;
+  border:1.5px solid var(--c12-bar);
+  background:var(--c12-bar);
 }
 
-.schedule-key:first-child{margin-left:0;}
-.schedule-key.is-self{background:#ffffff;}
-.schedule-key.is-measured,
-.schedule-key.is-default{opacity:.45;}
-.schedule-key.is-default{border-style:dashed;background:transparent;}
-
-.schedule-legend-note{
-  margin-left:auto;
-}
+.schedule-key.is-self{background:var(--c12);}
+.schedule-key.is-ahead{opacity:.45;}
+.schedule-key.is-none{border-color:#e9ebee;background:#e9ebee;}
 
 @media (max-width: 700px){
   .schedule-dialog{
     width:calc(100% - 12px);
+    max-width:none;
     max-height:calc(100dvh - 12px);
   }
 
   .schedule-header{
-    gap:10px;
-    padding:10px 8px 9px 12px;
+    gap:7px;
+    padding:10px 4px 9px 10px;
   }
 
   .schedule-title{
-    font-size:16px;
+    font-size:15px;
+    white-space:nowrap;
+  }
+
+  .schedule-checking > span:last-child{
+    position:absolute;
+    width:1px;
+    height:1px;
+    overflow:hidden;
+    clip-path:inset(50%);
   }
 
   .schedule-mode button{
     height:28px;
-    padding:0 9px;
+    padding:0 7px;
   }
 
-  .schedule-board td{
-    padding:7px 6px;
-    font-size:12px;
+  .schedule-corner,
+  .schedule-model{
+    width:66px;
   }
 
-  .schedule-board td:first-child{
-    padding-left:12px;
+  .schedule-grid thead th,
+  .schedule-corner{
+    top:52px;
+    padding:5px 5px 3px;
   }
 
-  .schedule-board-state{
-    width:auto;
+  .schedule-grid thead strong{
+    font-size:13px;
   }
 
-  .schedule-board-time{
-    font-size:13px !important;
+  .schedule-grid .schedule-count,
+  .schedule-grid .schedule-date{
+    display:block;
+    float:none;
+    margin:0;
+    font-size:10px;
+    white-space:nowrap;
   }
 
-  .schedule-board-remain{
-    padding-right:12px !important;
+  .schedule-grid .schedule-count{
+    min-height:14px;
   }
 
-  /* 화면보다 넓은 내용은 가로로 스크롤되며, 흐림 효과와 ▶로 더 있음을 알린다. */
-  .schedule-scroll-wrap.has-more-right::after{
-    content:"";
-    position:absolute;
-    top:0;
-    right:0;
-    bottom:0;
-    width:36px;
-    background:linear-gradient(to right,rgba(255,255,255,0),#ffffff 85%);
-    pointer-events:none;
-  }
-
-  .schedule-scroll-wrap.has-more-right > .schedule-scroll-more{
-    position:absolute;
-    top:50%;
-    right:3px;
-    z-index:2;
-    display:flex;
-    align-items:center;
-    justify-content:center;
-    width:22px;
-    height:22px;
-    padding:0;
-    border:1px solid var(--ink);
-    background:#ffffff;
-    color:var(--ink);
+  .schedule-scale{
     font-size:9px;
-    transform:translateY(-50%);
-    cursor:pointer;
   }
 
-  .schedule-tabs{
-    padding:12px 12px 0;
+  .schedule-scale i:nth-child(2),
+  .schedule-scale i:nth-child(3){
+    display:none;
   }
 
-  .schedule-panel{
-    padding:10px 12px 4px;
+  .schedule-model{
+    padding:5px 2px 5px 6px;
+    font-size:11px;
+    letter-spacing:-.3px;
   }
 
-  .schedule-panel.schedule-scroll-wrap{
-    padding:10px 0 4px 12px;
+  .schedule-cell{
+    padding:5px;
   }
 
-  .schedule-timeline{
-    --label:68px;
+  .schedule-line{
+    gap:0;
+    font-size:11px;
+    line-height:1.3;
+    letter-spacing:-.2px;
   }
 
-  .schedule-lane-name{
+  .schedule-when{
+    flex-basis:100%;
+    gap:3px;
+  }
+
+  .schedule-reach{
     font-size:10px;
   }
 
-  .schedule-table{
+  .schedule-detail{
+    min-height:62px;
+    padding:6px 10px;
     font-size:11px;
   }
 
-  .schedule-table th,
-  .schedule-table td{
-    padding:6px 4px;
-  }
-
-  .schedule-table thead th{
-    font-size:10px;
-  }
-
-  .schedule-table-source{
-    font-size:10px !important;
-  }
-
-  .schedule-table-time .schedule-state{
-    margin-left:4px;
-    padding:0 3px;
-    font-size:9px;
-  }
-
-  .schedule-table-wrap ~ .schedule-scroll-more{
-    top:30px !important;
-  }
-
   .schedule-legend{
-    gap:6px 12px;
-    padding:10px 12px 12px;
+    gap:4px 12px;
+    padding:8px 10px 10px;
   }
-
-  .schedule-legend-note{
-    margin-left:0;
-  }
-}
-
-/* 시간표 필터, 실시간 보드 행 */
-.schedule-filters{
-  display:flex;
-  flex-wrap:wrap;
-  align-items:center;
-  gap:8px 14px;
-  padding:9px 18px;
-  border-bottom:1px solid var(--rule);
-  font-size:12px;
-}
-
-.schedule-select select{
-  height:26px;
-  padding:0 24px 0 8px;
-  border:1px solid var(--ink);
-  border-radius:0;
-  background:#ffffff;
-  color:var(--ink);
-  font-size:12px;
-  font-weight:700;
-}
-
-.schedule-cycles{
-  display:flex;
-  border:1px solid var(--ink);
-}
-
-.schedule-cycles button{
-  height:24px;
-  padding:0 9px;
-  border:0;
-  border-left:1px solid var(--ink);
-  background:#ffffff;
-  color:var(--ink);
-  font-size:11px;
-  font-weight:700;
-  cursor:pointer;
-}
-
-.schedule-cycles button:first-child{border-left:0;}
-.schedule-cycles button.c00{--mark:var(--c00);}
-.schedule-cycles button.c06{--mark:var(--c06);}
-.schedule-cycles button.c12{--mark:var(--c12);}
-.schedule-cycles button.c18{--mark:var(--c18);}
-
-.schedule-cycles button[aria-pressed="true"]{
-  background:var(--mark,var(--ink));
-  color:var(--ink);
-}
-
-.schedule-cycles button:not([class])[aria-pressed="true"]{
-  color:#ffffff;
-}
-
-/* 열 줄만 보이고 나머지는 스크롤된다. 위아래로 긴 화면은 남는 높이만큼 더 보인다. */
-.schedule-board-wrap{
-  max-height:max(351px,calc(100dvh - 590px));
-  overflow-y:auto;
-  scrollbar-width:auto;
-}
-
-.schedule-board td{
-  height:35px;
-}
-
-.schedule-board-empty{
-  padding:12px 18px !important;
-  color:var(--muted);
-  font-size:12px !important;
-}
-
-.schedule-board-time{
-  color:#0f2f6b;
-}
-
-.schedule-board-time .is-est{
-  color:#5c5c5c;
-  font-weight:500;
-}
-
-.schedule-state.is-done{
-  background:#9fdc7c;
-  color:var(--ink);
-}
-
-.schedule-board tr.is-done{
-  color:#555555;
-}
-
-.schedule-bar.is-dim,
-.schedule-bar-tag.is-dim{
-  opacity:.18;
-}
-
-.schedule-lane.is-dim .schedule-lane-name{
-  color:#bbbbbb;
-}
-
-@media (max-width: 700px){
-  .schedule-filters{
-    gap:8px 10px;
-    padding:8px 12px;
-  }
-
-  .schedule-filters{
-    flex-wrap:nowrap;
-  }
-
-  /* 모델 선택 상자는 사이클 버튼이 남긴 폭을 쓰므로 둘 다 한 줄에 들어간다. */
-  .schedule-select{
-    flex:1 1 0;
-    min-width:0;
-  }
-
-  .schedule-select select{
-    width:100%;
-    height:30px;
-  }
-
-  .schedule-cycles{
-    flex:none;
-  }
-
-  .schedule-cycles button{
-    height:28px;
-    padding:0 8px;
-  }
-
-  .schedule-board-wrap{
-    max-height:351px;
-  }
-}
-
-.schedule-board-loading{
-  display:flex;
-  flex-direction:column;
-  align-items:center;
-  justify-content:center;
-  gap:10px;
-  height:351px;
-  color:var(--muted);
-  font-size:12px;
-}
-
-.schedule-spinner{
-  width:26px;
-  height:26px;
-  border:3px solid #dddddd;
-  border-top-color:var(--ink);
-  border-radius:50%;
-  animation:schedule-spin .8s linear infinite;
-}
-
-@keyframes schedule-spin{
-  to{transform:rotate(360deg);}
 }
 
 @media (prefers-reduced-motion: reduce){
   .schedule-spinner{animation-duration:2.4s;}
+  .is-checking .schedule-panel{animation:none;}
 }
 
 
@@ -7205,82 +7103,6 @@ select option.unsupported-option{
   }
 }
 
-/* 시간표: 낮고 넓은 화면은 목록과 24시간 그림을 나란히 놓아 스크롤 없이 함께 본다. */
-@media (min-width:1100px) and (max-height:960px){
-  .schedule-dialog[open]{
-    display:grid;
-    grid-template-columns:minmax(0,1.12fr) minmax(0,1fr);
-    grid-template-rows:auto auto auto minmax(0,1fr) auto;
-    width:min(1320px,calc(100% - 24px));
-  }
-
-  .schedule-header,
-  .schedule-filters,
-  .schedule-legend{
-    grid-column:1 / -1;
-  }
-
-  .schedule-dialog > .schedule-scroll-wrap:not(.schedule-panel){
-    grid-column:1;
-    grid-row:3 / 5;
-    border-right:1px solid var(--rule);
-  }
-
-  .schedule-board td{
-    padding-right:6px;
-    padding-left:6px;
-  }
-
-  .schedule-tabs{
-    grid-column:2;
-    grid-row:3;
-  }
-
-  .schedule-panel{
-    grid-column:2;
-    grid-row:4;
-    min-width:0;
-  }
-
-  .schedule-legend{
-    grid-row:5;
-  }
-
-  .schedule-board-wrap{
-    max-height:max(280px,min(440px,calc(100dvh - 190px)));
-  }
-
-  .schedule-table-wrap{
-    max-height:max(250px,min(410px,calc(100dvh - 225px)));
-    overflow:auto;
-  }
-}
-
-/* 시간표: 휴대폰은 한 건을 두 줄로 적어 옆으로 밀지 않고 남은 시간까지 본다. */
-@media (max-width:700px){
-  .schedule-board tr:not(.is-loading){
-    display:grid;
-    grid-template-columns:52px 96px minmax(0,1fr) auto;
-    align-items:center;
-    padding:6px 12px;
-    border-bottom:1px dotted #bbbbbb;
-  }
-
-  .schedule-board tr:not(.is-loading) td{
-    height:auto;
-    padding:1px 0 !important;
-    border-bottom:0;
-  }
-
-  .schedule-board .schedule-board-state{grid-area:1 / 1 / 3 / 2;}
-  .schedule-board .schedule-board-time{grid-area:1 / 2;}
-  .schedule-board .schedule-board-model{grid-area:1 / 3;}
-  .schedule-board .schedule-board-cycle{grid-area:1 / 4;text-align:right;}
-  .schedule-board .schedule-board-source{grid-area:2 / 2;font-size:11px;}
-  .schedule-board .schedule-board-leads{grid-area:2 / 3;font-size:11px;}
-  .schedule-board .schedule-board-remain{grid-area:2 / 4;width:auto;font-size:11px;}
-}
-
 /* 좌우 맞춤: 그림 하나를 폭에 가득 채우고 세로는 스크롤한다(그림 칸이 보이는 그림과 같은 크기라 돋보기 자리도 맞는다). */
 @media (min-width:701px){
   .app-shell .chart-images.single-images.fit-screen.fit-width:not(:has(.nmsc-image-stack)),
@@ -7331,9 +7153,6 @@ select option.unsupported-option{
   .viewer-fit-control .viewer-fit-direction{width:38px;}
   .fit-direction-menu label{padding:11px 14px;font-size:14px;}
   .fit-direction-menu input{width:18px;height:18px;}
-  .schedule-mode button,
-  .schedule-cycles button{height:36px;padding:0 13px;font-size:13px;}
-  .schedule-select select{height:36px;font-size:14px;}
+  .schedule-mode button{height:36px;padding:0 13px;font-size:13px;}
   .schedule-close{width:44px;height:44px;}
-  .schedule-tabs button{padding:4px 6px 8px;font-size:15px;}
 }

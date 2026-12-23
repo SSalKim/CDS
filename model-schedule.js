@@ -21,9 +21,14 @@ const SCHEDULE=[
 [6,'000~069','self','11:35','12:10'],
 [12,'000~144','kma','18:05','19:00'],[12,'156~168','self','19:00','19:05',{after:'kma'}],
 [18,'000~069','self','23:35','00:15']]},
-{model:'ECMWF',id:'ecmwf',status:'ecmwf',kma:['ECMW','ecmw_lc40_asia_gph500_s{fh}_{run}.gif'],runs:[
+{model:'ECMWF',grid:'0.25°',id:'ecmwf',status:'ecmwf',kma:['ECMW','ecmw_lc40_asia_gph500_s{fh}_{run}.gif'],runs:[
 [0,'000~240','kma','05:55','07:00'],[0,'252~360','self','07:00','07:40',{after:'kma'}],[6,'000~144','self','12:30','12:55'],
 [12,'000~240','kma','18:00','19:00'],[12,'252~360','self','19:00','19:40',{after:'kma'}],[18,'000~144','self','00:30','00:50']]},
+// 한반도 0.1도는 0.25도와 따로 나온다. 06/18Z는 두 시간쯤 늦어 다음 시간대의 ICON 바로 앞까지 온다.
+// 기본값은 12-22..23 업로드 시각이고, 생산 쪽 기록은 생산 모델 이름(ecmwf01)으로 찾는다.
+{model:'ECMWF',grid:'0.1°',id:'ecmwf',record:'ecmwf01',product:{category:'hkor',id:'gph500'},runs:[
+[0,'000~360','self','05:50','07:40'],[6,'000~144','self','14:30','14:35'],
+[12,'000~360','self','18:10','19:40'],[18,'000~144','self','02:30','02:35']]},
 {model:'AIFS',id:'aifs',runs:[
 [0,'000~360','self','05:35','05:40'],[6,'000~360','self','11:35','11:40'],
 [12,'000~360','self','18:05','18:10'],[18,'000~360','self','23:30','23:35']]},
@@ -37,6 +42,8 @@ const SCHEDULE=[
 {model:'ICON',id:'icon',runs:[
 [0,'000~180','self','02:45','03:25'],[6,'000~120','self','08:45','09:20'],
 [12,'000~180','self','14:45','15:35'],[18,'000~120','self','20:45','21:15']]},
+// WeatherNext 3은 로그인이 확인된 사람에게만 보인다(private-access.js). 비공개 서버는 올린 시각을 주지 않아 시각은 늘 예상이다.
+{model:'WN3',id:'weathernext',member:true,runs:[[0,'006~240','self','08:05','08:15'],[12,'006~240','self','20:05','20:15']]},
 {model:'KIM_RDAPS',status:'kim_rdps',kma:['KIMR1','kim_rdps_erly_asia_gph500_s{fh}_{run}.png'],runs:[
 [0,'000~120','kma','03:55','05:30'],[6,'000~072','kma','09:45','10:50'],
 [12,'000~120','kma','15:50','17:20'],[18,'000~072','kma','21:45','22:40']]},
@@ -45,31 +52,29 @@ const SCHEDULE=[
 [12,'000~048','kma','15:50','16:50'],[18,'000~048','kma','21:45','22:35']]},
 {model:'KIM_KLAPS',hourly:{leads:'000~012',source:'kma',start:15,end:20}}
 ];
-const MODELS=SCHEDULE.filter(entry=>!entry.hourly).map(entry=>entry.model);
 const SOURCE_LABEL={kma:'기상청',self:'자체생산'};
 const STATE_LABEL={done:'완료',live:'생산중',next:'예정',late:'지연',wait:'대기'};
 const DAY=1440;
 const MINUTE=60000;
 const HOUR_MS=3600000;
-// 예상 종료가 이보다 오래된 런은 끝난 것으로 보고 확인하지 않는다.
+// 생산 쪽 기록이 없을 때, 예상 종료가 이보다 오래된 KMA 런은 끝난 것으로 보고 확인하지 않는다.
 // KMA 확인은 차트 이미지 전체(0.2-0.6 MB)를 불러오므로 이 시간을 짧게 둔다.
 const LATE_WINDOW=3*60;
-const LONG_LATE_WINDOW=6*60;
 // 예상 종료가 지난 생산 중인 런은 리드가 계속 들어오는 동안 '생산중'으로 남고,
 // 이 시간 동안 새 리드가 없을 때에만 지연으로 본다.
 const STALL_MS=10*MINUTE;
 const TAB_STORE='cds.schedule.tab';
-// 24시간 타임라인은 02:00 UTC(11:00 KST)에서 시작해 하루가 00Z, 06Z, 12Z, 18Z 순으로 읽힌다.
-const AXIS_START_UTC=2*60;
 const PRODUCT={category:'asia',id:'gph500'};
 
 const minutes=text=>{const [h,m]=text.split(':').map(Number);return h*60+m;};
 const pad=value=>String(value).padStart(2,'0');
 const clock=value=>{const m=((value%DAY)+DAY)%DAY;return pad(Math.floor(m/60))+':'+pad(m%60);};
 const offsetFor=mode=>mode==='UTC'?0:540;
-const axisMinute=(value,offset)=>((value-AXIS_START_UTC-offset)%DAY+DAY)%DAY;
 const leadRange=leads=>leads.split('~').map(Number);
 const dayMinute=ms=>Math.floor((ms%86400000)/MINUTE);
+// 자료시각에서 시작까지의 분.
+const startLag=row=>((row.start-row.cycle*60)%DAY+DAY)%DAY;
+const memberReady=()=>global.CDSPublicCharts?.getPrivateState?.()==='ready';
 const nowMs=()=>global.CDSPublicCharts?.clockNow?.()??Date.now();
 
 // 생산 쪽이 기록한 최근 2일 실측 시간대: {'ecmwf|00|252~360|self':{start:'08:05',end:'08:20',samples:4}}.
@@ -95,11 +100,11 @@ start:hour*60+entry.hourly.start,end:hour*60+entry.hourly.end,hourly:true});
 continue;
 }
 for(const [cycle,leads,source,start,end,checks={}] of entry.runs){
-const real=measuredWindow(source==='kma'?entry.status:entry.id,cycle,leads,source);
+const real=measuredWindow(source==='kma'?entry.status:entry.record||entry.id,cycle,leads,source);
 let from=minutes(real?real[0]:start),to=minutes(real?real[1]:end);
 if(to<from) to+=DAY;
 const kind=source==='self'?'public':'kma';
-const row={model:entry.model,id:entry.id,kma:entry.kma,status:source==='kma'?entry.status:undefined,cycle,leads,source,start:from,end:to,measured:Boolean(real),
+const row={model:entry.model,grid:entry.grid,member:entry.member,product:entry.product,id:entry.id,kma:entry.kma,status:source==='kma'?entry.status:undefined,cycle,leads,source,start:from,end:to,measured:Boolean(real),
 firstCheck:checks.first||kind,lastCheck:checks.last||kind,after:checks.after==='kma'?entry.status:undefined};
 // KMA 런 뒤에만 보이는 런은 그 KMA 런의 예상 끝보다 일찍 시작하지 않는다.
 const before=row.after&&rows.find(other=>other.model===row.model&&other.cycle===cycle&&other.source==='kma');
@@ -113,18 +118,15 @@ rows.push(row);
 return rows;
 }
 
-// 이틀 전부터 하루 뒤까지, 모든 시간대의 모든 발생을 절대 시각으로.
-function occurrences(now){
-const midnight=Math.floor(now/86400000)*86400000;
+// 주어진 자료시각들의 모든 런을 절대 시각으로.
+function occurrences(now,cycles=columnCycles(now)){
 const result=[];
 for(const row of windows()){
-if(row.hourly) continue;
-const lag=((row.start-row.cycle*60)%DAY+DAY)%DAY;
-for(const day of [-2,-1,0,1]){
-const startMs=midnight+(day*DAY+row.start)*MINUTE;
-const endMs=midnight+(day*DAY+row.end)*MINUTE;
-const cycleMs=Math.round((startMs-lag*MINUTE)/HOUR_MS)*HOUR_MS;
-result.push({...row,startMs,endMs,cycleMs,key:`${row.model}|${row.cycle}|${row.leads}|${cycleMs}`});
+if(row.hourly || row.member && !memberReady()) continue;
+for(const cycleMs of cycles){
+if(new Date(cycleMs).getUTCHours()!==row.cycle) continue;
+const startMs=cycleMs+startLag(row)*MINUTE;
+result.push({...row,startMs,endMs:startMs+(row.end-row.start)*MINUTE,cycleMs});
 }
 }
 return result;
@@ -205,13 +207,21 @@ if(!ctx.releases || !run.status) return undefined;
 return ctx.releases[`${run.status}/${cycleText(run.cycleMs)}`]||null;
 }
 
+// 자체 생산 런에서 뷰어가 지금 보여 줄 수 있는 리드. ECMWF 0.1도는 따로 찾는다. 모르면 null.
+const FINE_HOURS=Array.from({length:121},(_,index)=>index*3).filter(hour=>hour<=84 || hour===90 || hour%12===0);
+function publicHours(run,ctx){
+const store=global.CDSPublicCharts;
+if(!(run.member?memberReady():ctx.publicFresh) || !store?.readyHours || !run.id) return null;
+const runUTC=new Date(run.cycleMs);
+if(run.product) return FINE_HOURS.filter(forecastHour=>store.resolveKoreaHires({modelId:run.id,product:run.product,runUTC,forecastHour}).length);
+return store.readyHours({modelId:run.id,product:PRODUCT,runUTC});
+}
+
 // true / false, 알 수 없으면 null(새 R2 스냅숏이 없거나 KMA가 응답하지 않을 때).
 function leadExists(run,hour,kind,ctx){
 if(kind==='public'){
-const store=global.CDSPublicCharts;
-if(!ctx.publicFresh || !store?.readyHours || !run.id) return Promise.resolve(null);
-const hours=store.readyHours({modelId:run.id,product:PRODUCT,runUTC:new Date(run.cycleMs)});
-return Promise.resolve(hours.includes(hour));
+const hours=publicHours(run,ctx);
+return Promise.resolve(hours&&hours.includes(hour));
 }
 const entry=releaseEntry(run,ctx);
 if(entry!==undefined){
@@ -237,7 +247,8 @@ return Promise.resolve(Number.isFinite(value)?value:null);
 const store=global.CDSPublicCharts;
 const origin=store?.getR2Base?.();
 if(!ctx.publicFresh || !origin || !store?.resolveUrls) return Promise.resolve(null);
-const url=store.resolveUrls({modelId:run.id,product:PRODUCT,runUTC:new Date(run.cycleMs),forecastHour:hour})[0];
+const selection={modelId:run.id,product:run.product||PRODUCT,runUTC:new Date(run.cycleMs),forecastHour:hour};
+const url=(run.product?store.resolveKoreaHires(selection):store.resolveUrls(selection))[0];
 // 묶음에 든 그림은 묶음이 올라온 시각을 쓴다. 같은 묶음은 한 번만 묻는다.
 const uploaded=url&&url.startsWith(origin)?uploadTime(store.packedImage?.(url)?.url||url):Promise.resolve(null);
 if(!run.after) return uploaded;
@@ -250,10 +261,7 @@ return uploaded.then(value=>value===null?null:Number.isFinite(gate)?Math.max(val
 function leadProgress(run,ctx){
 const [first,last]=leadRange(run.leads);
 if(run.source==='self'){
-const store=global.CDSPublicCharts;
-if(!ctx.publicFresh || !store?.readyHours || !run.id) return null;
-const hours=store.readyHours({modelId:run.id,product:PRODUCT,runUTC:new Date(run.cycleMs)})
-.filter(hour=>hour>=first && hour<=last);
+const hours=(publicHours(run,ctx)||[]).filter(hour=>hour>=first && hour<=last);
 return hours.length?Math.max(...hours):null;
 }
 const entry=releaseEntry(run,ctx);
@@ -269,13 +277,13 @@ const value=Date.parse(releaseEntry(run,ctx)?.latest_at||'');
 return Promise.resolve(Number.isFinite(value)?value:null);
 }
 
-async function resolveRun(run,now,ctx,deep){
+async function resolveRun(run,now,ctx){
 const duration=run.endMs-run.startMs;
 const estimate={...run,showStart:run.startMs,showEnd:run.endMs,realStart:false,realEnd:false};
 if(run.cycleMs>now) return {...estimate,state:'next'};
-// 오래된 런과 시작까지 먼 런은 확인하지 않는다.
-const recent=run.endMs>=now-ctx.window*MINUTE;
-if(!recent && !deep) return {...estimate,state:'done'};
+// 끝난 지 오래된 KMA 런은 생산 쪽 기록이 있을 때만 확인한다(없으면 차트 이미지를 불러와야 한다).
+// 시작까지 먼 런은 확인하지 않는다.
+if(run.source!=='self' && !ctx.releases && run.endMs<now-LATE_WINDOW*MINUTE) return {...estimate,state:'done'};
 if(now<run.startMs-HOUR_MS) return {...estimate,state:'next'};
 const [first,last]=leadRange(run.leads);
 const finished=await leadExists(run,last,run.lastCheck,ctx);
@@ -289,7 +297,7 @@ const start=await leadTime(run,first,ctx);
 const showStart=start??run.startMs;
 // 늦게 시작하면 종료도 늦추지만, 일찍 시작해도 종료를 예상보다 당기지는 않는다.
 let showEnd=Math.max(run.endMs,showStart+duration);
-let state=now>showEnd&&recent?'late':now>showEnd?'done':'live';
+let state=now>showEnd?'late':'live';
 const progress=leadProgress(run,ctx);
 if(state==='late' && Number.isFinite(progress) && progress>first){
 const advanced=await progressTime(run,progress,ctx);
@@ -304,35 +312,29 @@ state='live';
 return {...estimate,state,showStart,showEnd,realStart:!!start,progress};
 }
 if(finished===false && started===false){
-return {...estimate,state:now>run.endMs?(recent?'late':'done'):'next'};
+return {...estimate,state:now>run.endMs?'late':'next'};
 }
 // 알 수 없음: 예상만 쓰며, 이 경우 지연이라고 표시하지 않는다.
 return {...estimate,state:now<run.startMs?'next':now<run.endMs?'live':'done'};
 }
 
-async function resolveStates(now){
+// 세 시간대의 런마다 실제 상태. onProgress(끝난 확인, 전체 확인)는 처음 열 때의 진행 막대용이다.
+async function resolveStates(now,onProgress=()=>{}){
 const store=global.CDSPublicCharts;
-const ctx={publicFresh:false,releases:null,window:LATE_WINDOW};
-const [loaded,releases,schedule]=await Promise.all([Promise.resolve(store?.load?.()).catch(()=>null),loadReleases(now),
-loadSchedule(now)]);
+const ctx={publicFresh:false,releases:null};
+let done=0,total=3+occurrences(now).length;
+const step=promise=>promise.finally(()=>onProgress(++done,total));
+const [loaded,releases,schedule]=await Promise.all([step(Promise.resolve(store?.load?.()).catch(()=>null)),
+step(loadReleases(now)),step(loadSchedule(now))]);
 setMeasured(schedule);
 ctx.publicFresh=loaded?.ok===true && store.getSource?.()==='r2';
 ctx.releases=releases;
-// 생산 쪽 기록이 있으면 KMA 이미지를 불러올 필요가 없으므로 지연을 더 오래 지켜본다.
-if(releases) ctx.window=LONG_LATE_WINDOW;
-const runs=occurrences(now);
-// 스트림마다 가장 최근의 지난 런도 실제 시각을 받는다('최근 완료'에 보이는 값). 단, 읽기 비용이
-// 적을 때만: R2 업로드 시각이나 생산 쪽 기록의 KMA 시각.
-const older=new Map();
-for(const run of runs){
-if(run.endMs>=now-ctx.window*MINUTE || run.source!=='self' && !releases) continue;
-const stream=`${run.model}|${run.cycle}|${run.leads}`;
-if(!older.has(stream) || older.get(stream).cycleMs<run.cycleMs) older.set(stream,run);
-}
-const deep=new Set([...older.values()].map(run=>run.key));
-const states=await Promise.all(runs.map(run=>resolveRun(run,now,ctx,deep.has(run.key))
-.catch(()=>({...run,showStart:run.startMs,showEnd:run.endMs,state:run.endMs<now?'done':'next'}))));
-return followKma(states,now);
+const cycles=columnCycles(now);
+const runs=occurrences(now,cycles);
+total=3+runs.length;
+const states=await Promise.all(runs.map(run=>step(resolveRun(run,now,ctx)
+.catch(()=>({...run,showStart:run.startMs,showEnd:run.endMs,state:run.endMs<now?'done':'next'})))));
+return {cycles,states:followKma(states,now)};
 }
 
 // KMA 런 뒤에만 보이는 런(UKUM 156-168 h, ECMWF 252-360 h): KMA 런이 끝나기 전에는 늦을 수 없으므로
@@ -356,49 +358,68 @@ run.state=now<run.showStart?'next':'live';
 return states;
 }
 
-// ---------- 시간표 보드 선택 ----------
-const STATE_ORDER={late:0,live:1,done:2,wait:3,next:4};
-function boardRows(states,{model,cycle},now=nowMs()){
-const pool=states.filter(run=>cycle===null||run.cycle===cycle);
-const latestDone=list=>list.filter(run=>run.state==='done').sort((a,b)=>b.showEnd-a.showEnd)[0];
-if(model){
-// 스트림이 아니라 사이클 단위로 센다: ECMWF처럼 한 사이클을 KMA(000-240 h)와
-// 자체 생산(252-360 h)이 함께 내면, 가장 최근 완료 사이클과 앞으로의 사이클에서 두 행을 모두 보인다.
-const mine=pool.filter(run=>run.model===model);
-const cycles=new Set(mine.map(run=>run.cycle)).size;
-const last=latestDone(mine);
-const done=last?mine.filter(run=>run.cycleMs===last.cycleMs&&run.state==='done'):[];
-const ahead=[...new Set(mine.filter(run=>run.state!=='done').map(run=>run.cycleMs))]
-.sort((a,b)=>a-b).slice(0,Math.max(1,cycles-1));
-const byStart=(a,b)=>a.showStart-b.showStart;
-return [...done.sort(byStart),...mine.filter(run=>run.state!=='done'&&ahead.includes(run.cycleMs)).sort(byStart)];
+// ---------- 세 시간대 ----------
+// 표와 시간축의 한 줄. ECMWF는 해상도마다 한 줄이다.
+const ROWS=SCHEDULE.filter(entry=>!entry.hourly);
+const rowName=entry=>entry.model+(entry.grid?' '+entry.grid:'');
+function visibleRows(){
+return ROWS.filter(entry=>!entry.member || memberReady());
 }
-// 모델마다 한 행: 지연되거나 생산 중인 런, 아니면 가장 최근 완료와 다음 시작 중
-// 시간상 더 가까운 쪽. 그다음 상태별로 묶어 순서가 예측 가능하게 한다.
-const picked=[];
-for(const name of MODELS){
-const mine=pool.filter(run=>run.model===name);
-const last=latestDone(mine);
-const next=mine.filter(run=>run.state==='next'||run.state==='wait').sort((a,b)=>a.showStart-b.showStart)[0];
-let pick=mine.filter(run=>run.state==='late').sort((a,b)=>b.showEnd-a.showEnd)[0]
-||mine.filter(run=>run.state==='live').sort((a,b)=>a.showStart-b.showStart)[0];
-if(!pick && last && next) pick=now-last.showEnd<=Math.max(0,next.showStart-now)?last:next;
-pick=pick||next||last;
-if(pick) picked.push(pick);
+
+// 과거·현재·미래 순서의 세 자료시각(12-24 사용자). 현재는 가장 먼저 나오는 모델이 나올 때가 된 최근 시간대다.
+// 자료시각이 지난 것만으로 넘기면 그 뒤 몇 시간 동안 아직 아무것도 없는 시간대가 두 칸을 차지한다.
+function columnCycles(now){
+const step=6*HOUR_MS;
+const rows=windows().filter(row=>!row.hourly);
+let current=Math.floor(now/step)*step;
+const started=cycleMs=>{
+const hour=new Date(cycleMs).getUTCHours();
+return now>=cycleMs+Math.min(...rows.filter(row=>row.cycle===hour).map(startLag))*MINUTE;
+};
+while(!started(current)) current-=step;
+return [current-step,current,current+step];
 }
-const order=(a,b)=>STATE_ORDER[a.state]-STATE_ORDER[b.state]
-||(a.state==='done'?b.showEnd-a.showEnd:a.state==='late'?a.showEnd-b.showEnd:a.showStart-b.showStart);
-return picked.sort(order);
+
+// 한 줄·한 시간대의 런들(예측시간 순). 막대 자리는 앞 런의 끝에서 이어진다.
+function cellRuns(states,entry,cycleMs){
+const runs=states.filter(run=>run.model===entry.model&&run.grid===entry.grid&&run.cycleMs===cycleMs)
+.sort((a,b)=>leadRange(a.leads)[0]-leadRange(b.leads)[0]);
+let from=0;
+return runs.map(run=>{
+const [first,last]=leadRange(run.leads);
+const reached=run.state==='done'?last:['live','late'].includes(run.state)&&Number.isFinite(run.progress)?run.progress:null;
+const part={run,from,to:last,reached,fill:reached===null?0:Math.max(0,Math.min(1,(reached-from)/(last-from)))};
+from=last;
+return part;
+});
+}
+
+// ---------- 글 ----------
+const pad3=value=>String(value).padStart(3,'0');
+// "+054/144h": 나온 곳/끝. 아직 나온 것이 없으면 앞자리를 비운다.
+function leadText({reached,to}){
+return (reached===null?'–':'+'+pad3(reached))+'/'+pad3(to)+'h';
+}
+
+function runTimes(run,mode){
+const offset=offsetFor(mode)*MINUTE;
+return [clock(dayMinute(run.showStart+offset)),clock(dayMinute(run.showEnd+offset))];
+}
+
+function runText(run,mode){
+const [start,end]=runTimes(run,mode);
+const head=[`${run.model}${run.grid?' '+run.grid:''} ${pad(run.cycle)}Z`,`+${run.leads}h`,SOURCE_LABEL[run.source]].join(' · ');
+const reached=Number.isFinite(run.progress)?` · +${pad3(run.progress)}h까지 나옴`:'';
+const basis=run.measured?'최근 2일 실측 예상':'기본값 예상';
+let body;
+if(run.state==='done') body=run.realEnd?`실제 ${run.realStart?start+' 시작 → ':''}${end} 완료`:`완료 · ${basis} ${start} → ${end}`;
+else if(run.state==='live') body=`${run.realStart?'실제':basis} ${start} 시작${reached} · ${end} 완료 예상`;
+else if(run.state==='late') body=`지연${run.realStart?` · 실제 ${start} 시작`:''}${reached} · 예상 완료 ${end} 지남`;
+else body=`${run.state==='wait'?'기상청 자료 대기 · ':''}${basis} ${start} → ${end}`;
+return `${head} · ${body} (${mode})`;
 }
 
 // ---------- 렌더링 ----------
-function duration(value){
-value=Math.max(0,Math.round(value));
-if(value<60) return value+'분';
-const h=Math.floor(value/60),m=value%60;
-return m?`${h}시간 ${m}분`:`${h}시간`;
-}
-
 function element(tag,className,text){
 const node=document.createElement(tag);
 if(className) node.className=className;
@@ -410,412 +431,303 @@ function currentMode(){
 try{return typeof timeMode==='string'&&timeMode==='UTC'?'UTC':'KST';}catch{return 'KST';}
 }
 
-function remainText(run,now){
-if(run.state==='done') return duration((now-run.showEnd)/MINUTE)+' 전 완료';
-// 종료는 예상치이므로 남은 시간은 5분 단위로 올린다.
-if(run.state==='live') return '약 '+duration(Math.ceil((run.showEnd-now)/MINUTE/5)*5)+' 남음';
-if(run.state==='late') return duration((now-run.showEnd)/MINUTE)+' 지연';
-if(run.state==='wait') return '기상청 자료 대기';
-return run.showStart>now?duration((run.showStart-now)/MINUTE)+' 후':'시작 대기';
+function stateIcon(run){
+if(run.state==='done') return element('span','schedule-icon is-done','✓');
+if(run.state==='live') return element('span','schedule-spinner');
+if(run.state==='late') return element('span','schedule-icon is-late','지연');
+return null;
 }
 
-// 생산 중이거나 지연된 런은 진행 정도를 "+168/360h"처럼, 나머지는 리드 범위를 보여 준다.
-function leadsCell(run){
-const last=leadRange(run.leads)[1];
-if((run.state==='live' || run.state==='late') && Number.isFinite(run.progress)){
-const cell=element('td','schedule-board-leads is-progress','+'+String(run.progress).padStart(3,'0')+'/'+String(last).padStart(3,'0')+'h');
-cell.title=`+${run.progress}h까지 표출됨 (전체 +${last}h)`;
-return cell;
-}
-return element('td','schedule-board-leads','+'+run.leads+'h');
+// 시각: 실제는 남색 굵게, 예상은 회색.
+function timeNode(run,mode){
+const node=element('span','schedule-time');
+const [start,end]=runTimes(run,mode);
+if(start===end){node.append(element('span',run.realEnd?'':'is-est',end));return node;}
+node.append(element('span',run.realStart?'':'is-est',start),document.createTextNode('–'),element('span',run.realEnd?'':'is-est',end));
+return node;
 }
 
-function renderBoard(container,mode,now,states,filters){
-container.replaceChildren();
-const table=element('table','schedule-board');
+function cellButton(className,key,runs,mode,onSelect){
+const node=element('button',className);
+node.type='button';node.dataset.key=key;
+node.title=runs.map(run=>runText(run,mode)).join('\n');
+node.setAttribute('aria-label',runs.map(run=>`${runText(run,mode)}, ${STATE_LABEL[run.state]}`).join('; '));
+node.addEventListener('click',()=>onSelect(key));
+return node;
+}
+
+// "12-23 21KST". UTC에서는 시각이 앞의 시간대 이름과 같으므로 날짜만 적는다.
+function cycleDate(cycleMs,mode){
+const local=new Date(cycleMs+offsetFor(mode)*MINUTE);
+return `${pad(local.getUTCMonth()+1)}-${pad(local.getUTCDate())}`+(mode==='UTC'?'':` ${pad(local.getUTCHours())}KST`);
+}
+
+function cycleCount(states,rows,cycleMs){
+const cells=rows.map(entry=>cellRuns(states,entry,cycleMs)).filter(parts=>parts.length);
+return [cells.filter(parts=>parts.every(part=>part.run.state==='done')).length,cells.length];
+}
+
+function countText(view,rows,cycleMs){
+if(view.checking) return '';
+const [done,total]=cycleCount(view.states,rows,cycleMs);
+return done===total?'✓ 모두 완료':`${done}/${total} 완료`;
+}
+
+// 표: 모델 × 세 시간대. 막대 길이는 예측시간(0~360 h)이다.
+const LEAD_MAX=360;
+const percent=(value,total)=>(value/total*100)+'%';
+function leadBar(parts){
+const bar=element('span','schedule-lead');
+bar.append(...parts.map(({run,from,to,fill})=>{
+const segment=element('span',`schedule-seg is-${run.source} is-${run.state}`);
+segment.style.left=percent(from,LEAD_MAX);
+segment.style.width=percent(to-from,LEAD_MAX);
+const reached=element('i');
+reached.style.width=(fill*100)+'%';
+segment.append(element('b'),reached);
+return segment;
+}));
+return bar;
+}
+
+function renderGrid(container,view,mode,onSelect){
+const rows=visibleRows();
+const table=element('table','schedule-grid');
+const head=element('tr');
+head.append(element('td','schedule-corner'));
+for(const cycleMs of view.cycles){
+const th=element('th','c'+pad(new Date(cycleMs).getUTCHours()));
+th.scope='col';
+const scale=element('span','schedule-scale');
+for(const hour of [0,120,240,360]){
+const tick=element('i','',hour===LEAD_MAX?hour+'h':String(hour));
+tick.style.left=percent(hour,LEAD_MAX);
+scale.append(tick);
+}
+th.append(element('span','schedule-count',countText(view,rows,cycleMs)),element('strong','',pad(new Date(cycleMs).getUTCHours())+'UTC'),
+element('span','schedule-date',cycleDate(cycleMs,mode)),scale);
+head.append(th);
+}
+const thead=element('thead');
+thead.append(head);
 const body=element('tbody');
-if(!states){
-// 자료가 도착해도 창이 커지지 않도록 보드의 열 줄 높이를 미리 확보한다.
-const loading=element('div','schedule-board-loading');
-loading.setAttribute('role','status');
-loading.append(element('span','schedule-spinner'),element('span','','실제 자료를 확인하고 있습니다'));
-container.append(loading);
-return;
-}else{
-const rows=boardRows(states,filters);
-if(!rows.length){
-const tr=element('tr','is-loading');
-tr.append(element('td','schedule-board-empty','조건에 맞는 자료가 없습니다.'));
-body.append(tr);
-}
-const offset=offsetFor(mode)*MINUTE;
-for(const run of rows){
-const tr=element('tr','is-'+run.state);
-const status=element('td','schedule-board-state');
-status.append(element('span','schedule-state is-'+run.state,STATE_LABEL[run.state]));
-const time=element('td','schedule-board-time');
-time.append(element('span',run.realStart?'':'is-est',clock(dayMinute(run.showStart+offset))),
-document.createTextNode('–'),
-element('span',run.realEnd?'':'is-est',clock(dayMinute(run.showEnd+offset))));
-const cycle=element('td','schedule-board-cycle');
-cycle.append(element('mark','schedule-mark c'+pad(run.cycle),pad(run.cycle)+'Z'));
-tr.append(status,time,
-element('td','schedule-board-source',SOURCE_LABEL[run.source]),
-element('td','schedule-board-model',run.model),
-cycle,
-leadsCell(run),
-element('td','schedule-board-remain',remainText(run,now)));
-body.append(tr);
-}
-}
-table.append(body);
-container.append(table);
-}
-
-// 24시간 막대: 오늘 축(02:00 UTC부터 하루)에 들어오는 각 런을, 이미 시작한 것은 실제 시각으로,
-// 아직이면 예상(최근 2일 실측 또는 기본값)으로 그린다(12-23).
-function axisStartMs(now){
-return Math.floor((now-AXIS_START_UTC*MINUTE)/86400000)*86400000+AXIS_START_UTC*MINUTE;
-}
-
-function barPlan(row,now,states){
-const origin=axisStartMs(now);
-const startMs=origin+axisMinute(row.start,0)*MINUTE;
-const length=Math.max(row.end-row.start,5)*MINUTE;
-const estimate=row.measured?'measured':'default';
-const run=states?.find(item=>item.model===row.model&&item.cycle===row.cycle&&item.leads===row.leads&&item.startMs===startMs);
-const plan={row,run,origin,kind:estimate,start:startMs,end:startMs+length,segments:[]};
-if(run && run.realStart && run.state!=='next' && run.state!=='wait'){
-plan.start=run.showStart;
-if(run.state==='done'){
-plan.kind='real';plan.end=Math.max(run.showEnd,run.showStart);
-plan.segments.push({from:plan.start,to:plan.end,kind:'real'});
-}else if(run.state==='late'){
-// 늦어지는 런: 지금까지 실제로 그리고, 끝은 알 수 없으므로 더 그리지 않는다.
-plan.kind='late';plan.end=now;plan.due=run.showEnd;plan.progress=run.progress;
-plan.segments.push({from:plan.start,to:now,kind:'real'});
-}else{
-// 진행 중: 시작부터 지금까지는 실제, 남은 부분은 예상.
-plan.kind='live';plan.end=Math.max(run.showEnd,now);
-plan.segments.push({from:plan.start,to:now,kind:'real'},{from:now,to:plan.end,kind:estimate});
-}
-return plan;
-}
-if(run && run.state!=='done'){
-// 시작하지 않은 오늘 런: 늦게 시작하는 KMA 런 뒤에 잇는 등 조정된 예상 시각.
-plan.start=run.showStart;plan.end=Math.max(run.showEnd,run.showStart+5*MINUTE);
-if(run.state==='wait') plan.wait=true;
-}
-plan.segments.push({from:plan.start,to:plan.end,kind:estimate});
-return plan;
-}
-
-const BAR_KIND={real:'실제',live:'실제',measured:'최근 2일 실측 예상',default:'기본값 예상(실측 기록 없음)'};
-function planText(plan,mode){
-const {row}=plan;
-const offset=offsetFor(mode)*MINUTE;
-const at=ms=>clock(dayMinute(ms+offset));
-const head=`${row.model} ${pad(row.cycle)}Z · +${row.leads}h · ${SOURCE_LABEL[row.source]}`;
-if(plan.kind==='real') return `${head} · 실제 ${at(plan.start)} 시작 → ${at(plan.end)} 완료 (${mode})`;
-if(plan.kind==='live') return `${head} · 실제 ${at(plan.start)} 시작 → ${at(plan.end)} 완료 예상 (${mode})`;
-if(plan.kind==='late'){
-const reached=Number.isFinite(plan.progress)?` · +${String(plan.progress).padStart(3,'0')}h까지 나옴`:'';
-return `${head} · 실제 ${at(plan.start)} 시작${reached} · 예상 완료 ${at(plan.due)} 지남 (${mode})`;
-}
-const wait=plan.wait?' · 기상청 자료 대기':'';
-return `${head}${wait} · ${BAR_KIND[plan.kind]} ${at(plan.start)} 시작 → ${at(plan.end)} 완료 (${mode})`;
-}
-
-function renderTimeline(container,mode,now,filters,onSelect,states){
-container.replaceChildren();
-const offset=offsetFor(mode);
-const axis=element('div','schedule-axis');
-axis.append(element('span'));
-const ticks=element('div','schedule-axis-track');
-for(let hour=0;hour<24;hour+=3){
-const tick=element('span','schedule-axis-tick',pad(hour));
-tick.style.left=(axisMinute(hour*60,offset)/DAY*100)+'%';
-ticks.append(tick);
-}
-axis.append(ticks);
-container.append(axis);
-const all=windows();
-for(const entry of SCHEDULE){
-const laneDim=filters.model&&filters.model!==entry.model;
-const lane=element('div','schedule-lane'+(laneDim?' is-dim':''));
-lane.append(element('span','schedule-lane-name',entry.model));
-const track=element('div','schedule-lane-track');
-for(const row of all.filter(item=>item.model===entry.model)){
-const dim=laneDim||(filters.cycle!==null&&(row.hourly||row.cycle!==filters.cycle));
-if(row.hourly){
-const bar=element('button',`schedule-bar is-${row.source} is-hourly${dim?' is-dim':''}`);
-bar.type='button';
-bar.style.left=(axisMinute(row.start+offset,offset)/DAY*100)+'%';
-bar.style.width=(2/DAY*100)+'%';
-const text=`${row.model} ${pad(row.cycle)}Z ${row.leads}h ${SOURCE_LABEL[row.source]} ${clock(row.start+offset)}~${clock(row.end+offset)} ${mode}`;
-bar.title=text;bar.setAttribute('aria-label',text);
-bar.addEventListener('click',()=>onSelect({row,kind:'hourly'},bar));
-track.append(bar);
-continue;
-}
-const plan=barPlan(row,now,states);
-const text=`${row.model} ${pad(row.cycle)}Z ${row.leads}h · ${planText(plan,mode)}`;
-let tagged=false;
-for(const segment of plan.segments){
-// 축 위의 분: 실제는 축 안으로 자르고, 예상은 하루를 넘으면 앞으로 감아 그린다.
-let from=(segment.from-plan.origin)/MINUTE,to=(segment.to-plan.origin)/MINUTE;
-if(segment.kind==='real'){from=Math.max(0,from);to=Math.min(DAY,to);}
-else{const shift=Math.floor(from/DAY)*DAY;from-=shift;to-=shift;}
-if(to<=from && segment.kind!=='real') to=from+2;
-if(to<=from) continue;
-const parts=to>DAY?[[from,DAY-from],[0,to-DAY]]:[[from,to-from]];
-parts.forEach(([left,width],index)=>{
-const bar=element('button',`schedule-bar is-${row.source} c${pad(row.cycle)} is-${segment.kind}${plan.wait?' is-wait':''}${dim?' is-dim':''}`);
-bar.type='button';
-bar.style.left=(left/DAY*100)+'%';
-bar.style.width=(width/DAY*100)+'%';
-bar.title=text;bar.setAttribute('aria-label',text);
-bar.planInfo=plan;
-bar.addEventListener('click',()=>onSelect(plan,bar));
-track.append(bar);
-if(!tagged && index===0){
-tagged=true;
-const tag=element('span',`schedule-bar-tag c${pad(row.cycle)}${dim?' is-dim':''}`,pad(row.cycle)+'Z');
-tag.style.left=(left/DAY*100)+'%';
-track.append(tag);
-}
-});
-}
-}
-lane.append(track);
-container.append(lane);
-}
-const nowLine=element('div','schedule-now');
-const nowMinutes=dayMinute(now);
-nowLine.style.setProperty('--now',String(axisMinute(nowMinutes+offset,offset)/DAY));
-nowLine.append(element('span','schedule-now-label',clock(nowMinutes+offset)));
-container.append(nowLine);
-}
-
-// 같은 줄에서 앞 사이클 태그와 겹치는 태그는 숨긴다.
-function hideCrowdedTags(root){
-for(const track of root.querySelectorAll('.schedule-lane-track')){
-let right=-Infinity;
-const tags=[...track.querySelectorAll('.schedule-bar-tag')]
-.sort((a,b)=>a.offsetLeft-b.offsetLeft);
-for(const tag of tags){
-tag.hidden=false;
-// 오른쪽 끝의 태그는 트랙 안쪽으로 당긴다.
-const overflow=tag.offsetLeft+tag.offsetWidth-track.clientWidth;
-if(overflow>0) tag.style.left=(track.clientWidth-tag.offsetWidth)+'px';
-const left=tag.offsetLeft;
-if(left<right+3){tag.hidden=true;continue;}
-right=left+tag.offsetWidth;
-}
-}
-// "now" 라벨 아래에 가려지는 축 시각.
-const label=root.querySelector('.schedule-now-label')?.getBoundingClientRect();
-for(const tick of root.querySelectorAll('.schedule-axis-tick')){
-tick.style.visibility='';
-const box=tick.getBoundingClientRect();
-if(label && box.right>label.left-2 && box.left<label.right+2) tick.style.visibility='hidden';
-}
-}
-
-function renderTable(container,mode,states){
-container.replaceChildren();
-const offset=offsetFor(mode);
-const current=windows();
-const badges=new Map();
-for(const run of states||[]){
-const stream=run.model+run.cycle+run.leads;
-if(run.state==='late') badges.set(stream,'late');
-else if(run.state==='live' && badges.get(stream)!=='late') badges.set(stream,'live');
-else if(run.state==='wait' && !badges.get(stream)) badges.set(stream,'wait');
-}
-const table=element('table','schedule-table');
-const head=element('thead');
-const headRow=element('tr');
-for(const text of ['모델','자료시각','예측시간','구분',`표출 (${mode})`]) headRow.append(element('th','',text));
-head.append(headRow);
-const body=element('tbody');
-for(const entry of SCHEDULE){
-const runs=entry.hourly
-?[{cycle:null,label:'매시',leads:entry.hourly.leads,source:entry.hourly.source,time:`정시+${entry.hourly.start}~${entry.hourly.end}분`}]
-:entry.runs.map(([cycle,leads,source])=>{
-// 표도 막대와 같은 예상(최근 2일 실측, 없으면 기본값)을 쓴다.
-const row=current.find(item=>item.model===entry.model&&item.cycle===cycle&&item.leads===leads&&item.source===source);
-return {cycle,label:pad(cycle)+'Z',leads,source,
-time:`${clock(row.start+offset)}–${clock(row.end+offset)}${row.measured?'':' (기본값)'}`};
-});
-runs.forEach((run,index)=>{
-const state=run.cycle===null?'':badges.get(entry.model+run.cycle+run.leads)||'';
-const tr=element('tr',state?'is-'+state:'');
-if(index===0){
-const name=element('th','schedule-table-model',entry.model);
-name.scope='row';name.rowSpan=runs.length;
+for(const entry of rows){
+const tr=element('tr');
+const name=element('th','schedule-model');
+name.scope='row';
+name.setAttribute('aria-label',rowName(entry));
+// 좁은 화면에서는 'KIM_' 뒤에서 줄을 바꾼다.
+name.append(...rowName(entry).split(/(?<=_)/).flatMap((text,part)=>part?[element('wbr'),text]:[text]));
 tr.append(name);
+for(const cycleMs of view.cycles){
+const td=element('td','c'+pad(new Date(cycleMs).getUTCHours()));
+const parts=cellRuns(view.states,entry,cycleMs);
+if(parts.length){
+const cell=cellButton('schedule-cell',`${rowName(entry)}|${cycleMs}`,parts.map(part=>part.run),mode,onSelect);
+cell.append(leadBar(parts));
+for(const part of parts){
+const line=element('span','schedule-line is-'+part.run.state);
+const time=element('span','schedule-when');
+const icon=view.checking?null:stateIcon(part.run);
+if(icon) time.append(icon);
+time.append(timeNode(part.run,mode));
+line.append(time,element('span','schedule-reach',leadText(part)));
+cell.append(line);
 }
-const time=element('td','schedule-table-time',run.time);
-const cycle=element('td','schedule-table-cycle');
-cycle.append(run.cycle===null?document.createTextNode(run.label):element('mark','schedule-mark c'+pad(run.cycle),run.label));
-if(state) time.append(element('span','schedule-state is-'+state,STATE_LABEL[state]));
-tr.append(cycle,element('td','schedule-table-leads',run.leads),
-element('td','schedule-table-source',SOURCE_LABEL[run.source]),time);
+td.append(cell);
+}
+tr.append(td);
+}
 body.append(tr);
-});
 }
-table.append(head,body);
-container.append(table);
+table.append(thead,body);
+container.replaceChildren(table);
 }
 
-// 가로 넘침 안내: 오른쪽에 내용이 더 있으면 가장자리를 흐리게 하고 ▶를 보여 준다.
-function scrollHint(wrap){
-const arrow=element('button','schedule-scroll-more','▶');
-arrow.type='button';arrow.setAttribute('aria-label','오른쪽 내용 더 보기');arrow.tabIndex=-1;
-arrow.onclick=()=>wrap.querySelector('.schedule-scroll')?.scrollBy({left:160,behavior:'smooth'});
-wrap.append(arrow);
-const update=()=>{
-const scroller=wrap.querySelector('.schedule-scroll');
-if(!scroller) return;
-wrap.classList.toggle('has-more-right',scroller.scrollWidth-scroller.clientWidth-scroller.scrollLeft>4);
-};
-wrap.addEventListener('scroll',update,{capture:true,passive:true});
-return update;
+// 시간축: 세 시간대를 이어진 한 시간축에 층으로 쌓는다. 막대 길이는 나오는 데 걸리는 시간이다.
+function axisRange(states,cycles){
+const shown=states.filter(run=>cycles.includes(run.cycleMs));
+const hour=ms=>Math.floor(ms/HOUR_MS)*HOUR_MS;
+return [hour(Math.min(...shown.map(run=>run.showStart))),hour(Math.max(...shown.map(run=>run.showEnd)))+HOUR_MS];
+}
+
+// 지금까지는 진하게, 그 뒤(예상)는 흐리게. 늦어지는 런은 끝을 모르므로 지금까지만 그린다.
+function axisSegments(run,now){
+const end=Math.max(run.showEnd,run.showStart+MINUTE);
+if(run.state==='done') return [{from:run.showStart,to:end,real:true}];
+if(run.state==='late') return [{from:run.showStart,to:Math.max(now,end),real:true}];
+if(run.state==='live'){
+const split=Math.min(Math.max(now,run.showStart),end);
+return [{from:run.showStart,to:split,real:true},{from:split,to:end,real:false}].filter(part=>part.to>part.from);
+}
+return [{from:run.showStart,to:end,real:false}];
+}
+
+function renderAxis(container,view,mode,now,onSelect){
+const rows=visibleRows();
+const [from,to]=axisRange(view.states,view.cycles);
+const at=ms=>percent(ms-from,to-from);
+const scroller=container.querySelector('.schedule-axis-scroll')||element('div','schedule-axis-scroll');
+const inner=element('div','schedule-axis-inner');
+const axis=element('div','schedule-ticks');
+const offset=offsetFor(mode)*MINUTE;
+for(let ms=Math.ceil(from/(3*HOUR_MS))*3*HOUR_MS;ms<=to;ms+=3*HOUR_MS){
+// '지금' 표시와 겹치는 시각은 뺀다.
+if(Math.abs(ms-now)<HOUR_MS) continue;
+const tick=element('span','',clock(dayMinute(ms+offset)).slice(0,2)+'시');
+tick.style.left=at(ms);
+axis.append(tick);
+}
+inner.append(axis);
+for(const cycleMs of view.cycles){
+const hour=pad(new Date(cycleMs).getUTCHours());
+const band=element('section','schedule-band c'+hour);
+const title=element('h3'),name=element('span','',hour+'UTC');
+name.append(element('span','schedule-date',cycleDate(cycleMs,mode)),element('span','schedule-count',countText(view,rows,cycleMs)));
+title.append(name);band.append(title);
+const lines=rows.map(entry=>({entry,parts:cellRuns(view.states,entry,cycleMs)})).filter(line=>line.parts.length)
+.sort((a,b)=>a.parts[0].run.showStart-b.parts[0].run.showStart);
+for(const {entry,parts} of lines){
+const runs=parts.map(part=>part.run);
+const row=cellButton('schedule-row',`${rowName(entry)}|${cycleMs}`,runs,mode,onSelect);
+const track=element('span','schedule-track');
+let end=0;
+for(const run of runs){
+for(const segment of axisSegments(run,now)){
+const bar=element('span',`schedule-span is-${run.source}${segment.real&&!view.checking?'':' is-ahead'}`);
+bar.style.left=at(segment.from);
+bar.style.width=percent(segment.to-segment.from,to-from);
+track.append(bar);
+end=Math.max(end,segment.to);
+}
+}
+const label=element('span','schedule-label');
+label.style.left=at(end);
+// 두 구간이면 진행 중인 쪽, 없으면 마지막 구간의 진행도를 적는다.
+const current=parts.find(part=>['live','late'].includes(part.run.state))||parts[parts.length-1];
+const icon=view.checking?null:stateIcon(current.run);
+if(icon) label.append(icon);
+label.append(element('strong','',rowName(entry)),timeNode({...runs[runs.length-1],showStart:runs[0].showStart,realStart:runs[0].realStart},mode),
+element('span','schedule-reach',leadText(current)));
+track.append(label);
+row.append(track);
+band.append(row);
+}
+inner.append(band);
+}
+if(now>=from&&now<=to){
+const line=element('div','schedule-now');
+const mark=element('span','',clock(dayMinute(now+offset)));
+const holder=element('div','schedule-now-track');
+line.style.left=at(now);
+line.append(mark);holder.append(line);inner.append(holder);
+}
+scroller.replaceChildren(inner);
+if(scroller.parentNode!==container){
+container.replaceChildren(scroller);
+// 화면보다 넓으면(휴대폰) 지금이 왼쪽 3분의 1쯤에 오도록 밀어 둔다.
+const mark=inner.querySelector('.schedule-now');
+if(mark) scroller.scrollLeft=mark.offsetLeft-scroller.clientWidth/3;
+}
 }
 
 function open(){
 const dialog=element('dialog','schedule-dialog');
 dialog.setAttribute('aria-labelledby','scheduleTitle');
 let mode=currentMode();
-let tab='timeline';
-try{if(localStorage.getItem(TAB_STORE)==='table') tab='table';}catch{}
-const filters={model:null,cycle:null};
-let states=null;
+let tab='grid';
+try{if(localStorage.getItem(TAB_STORE)==='axis') tab='axis';}catch{}
+let states=null,cycles=null,selected=null;
 
 const header=element('header','schedule-header');
 const title=element('h2','schedule-title','모델 표출 시간표');
 title.id='scheduleTitle';
-const modes=element('div','schedule-mode');
-modes.setAttribute('role','group');modes.setAttribute('aria-label','시간 기준');
-const modeButtons=['KST','UTC'].map(value=>{
-const button=element('button','',value);button.type='button';
-button.onclick=()=>{mode=value;render();};
-modes.append(button);return button;
+// 처음 열었을 때만: 실제 자료를 얼마나 확인했는지. 그동안은 예상 시각을 보여 준다.
+const checking=element('span','schedule-checking');
+checking.setAttribute('role','status');
+const checkingText=element('span','','실제 자료 확인 중');
+checking.append(element('span','schedule-spinner'),checkingText);
+const progress=element('i','schedule-progress');
+const group=(label,values,onPick)=>{
+const box=element('div','schedule-mode');
+box.setAttribute('role','group');box.setAttribute('aria-label',label);
+const buttons=values.map(([value,text])=>{
+const node=element('button','',text);node.type='button';
+node.onclick=()=>{onPick(value);render();};
+box.append(node);return [value,node];
 });
+return {box,press:value=>buttons.forEach(([own,node])=>node.setAttribute('aria-pressed',String(own===value)))};
+};
+const tabs=group('보기',[['grid','표'],['axis','시간축']],value=>{tab=value;try{localStorage.setItem(TAB_STORE,tab);}catch{}});
+const modes=group('시간 기준',[['KST','KST'],['UTC','UTC']],value=>{mode=value;});
 const close=element('button','schedule-close','×');
 close.type='button';close.setAttribute('aria-label','시간표 닫기');close.title='닫기';
 close.onclick=()=>dialog.close();
-header.append(title,modes,close);
+header.append(title,checking,tabs.box,modes.box,close,progress);
 
-// 필터: 모델 하나, 사이클 하나.
-const filterBar=element('div','schedule-filters');
-const modelLabel=element('label','schedule-select');
-const modelSelect=element('select');
-modelSelect.setAttribute('aria-label','모델 필터');
-modelSelect.append(new Option('모델 전체',''));
-for(const name of MODELS) modelSelect.append(new Option(name,name));
-modelSelect.onchange=()=>{filters.model=modelSelect.value||null;render();};
-modelLabel.append(modelSelect);
-const cycleGroup=element('div','schedule-cycles');
-cycleGroup.setAttribute('role','group');cycleGroup.setAttribute('aria-label','시간대 필터');
-const cycleButtons=[[null,'전체'],[0,'00Z'],[6,'06Z'],[12,'12Z'],[18,'18Z']].map(([value,text])=>{
-const button=element('button',value===null?'':'c'+pad(value),text);button.type='button';
-button.onclick=()=>{filters.cycle=value;render();};
-cycleGroup.append(button);return {value,button};
-});
-filterBar.append(modelLabel,cycleGroup);
-
-const boardWrap=element('div','schedule-scroll-wrap');
-const board=element('div','schedule-scroll schedule-board-wrap');
-boardWrap.append(board);
-const updateBoardHint=scrollHint(boardWrap);
-
-const tabs=element('div','schedule-tabs');
-tabs.setAttribute('role','tablist');
-const tabButtons={};
-for(const [value,text] of [['timeline','24시간'],['table','표']]){
-const button=element('button','',text);button.type='button';button.setAttribute('role','tab');
-button.onclick=()=>{tab=value;try{localStorage.setItem(TAB_STORE,tab);}catch{}render();};
-tabButtons[value]=button;tabs.append(button);
-}
-
-const timeline=element('div','schedule-timeline');
+const panel=element('div','schedule-panel');
 const detail=element('p','schedule-detail');
 detail.setAttribute('aria-live','polite');
-const timelinePanel=element('div','schedule-panel');
-timelinePanel.append(timeline,detail);
-const tableWrap=element('div','schedule-panel schedule-scroll-wrap');
-const tablePanel=element('div','schedule-scroll schedule-table-wrap');
-tableWrap.append(tablePanel);
-const updateTableHint=scrollHint(tableWrap);
 
 const legend=element('footer','schedule-legend');
-const sources=element('span','schedule-legend-group');
-sources.append(element('i','schedule-key is-kma'),document.createTextNode('기상청'),
-element('i','schedule-key is-self'),document.createTextNode('자체생산'));
-const kinds=element('span','schedule-legend-group');
-kinds.append(element('i','schedule-key is-kma is-real'),document.createTextNode('실제'),
-element('i','schedule-key is-kma is-measured'),document.createTextNode('예상'),
-element('i','schedule-key is-kma is-default'),document.createTextNode('기본값'));
-const cycles=element('span','schedule-legend-group');
-for(const cycle of [0,6,12,18]) cycles.append(element('mark','schedule-mark c'+pad(cycle),pad(cycle)+'Z'));
-const legendNote=element('span','schedule-legend-note','');
-legend.append(sources,kinds,cycles,legendNote);
+const key=(className,text)=>{const node=element('span','schedule-legend-group');node.append(element('i','schedule-key '+className),document.createTextNode(text));return node;};
+const barNote=element('span');
+const noneKey=key('is-none','만들지 않는 예측시간');
+const hourly=SCHEDULE.find(entry=>entry.hourly);
+legend.append(key('is-kma','기상청'),key('is-self','자체생산'),key('is-kma is-ahead','아직 안 나온 부분'),noneKey,barNote,
+element('span','','굵은 시각은 실제, 회색은 예상(최근 2일 실측, 없으면 기본값)'),
+element('span','',`${hourly.model}: 매시 ${hourly.hourly.start}~${hourly.hourly.end}분, +${hourly.hourly.leads}h`));
 
-dialog.append(header,filterBar,boardWrap,tabs,timelinePanel,tableWrap,legend);
+dialog.append(header,panel,detail,legend);
 
-let selected=null;
-const barPrefix=row=>`${row.model} ${pad(row.cycle)}Z ${row.leads}h`;
-const select=(plan,bar)=>{
-selected=plan.row;
-timeline.querySelectorAll('.schedule-bar.is-selected').forEach(node=>node.classList.remove('is-selected'));
-timeline.querySelectorAll('.schedule-bar').forEach(node=>{
-if(node===bar||bar&&node.planInfo&&node.planInfo===bar.planInfo) node.classList.add('is-selected');
-});
-const {row}=plan;
-detail.textContent=plan.kind==='hourly'
-?`${row.model} 매시 · +${row.leads}h · ${SOURCE_LABEL[row.source]} · 정시+${row.start%60}~${row.end%60}분`
-:planText(plan,mode);
+const showDetail=()=>{
+let runs=[];
+for(const node of panel.querySelectorAll('[data-key]')){
+const own=node.dataset.key===selected;
+node.classList.toggle('is-selected',own);
+node.setAttribute('aria-pressed',String(own));
+if(own) runs=node.title.split('\n');
+}
+detail.classList.toggle('is-empty',!runs.length);
+detail.replaceChildren(...(runs.length?runs:['모델 칸을 누르면 자세한 내용이 여기에 나옵니다.']).map(text=>element('span','',text)));
 };
+const select=key=>{selected=selected===key?null:key;showDetail();};
 
 function render(){
 const now=nowMs();
-legendNote.textContent=measuredActive()?'예상: 최근 2일 실측, 기록 없으면 기본값':'예상: 기본값(12월 실측)';
-modeButtons.forEach(button=>button.setAttribute('aria-pressed',String(button.textContent===mode)));
-for(const [value,button] of Object.entries(tabButtons)) button.setAttribute('aria-selected',String(value===tab));
-cycleButtons.forEach(({value,button})=>button.setAttribute('aria-pressed',String(value===filters.cycle)));
-timelinePanel.hidden=tab!=='timeline';
-tableWrap.hidden=tab!=='table';
-renderBoard(board,mode,now,states,filters);
-renderTimeline(timeline,mode,now,filters,select,states);
-renderTable(tablePanel,mode,states);
-const first=selected||(states&&boardRows(states,filters)[0]);
-if(first){
-const match=[...timeline.querySelectorAll('.schedule-bar')]
-.find(bar=>bar.getAttribute('aria-label').startsWith(barPrefix(first)+' '));
-if(match?.planInfo) select(match.planInfo,match);
-}
-requestAnimationFrame(()=>{hideCrowdedTags(timeline);updateBoardHint();updateTableHint();});
+if(!states) cycles=columnCycles(now);
+const view={cycles,checking:!states,states:states||occurrences(now,cycles).map(run=>({...run,showStart:run.startMs,showEnd:run.endMs,state:'next'}))};
+const focused=panel.contains(document.activeElement)?document.activeElement.dataset.key:null;
+tabs.press(tab);modes.press(mode);
+dialog.classList.toggle('is-checking',view.checking);
+checking.hidden=progress.hidden=!view.checking;
+noneKey.hidden=tab!=='grid';
+barNote.textContent=tab==='grid'?'막대 길이: 예측시간 0~360h':'막대 길이: 나오는 데 걸리는 시간';
+if(tab==='grid') renderGrid(panel,view,mode,select);
+else renderAxis(panel,view,mode,now,select);
+showDetail();
+if(focused) [...panel.querySelectorAll('[data-key]')].find(node=>node.dataset.key===focused)?.focus({preventScroll:true});
 }
 
-let checking=false;
+let busy=false;
 async function refresh(){
-if(checking) return;
-checking=true;
-try{states=await resolveStates(nowMs());}
-finally{checking=false;}
+if(busy) return;
+busy=true;
+try{
+const now=nowMs();
+const result=await resolveStates(now,(done,total)=>{progress.style.width=percent(done,total);});
+states=result.states;cycles=result.cycles;
+}
+finally{busy=false;}
 if(dialog.open) render();
 }
 
-const resize=()=>{hideCrowdedTags(timeline);updateBoardHint();updateTableHint();};
 const timer=setInterval(()=>{if(dialog.open){render();refresh();}},60000);
-dialog.addEventListener('close',()=>{clearInterval(timer);global.removeEventListener('resize',resize);dialog.remove();});
+dialog.addEventListener('close',()=>{clearInterval(timer);dialog.remove();});
 dialog.addEventListener('click',event=>{if(event.target===dialog) dialog.close();});
-global.addEventListener('resize',resize);
 document.body.append(dialog);
-render();
 dialog.showModal();
+render();
 refresh();
 }
 
@@ -828,5 +740,5 @@ node.onclick=open;
 return node;
 }
 
-global.CDSModelSchedule={button,open,windows,occurrences,resolveStates,boardRows,followKma,barPlan,planText,SCHEDULE,setMeasured,measuredActive};
+global.CDSModelSchedule={button,open,windows,occurrences,resolveStates,followKma,columnCycles,cellRuns,leadText,runText,axisSegments,visibleRows,SCHEDULE,setMeasured,measuredActive};
 })(window);
