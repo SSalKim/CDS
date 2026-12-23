@@ -389,8 +389,23 @@ return typeof url==='string' && url.endsWith(STACKED_SUFFIX);
 }
 
 /*
-브라우저는 이미지를 저장할 때 이름을 주소에서 가져오는데, 쌓은 이미지의 blob 주소에는 임의의 문자열뿐이다.
-마우스를 올려 두면 예전 세로 파일의 이름(acptot1·acrain1)으로 임시 파일을 만들어 두고, 누르는 순간 그 주소로 바꾼다.
+R2에는 그림을 여러 장씩 이어 붙인 묶음으로도 올라온다(쓰기 횟수를 줄이려고, 12-23). 그중 한 장만 읽어 blob 주소로 만든다.
+브라우저는 읽은 구간을 따로 저장해 두므로 다시 볼 때는 내려받지 않는다.
+*/
+async function readPackedImage({url,offset,length}){
+let response=await fetch(url,{credentials:'omit',headers:{Range:`bytes=${offset}-${offset+length-1}`}});
+if(!response.ok) throw new Error('HTTP '+response.status);
+let blob=await response.blob();
+// 중간의 프록시가 구간 요청을 무시하고 전체를 주면(200) 여기서 잘라 낸다.
+let start=response.status===206 ? 0 : offset;
+blob=blob.slice(start,start+length,'image/webp');
+if(blob.size!==length) throw new Error('size');
+return URL.createObjectURL(blob);
+}
+
+/*
+브라우저는 이미지를 저장할 때 이름을 주소에서 가져오는데, 쌓거나 묶음에서 읽은 이미지의 blob 주소에는 임의의 문자열뿐이다.
+마우스를 올려 두면 원래 파일 이름(쌓은 것은 예전 세로 파일의 이름 acptot1·acrain1)으로 임시 파일을 만들어 두고, 누르는 순간 그 주소로 바꾼다.
 서비스 워커가 만든 주소는 저장할 때 서버로 바로 요청돼 실패하므로 쓸 수 없다.
 임시 파일을 지원하지 않는 브라우저(Firefox·Safari)에서는 아무것도 하지 않는다.
 */
@@ -398,9 +413,9 @@ const NAMED_COPY_DELAY_MS=150;
 const NAMED_COPY_KEEP_MS=24*60*60*1000;
 let namedCopyFolder=null;
 
-function stackedFileName(url){
-let match=/\/([a-z0-9]+_[a-z]+_(?:acptot|acrain))(_s\d{3}_\d{10}_[a-f0-9]+\.webp)(?:[?#]|$)/.exec(url || '');
-return match ? `${match[1]}1${match[2]}` : '';
+function savedFileName(url){
+let match=/\/([a-z0-9]+_[a-z]+_[a-z0-9]+)(_s\d{3}_\d{10}_[a-f0-9]+\.webp)(?:[?#]|$)/.exec(url || '');
+return match ? `${match[1]}${isStackedUrl(url) ? '1' : ''}${match[2]}` : '';
 }
 
 function openNamedCopyFolder(){
@@ -427,8 +442,7 @@ next();
 next();
 }
 
-async function writeNamedCopy(img,name){
-let folder=await openNamedCopyFolder();
+async function drawnFile(img){
 let canvas=document.createElement('canvas');
 canvas.width=img.naturalWidth;
 canvas.height=img.naturalHeight;
@@ -436,6 +450,13 @@ canvas.getContext('2d').drawImage(img,0,0);
 let blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/webp',1)); // 1이면 무손실
 canvas.width=canvas.height=0;
 if(blob?.type!=='image/webp') throw new Error('webp');
+return blob;
+}
+
+async function writeNamedCopy(img,name){
+let folder=await openNamedCopyFolder();
+// 묶음에서 읽은 그림은 받은 파일 그대로, 쌓은 그림은 새로 만들어 저장한다.
+let blob=isStackedUrl(img.dataset.chartUrl) ? await drawnFile(img) : await (await fetch(img.src)).blob();
 return new Promise((resolve,reject)=>folder.getFile(name,{create:true},entry=>entry.createWriter(writer=>{
 writer.onerror=reject;
 writer.onwriteend=()=>{
@@ -447,8 +468,8 @@ writer.write(blob);
 },reject),reject));
 }
 
-function nameStackedImage(img,url){
-let name=stackedFileName(url);
+function nameBlobImage(img){
+let name=savedFileName(img.dataset.chartUrl);
 if(!name || img._cdsNamedCopy || typeof global.webkitRequestFileSystem!=='function') return;
 img._cdsNamedCopy=true;
 let timer=0,preparing=null,named=null;
@@ -479,21 +500,27 @@ trimTo=250
 }={}){
 
 let decodedImageCache=new Map();
+let packedAddresses=new Map(); // 묶음에서 읽은 그림의 blob 주소 -> 원래 주소
 let stackedImageCache=new Map();
 
-// 쌓은 이미지는 blob 주소라 직접 풀어 줘야 한다. 화면에 붙은 것(사본 포함)은 확대·캡처가 주소를 쓰므로 남긴다.
+// 쌓거나 묶음에서 읽은 이미지는 blob 주소라 직접 풀어 줘야 한다. 화면에 붙은 것(사본 포함)은 확대·캡처가 주소를 쓰므로 남긴다.
+function shownAddresses(){
+return new Set([...document.images].map(imageAddress));
+}
+
 function trimStackedCache(){
 if(stackedImageCache.size<=STACKED_CACHE_LIMIT) return;
-let shown=new Set([...document.images].map(img=>img.dataset?.stackedSrc || img.src));
+let shown=shownAddresses();
 for(const [url,entry] of [...stackedImageCache].slice(0,-STACKED_CACHE_LIMIT/2)){
-let address=entry.image && stackedAddress(entry.image);
+let address=entry.image && imageAddress(entry.image);
 if(!address || shown.has(address)) continue;
 stackedImageCache.delete(url);
 URL.revokeObjectURL(address);
 }
 }
 
-function stackedAddress(img){
+// 저장하려고 임시 파일 주소로 바꿔 둔 동안에도 원래 주소를 돌려준다.
+function imageAddress(img){
 return img.dataset?.stackedSrc || img.src;
 }
 
@@ -544,16 +571,31 @@ decodedImageCache=new Map(
 [...decodedImageCache.entries()].slice(-trimTo)
 );
 
+let shown=shownAddresses();
+for(const [address,url] of packedAddresses){
+if(decodedImageCache.has(url) || shown.has(address)) continue;
+packedAddresses.delete(address);
+URL.revokeObjectURL(address);
+}
+
 }
 
 function getDecodedImage(url,timeoutMs=decodeTimeoutMs){
 
-if(decodedImageCache.has(url)){
-return decodedImageCache.get(url);
+let cached=decodedImageCache.get(url);
+if(cached){
+// 다시 찾은 그림은 맨 뒤로 옮긴다. 곧 화면에 붙을 그림의 blob 주소가 정리되지 않는다.
+decodedImageCache.delete(url);
+decodedImageCache.set(url,cached);
+return cached;
 }
 
 let stacked=isStackedUrl(url);
 let source=stacked ? url.slice(0,-STACKED_SUFFIX.length) : url;
+let packed=global.CDSPublicCharts?.packedImage?.(source);
+// 묶음에서 읽은 그림은 CORS와 상관없이 캔버스로 옮길 수 있어, 쌓을 때도 같은 한 장을 쓴다.
+if(packed && stacked) return getDecodedImage(source,timeoutMs);
+
 let promise=new Promise(resolve=>{
 let done=false;
 let img=new Image();
@@ -585,13 +627,19 @@ resolve({ok:true,url,img});
 };
 
 img.onerror=()=>{
+if(packed && img.src) URL.revokeObjectURL(img.src);
 if(done){return;}
 done=true;
 clearTimeout(timer);
 resolve({ok:false,url,img:null});
 };
 
-img.src=source;
+if(!packed){ img.src=source; return; }
+img.dataset.chartUrl=url;
+readPackedImage(packed).then(address=>{
+if(done) URL.revokeObjectURL(address);
+else img.src=address;
+},img.onerror);
 });
 
 if(stacked) promise=promise.then(result=>result.ok ? result : getDecodedImage(source,timeoutMs));
@@ -602,6 +650,7 @@ promise.then(result=>{
 if(!result?.ok){
 decodedImageCache.delete(url);
 }
+else if(packed) packedAddresses.set(result.img.src,url);
 });
 
 resetCacheIfLarge();
@@ -633,11 +682,12 @@ return null;
 let img=result.img;
 if(isStackedUrl(url)){
 img=await getStackedImage(img,url) || img;
+}
 // 저장하려고 임시 파일 주소로 바꾼 것은 다시 쓰기 전에 되돌린다.
 if(img.dataset?.stackedSrc && !img.parentNode){
 img.src=img.dataset.stackedSrc;
 delete img.dataset.stackedSrc;
-}
+try{ if(typeof img.decode==='function') await img.decode(); }catch(e){}
 }
 // 캐시된 <img>가 이미 화면(또는 다른 칸)에 붙어 있으면 그대로 옮기지 않고 사본을 쓴다.
 // 옮기면 새 배치를 붙이기 전까지 지금 보이는 이미지가 사라져 화면이 하얗게 깜빡인다.
@@ -658,7 +708,7 @@ img.alt='chart';
 img.decoding='async';
 img.loading='eager';
 img.classList.add('prepared-chart-image');
-if(isStackedUrl(url) && stackedAddress(img).startsWith('blob:')) nameStackedImage(img,url);
+if(imageAddress(img)?.startsWith('blob:')) nameBlobImage(img);
 
 if(typeof url==='string' && url.includes('nmsc.kma.go.kr/IMG/GK2A')){
 img.classList.add('nmsc-chart-image');

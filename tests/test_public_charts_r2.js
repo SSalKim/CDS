@@ -232,6 +232,36 @@ async function main(){
   assert.deepEqual([...onlyStore.resolveUrls(selection('gfs','2026111900',24,'gph500','hkor'))],[onlyUrl],
     'An unreachable index keeps the R2-only images already shown');
 
+  // 여러 장을 이어 붙인 묶음에 든 이미지: 주소는 파일 이름으로 끝나고, 실제로는 묶음의 한 구간을 읽는다.
+  const place=`20261119/${'c'.repeat(16)}/1000-250`;
+  const packedName=(product,domain='hkor')=>`gfs_${domain}_${product}_s024_2026111900_${sha}.webp`;
+  const packs=server();
+  packs.put(`manifest/runs/gfs/2026111900.${REV_A}.json`,fragment('gfs','2026111900',[
+    [24,'hkor','gph500',`r2_${packedName('gph500').slice(0,-5)}`,{pack:place}],
+    [24,'hkor','gph700',`r2_${packedName('gph700').slice(0,-5)}`,{r2:packedName('gph700'),pack:place}],
+    [24,'hkor','wnd850',`r2_${packedName('wnd850').slice(0,-5)}`,{pack:'20261119/../1000-250'}],
+    [24,'hkor','wnd925',`r2_${packedName('wnd925').slice(0,-5)}`,{r2:packedName('wnd925'),pack:'bad'}],
+    [24,'hkor','ept850','r2_another_name',{pack:place}]]));
+  packs.index({'gfs/2026111900':{rev:REV_A,count:5}});
+  const packStore=api.createStore({fetchImpl:packs.fetch,r2Base:BASE});
+  await packStore.load();
+  const packUrls=id=>[...packStore.resolveUrls(selection('gfs','2026111900',24,id))];
+  const packedUrl=product=>`${BASE}charts/pack/${place}/${packedName(product)}`;
+  const singleUrl=product=>`${BASE}charts/gfs/2026111900/${packedName(product)}`;
+  const inPack={url:`${BASE}charts/pack/20261119/${'c'.repeat(16)}.bin`,offset:1000,length:250};
+  assert.deepEqual(packUrls('gph500'),[packedUrl('gph500')]);
+  assert.deepEqual({...packStore.packedImage(packedUrl('gph500'))},inPack);
+  assert.deepEqual({...packStore.packedImage(packedUrl('gph500')+'?_cds_refresh=1#stack3')},inPack,'Marks added to the address change nothing');
+  assert.deepEqual([...packStore.replacementFallbacks(packedUrl('gph500'))],[]);
+  assert.deepEqual(packUrls('gph700'),[packedUrl('gph700')],'The pack comes first while both are stored');
+  assert.deepEqual([...packStore.replacementFallbacks(packedUrl('gph700'))],[singleUrl('gph700')],'A failed read uses the single image');
+  assert.deepEqual([...packStore.replacementFallbacks(packedUrl('gph700')+'#stack3')],[singleUrl('gph700')+'#stack3']);
+  assert.deepEqual(packUrls('wnd850'),[],'A malformed place never becomes an address');
+  assert.deepEqual(packUrls('wnd925'),[singleUrl('wnd925')]);
+  assert.deepEqual(packUrls('ept850'),[]);
+  for(const value of [singleUrl('gph500'),`${BASE}charts/pack/${place}/notes.txt`,drive('FileA'),undefined])
+    assert.equal(packStore.packedImage(value),null);
+
   // 세로 합성도가 없는 런은 모델비교에서 가로 합성도를 쌓아 쓰라고 표시한다. 세로가 있으면 그대로 쓴다.
   now.value=Date.parse('2026-12-22T18:00:00Z');
   const name=(product,cycle,hour)=>`gfs_hkor_${product}_s${String(hour).padStart(3,'0')}_${cycle}_${sha}.webp`;
@@ -240,8 +270,9 @@ async function main(){
   winter.put(`manifest/runs/gfs/2026122200.${REV_A}.json`,fragment('gfs','2026122200',
     [chart('acptot','2026122200',24),chart('acptot1','2026122200',24),chart('acrain','2026122200',24),chart('acrain1','2026122200',24)]));
   winter.put(`manifest/runs/gfs/2026122212.${REV_B}.json`,fragment('gfs','2026122212',
-    [chart('acptot','2026122212',24),chart('acrain','2026122212',24),chart('gph500','2026122212',24)]));
-  winter.index({'gfs/2026122200':{rev:REV_A,count:4},'gfs/2026122212':{rev:REV_B,count:3}},'2026-12-22T18:00:00Z');
+    [chart('acptot','2026122212',24),chart('acrain','2026122212',24),chart('gph500','2026122212',24),
+      [240,'hkor','acptot',`r2_${name('acptot','2026122212',240).slice(0,-5)}`,{pack:place}]]));
+  winter.index({'gfs/2026122200':{rev:REV_A,count:4},'gfs/2026122212':{rev:REV_B,count:4}},'2026-12-22T18:00:00Z');
   const winterStore=api.createStore({fetchImpl:winter.fetch,r2Base:BASE});
   await winterStore.load();
   const compare=(cycle,id,hour=24)=>[...winterStore.resolveUrls({...selection('gfs',cycle,hour,id),variant:'compare'})];
@@ -252,6 +283,8 @@ async function main(){
   assert.deepEqual(compare('2026122212','surfce'),[image('acptot','2026122212')+'#stack3']);
   assert.deepEqual(compare('2026122212','acrain'),[image('acrain','2026122212')+'#stack3']);
   assert.deepEqual(compare('2026122212','gph500'),[image('gph500','2026122212')]);
+  assert.deepEqual(compare('2026122212','acptot',240),[`${BASE}charts/pack/${place}/${name('acptot','2026122212',240)}#stack3`],
+    'A horizontal composite inside a pack is stacked too');
   assert.deepEqual(compare('2026122212','acptot',6),[],'Nothing to stack without the horizontal composite');
   assert.deepEqual([...winterStore.resolveUrls(selection('gfs','2026122212',24,'acptot'))],[image('acptot','2026122212')],
     'The single view keeps the horizontal composite as it is');

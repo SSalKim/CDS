@@ -18,6 +18,8 @@ const R2_RUN=/^(aifs|gfs|aigfs|cmc|ecmwf|ecmwf01|icon|ukmo)\/(\d{10})$/;
 const R2_EXTRA_FIELDS=['kma_confirmed_at','kma_reference_hour'];
 // charts/{model}/{cycle}/ 아래 생산 쪽 객체 이름. 별칭 행은 재사용하는 이미지를 가리킨다.
 const R2_IMAGE=/^(aifs|gfs|aigfs|cmc|ecmwf|ecmwf01|icon|ukmo)_(asia|hkor)_([a-z0-9]+)_s(\d{3})_(\d{10})_([a-f0-9]{16})\.webp$/;
+// 그림 여러 장을 이어 붙인 묶음 안의 자리 "날짜/해시/시작-길이". 생산 쪽 public_charts/r2.py의 PACK_PLACE와 같다.
+const R2_PACK=/^(\d{8}\/[a-f0-9]{16})\/(\d{1,8})-([1-9]\d{0,7})$/;
 const DRIVE_FILE_ID=/^[A-Za-z0-9_-]{1,200}$/;
 const ZERO_ACRAIN_CUTOVER='2026111612';
 const UKMO_WINTER_CUTOVER='2026111800';
@@ -324,7 +326,7 @@ const model=fine?'ecmwf':row.model;
 const key=[model,row.cycle,row.hour,row.domain,row.product].join('/');
 // 뷰어가 쓰는 필드만 남겨 Git과 R2 소스가 같은 스냅숏을 만들게 한다.
 const entry={model,cycle:row.cycle,hour:row.hour,domain:row.domain,
-product:row.product,url:row.url,...(validUrl(row.fallback)?{fallback:row.fallback}:{})};
+product:row.product,url:row.url,...(validUrl(row.fallback) || isR2ImageUrl(row.fallback)?{fallback:row.fallback}:{})};
 // 키가 충돌할 때 마지막에 나열된 업로드가 조용히 선택되면 안 된다.
 const target=hires?nextHires:next;
 if(target.has(key) && JSON.stringify(target.get(key))!==JSON.stringify(entry)) conflicts.add(key);
@@ -405,15 +407,17 @@ return urlsFrom(extension?entries:hiresEntries,{...selection,modelId:'ecmwf'},cy
 }
 
 function replacementFallbacks(value){
-if(typeof value==='string' && value.endsWith(STACKED_SUFFIX)) value=value.slice(0,-STACKED_SUFFIX.length);
+const stacked=typeof value==='string' && value.endsWith(STACKED_SUFFIX);
+if(stacked) value=value.slice(0,-STACKED_SUFFIX.length);
 let id;
 try{id=new URL(value).searchParams.get('id');}catch(error){return [];}
-const row=[...entries.values()].find(row=>row.url===value) ||
+const row=[...entries.values(),...hiresEntries.values()].find(row=>row.url===value) ||
 (id ? [...entries.values()].find(row=>{try{return new URL(row.url).searchParams.get('id')===id;}catch(error){return false;}}) : null);
 if(!row) return [];
 const result=[];
-// R2 사본을 불러오지 못하면 Drive의 같은 이미지로 대체한다.
-if(row.fallback) result.push(...(browserImageCandidates(row.fallback).length?browserImageCandidates(row.fallback):[row.fallback]));
+// R2 사본(묶음에 든 것 포함)을 불러오지 못하면 따로 저장된 같은 이미지로 대체한다.
+if(isR2ImageUrl(row.fallback)) result.push(row.fallback+(stacked?STACKED_SUFFIX:''));
+else if(row.fallback) result.push(...(browserImageCandidates(row.fallback).length?browserImageCandidates(row.fallback):[row.fallback]));
 if(row.model==='ukmo' && !ukmoFullCatalog(parseCycle(row.cycle),row.hour)){
 const product=row.product.replace(/1$/,'');
 result.push(`https://data.kma.go.kr/CHT/GDPS/${row.cycle.slice(0,6)}/${row.cycle.slice(6,8)}/ukum_erly_hkor_${product}_s${String(row.hour).padStart(3,'0')}_${row.cycle}.png`);
@@ -461,7 +465,24 @@ if(!r2Origin || !match || match[1]!==model || match[5]!==cycle) return '';
 return `${r2Origin}charts/${model}/${cycle}/${name}`;
 }
 
+// 묶음에 든 그림의 주소. 다른 그림처럼 파일 이름으로 끝나는 이름표일 뿐, 이 주소의 파일은 서버에 없다.
+// 실제로는 packedImage가 알려 주는 묶음의 한 구간을 읽는다(chart-utils.js).
+function packedImageUrl(model,cycle,place,name){
+return R2_PACK.test(typeof place==='string'?place:'') && r2ImageUrl(model,cycle,name) ? `${r2Origin}charts/pack/${place}/${name}` : '';
+}
+
+// 묶음에 든 그림이면 {url: 묶음 주소, offset, length}, 아니면 null.
+function packedImage(value){
+const base=r2Origin+'charts/pack/';
+if(!r2Origin || typeof value!=='string' || !value.startsWith(base)) return null;
+const parts=value.slice(base.length).split(/[?#]/)[0].split('/');
+const place=R2_PACK.exec(parts.slice(0,3).join('/'));
+return place && parts.length===4 && R2_IMAGE.test(parts[3]) ?
+{url:`${base}${place[1]}.bin`,offset:Number(place[2]),length:Number(place[3])} : null;
+}
+
 function isR2ImageUrl(value){
+if(packedImage(value)) return true;
 if(!r2Origin || typeof value!=='string' || !value.startsWith(r2Origin+'charts/')) return false;
 const parts=value.slice(r2Origin.length+7).split('/');
 return parts.length===3 && R2_RUN.test(parts[0]+'/'+parts[1]) && !!r2ImageUrl(parts[0],parts[1],parts[2]);
@@ -472,16 +493,20 @@ return fragment.charts.map(item=>{
 if(!Array.isArray(item) || item.length<4 || item.length>5 || !DRIVE_FILE_ID.test(String(item[3]))) return null;
 // "r2_..."는 R2에만 저장된 이미지를 뜻한다: 대체할 Drive 파일이 없다.
 const r2Only=String(item[3]).startsWith('r2_');
-const row={model,cycle,hour:item[0],domain:item[1],product:item[2],url:r2Only?'':driveUrl(item[3])};
+const row={model,cycle,hour:item[0],domain:item[1],product:item[2]};
+let sources=r2Only?[]:[driveUrl(item[3])];
 const extra=item[4];
 if(extra && typeof extra==='object'){
 for(const name of R2_EXTRA_FIELDS) if(name in extra) row[name]=extra[name];
-// R2에 복사된 이미지는 사용자 도메인에서 불러오고, Drive에 사본이 있으면 대체용으로 남는다.
-const r2Url=r2ImageUrl(model,cycle,extra.r2);
-if(r2Url){if(!r2Only) row.fallback=row.url; row.url=r2Url;}
-delete row.r2;
+// R2의 이미지는 사용자 도메인에서 불러온다: 묶음에 들었으면 묶음에서, 아니면 그림 한 장짜리 파일에서.
+// 그다음 자리(한 장짜리 파일이나 Drive 사본)는 대체용으로 남는다.
+sources=[packedImageUrl(model,cycle,extra.pack,extra.r2 || String(item[3]).slice(3)+'.webp'),
+r2ImageUrl(model,cycle,extra.r2),...sources].filter(Boolean);
 }
-return r2Only && !row.url ? null : row;
+if(!sources.length) return null;
+row.url=sources[0];
+if(sources[1]) row.fallback=sources[1];
+return row;
 });
 }
 
@@ -609,7 +634,7 @@ return load();
 }
 
 return {isModel,usesSource,ukmoFullCatalog,ukmoCurrent,publicWindowCurrent,publicWindowExpired,isReplacementProduct,supportsReplacement,supportsProduct,supportsZeroAccumulation,hasPublishedCharts,resolveUrls,ecmwfExtension,koreaHiresState,resolveKoreaHires,replacementFallbacks,readyHours,readyCycles,
-isPrivateImageUrl,getPrivateState:()=>privateState,
+isPrivateImageUrl,packedImage,getPrivateState:()=>privateState,
 getPrivateLoginUrl:back=>access.loginUrl(back),load,startPolling,stopPolling,getRevision:()=>revision,getStatus:()=>status,getSource:()=>source,getR2Base:()=>r2Origin};
 }
 
