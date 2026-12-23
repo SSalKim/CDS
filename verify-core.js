@@ -221,13 +221,15 @@ return (VARIABLES[name]||{}).group==='upper';
 const pick=(values,keep)=>Object.fromEntries(Object.entries(values||{}).filter(([key])=>keep(key)));
 
 /* 손님을 켠 요약: 손님도 있는 사례만 합친 값이고, 손님이 없는 날은 순위가 없다. 고층은 12-23 자료부터 받으므로(지난 자료는 요금이 들어
-   받지 않음) 요소마다 손님까지 순위가 나온 날이 생기기 전에는 손님 없는 원래 값을 쓴다. */
+   받지 않음) 순위와 누적 점수는 요소마다 손님까지 순위가 나온 날이 생기기 전에는 손님 없는 원래 값을 쓴다. 리드 곡선은 손님 점수가
+   하나라도 있으면 바로 손님이 있는 사례로 그린다(12-24 사용자). */
 function withGuest(summary,guest){
 const own=(summary.guests||{})[guest];
 if(!own) return summary;
 const leads=summary.leads||{},ownLeads=own.leads||{};
 const shared=name=>!isUpper(name) || guestRankedDays(summary,guest,name)>0;
-const mixed=(base,found)=>({...pick(base,name=>!shared(name)),...pick(found,shared)});
+const mixed=(base,found,keep=shared)=>({...pick(base,name=>!keep(name)),...pick(found,keep)});
+const inLeads=name=>!isUpper(name) || guest in ((ownLeads.sums||{})[name]||{});
 return {...summary,models:[...(summary.models||MODEL_ORDER),guest],
 days:(summary.days||[]).map(day=>{
 const found=(day.guests||{})[guest];
@@ -235,11 +237,17 @@ return {...day,missing:found?day.missing:[...(day.missing||[]),guest],
 ranked:[...(day.ranked||[]).filter(name=>!shared(name)),...((found||{}).ranked||[]).filter(shared)],
 sums:mixed(day.sums,(found||{}).sums),contingency:(found||{}).contingency||{}};
 }),
-leads:{...leads,sums:mixed(leads.sums,ownLeads.sums),contingency:ownLeads.contingency||{}}};
+leads:{...leads,sums:mixed(leads.sums,ownLeads.sums,inLeads),contingency:ownLeads.contingency||{}}};
 }
 
 function guestRankedDays(summary,guest,name){
 return (summary.days||[]).filter(day=>(((day.guests||{})[guest]||{}).ranked||[]).includes(name||'t2m')).length;
+}
+
+/* 고층 리드 곡선이 손님 때문에 짧은 기간만 담고 있으면 손님의 첫 초기일, 아니면 null (순위일이 생기면 null) */
+function guestUpperStart(summary,guest,name){
+if(!isUpper(name) || guestRankedDays(summary,guest,name)>0) return null;
+return (summary.days||[]).filter(day=>guest in ((((day.guests||{})[guest]||{}).sums||{})[name]||{})).map(day=>day.date).sort()[0]||null;
 }
 
 /* 리드 곡선에서 다른 모델보다 먼저 끝나는 모델과 그 마지막 리드 [{model,lead}] (이른 순) */
@@ -355,7 +363,7 @@ variables:null,thresholds:[0.1,1,5,10],rules:{lapse_rate_k_per_m:0.0065,max_dz_m
 days,leads:{days:30,...leads}};
 }
 
-const api={GUEST,GUEST_DEFAULT_DAYS,isUpper,withGuest,guestRankedDays,MODEL_ORDER,MODEL_INFO,METRICS,VARIABLES,STAT_NAMES,orderModels,variableOf,addCells,stat,categorical,higherIsBetter,
+const api={GUEST,GUEST_DEFAULT_DAYS,isUpper,withGuest,guestRankedDays,guestUpperStart,MODEL_ORDER,MODEL_INFO,METRICS,VARIABLES,STAT_NAMES,orderModels,variableOf,addCells,stat,categorical,higherIsBetter,
 tableKey,dayValues,isRanked,rankValues,rankHistory,winCounts,currentStreak,periodTable,leadCurve,firstRankDate,earlyEnds,filterDays,buildSample};
 
 if(typeof module!=='undefined' && module.exports) module.exports=api;
