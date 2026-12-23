@@ -1642,11 +1642,12 @@ function windText(element,speed,direction){
 return element.knots?fixed(speed*1.943844,0):`${compass(direction)} ${fixed(speed,1)}`;
 }
 
-/* 모델 이름 옆 생산시각과 리드. 예보가 있는 시각은 밝게, 내삽한 시각은 별표를 붙여 값과 같은 회색으로 적는다. */
+/* 모델 이름 옆 생산시각과 리드. 예보가 있는 시각은 밝게, 내삽한 시각은 별표를 붙여 값과 같은 회색으로 적는다.
+   어느 요소든 값이 있는 리드만 예보로 본다(아직 안 나온 리드나 WeatherNext 3의 빈 +0h에는 리드를 적지 않는다). */
 function leadText(s,k,time){
-const has=n=>s.leads[n]<=s.lastLead;
+const has=n=>Object.values(s.values).some(list=>Number.isFinite(list[n]));
 const between=k<0 && C.leadsAround(s.times,time,has,LINE_GAP)!==null;
-return `<small${k>=0 && has(k)?' class="mg-lead-own"':between?' class="mg-lead-between"':''}>${C.leadLabel(s.cycle,time,between)}</small>`;
+return `<small${k>=0 && has(k)?' class="mg-lead-own"':between?' class="mg-lead-between"':''}>${C.leadLabel(s.cycle,time,between,rangeOf(s,has))}</small>`;
 }
 
 function tooltipCell(element,s,k,time,part){
