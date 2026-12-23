@@ -1,5 +1,7 @@
 (function(global){
 'use strict';
+// 캡처 창에서 미리보기 그림을 뺀 높이(style.css .capture-preview와 같은 값)
+const CAPTURE_CHROME=200;
 function iconButton(icon,label){
 const button=document.createElement('button');
 button.type='button';button.className='viewer-icon-button';button.title=label;button.setAttribute('aria-label',label);
@@ -45,9 +47,11 @@ message:cell.querySelector('.compare-placeholder')?.textContent || ''}));
 async function bitmap(url,signal){
 const proxy=new URL('/chart-image',global.CDS_USAGE_CONFIG?.endpoint || 'https://cds-usage-analytics.kwj1407.workers.dev');
 proxy.searchParams.set('url',url);
-for(const candidate of [url,proxy.href]){
+// 로그인해야 열리는 그림은 다른 서버를 거치지 않는다.
+const own=!!global.CDSPublicCharts?.isPrivateImageUrl?.(url);
+for(const candidate of own?[url]:[url,proxy.href]){
 try{
-const response=await fetch(candidate,{mode:'cors',credentials:'omit',signal:AbortSignal.any([signal,AbortSignal.timeout(20000)])});
+const response=await fetch(candidate,{mode:'cors',credentials:own?'include':'omit',signal:AbortSignal.any([signal,AbortSignal.timeout(20000)])});
 if(!response.ok) continue;
 const blob=await response.blob();
 return await createImageBitmap(blob);
@@ -128,8 +132,15 @@ const label=document.createElement('label');label.className='capture-lens-toggle
 lensToggle=document.createElement('input');lensToggle.type='checkbox';lensToggle.checked=true;
 label.append(lensToggle,document.createTextNode(' 돋보기 포함'));actions.prepend(label);
 }
+// 창 폭은 미리보기 그림의 비율에 맞춘다: 높이가 화면에 들어오는 크기로 보여 줄 때의 폭(+좌우 여백).
+const dialogWidth=()=>{
+const image=preview.querySelector('img');
+if(!image?.naturalHeight)return 480;
+const height=Math.max(160,innerHeight-CAPTURE_CHROME);
+return Math.max(480,Math.ceil(image.naturalWidth*Math.min(1,height/image.naturalHeight))+50);
+};
 const controller=new AbortController();let objectUrl='',blob=null,closed=false;const built=new Map();
-const modal=openViewerDialog(dialog,{maxWidth:960,onClose:()=>{closed=true;controller.abort();if(objectUrl)URL.revokeObjectURL(objectUrl);}});
+const modal=openViewerDialog(dialog,{maxWidth:dialogWidth,onClose:()=>{closed=true;controller.abort();if(objectUrl)URL.revokeObjectURL(objectUrl);}});
 close.onclick=()=>modal.close(false);
 copy.onclick=async()=>{
 try{await navigator.clipboard.write([new ClipboardItem({'image/png':blob})]);status.textContent='이미지를 복사했습니다.';}

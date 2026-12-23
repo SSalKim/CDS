@@ -2956,7 +2956,7 @@ track.setAttribute('aria-label','태풍 모델예측 시각 슬라이더');
 track.setAttribute('aria-valuemin','0');
 track.setAttribute('aria-valuemax',String(Math.max(0,slots.length-1)));
 track.setAttribute('aria-valuenow',String(typhoonState.selectedSlotIndex));
-track.style.gridTemplateColumns=`repeat(${Math.max(1,slots.length)}, minmax(4px, 1fr))`;
+track.style.gridTemplateColumns=`repeat(${Math.max(1,slots.length)}, minmax(0, 1fr))`;
 
 slots.forEach((slot,index)=>{
 let segment=document.createElement('button');

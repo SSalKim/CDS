@@ -63,7 +63,7 @@ if(typeof isTrendCalendarMode==='function' && isTrendCalendarMode()){
 return [getTrendTimelinePanel()];
 }
 let panels=getComparePanels();
-return typeof splitEcmwfTimelinePanels==='function'?splitEcmwfTimelinePanels(panels):panels;
+return typeof nameEcmwfTimelinePanels==='function'?nameEcmwfTimelinePanels(panels):panels;
 }
 
 function getComparePanelCount(){
@@ -788,7 +788,7 @@ let maxLead=Math.max(...modelHours);
 return expandProductSteps(productScheme,maxLead);
 }
 
-return panel.source==='low' && runUTC.getUTCHours()%12===0 ? modelHours.filter(hour=>hour<=240) : modelHours;
+return modelHours;
 
 }
 
@@ -841,11 +841,6 @@ return `${panelKey}|${Number(forecastHour)}`;
 
 }
 
-// ECMWF 한반도 칸은 지금 보이는 자료(0.25°/0.1°)의 줄로 이미지 상태를 찾는다.
-function getShownPanelKey(panel,forecastHour){
-return typeof getPanelTimelineKey==='function'?getPanelTimelineKey(panel,forecastHour):panel.key;
-}
-
 function getCompareAvailabilityContextKey(){
 
 let categoryId=productCategory?.value || '';
@@ -863,6 +858,7 @@ categoryId,
 currentProduct,
 runStamp,
 detailToken || '',
+...(getTimelinePanels().some(panel=>panel.twoSources)?[ecmwfKoreaFine?'0.1':'0.25']:[]),
 ...(typeof CDSPublicCharts!=='undefined' && getComparePanels().some(panel=>CDSPublicCharts.usesSource(panel.modelId,panel.runUTC))
 ?[CDSPublicCharts.getRevision()]:[])
 ].join('|');
@@ -881,10 +877,18 @@ getCompareAvailabilityKey(panel.key,forecastHour)
 
 }
 
-function setTimelineSegmentAvailability(segment,state){
+// 고른 해상도가 없어 다른 해상도 그림이 대신 나오는 칸이면 그 해상도, 아니면 빈 문자열.
+function getCompareStandIn(panel,forecastHour){
+return panel.twoSources?getEcmwfStandIn(panel.product,panel.runUTC,Number(forecastHour)):'';
+}
+
+function setTimelineSegmentAvailability(segment,state,standIn=''){
 let label={loading:'이미지 확인 중',available:'이미지 있음',missing:'이미지 없음',unsupported:'미지원 예측시간'}[state];
-segment.classList.remove('state-loading','state-available','state-missing','state-unsupported');
+let replaced=state==='available' && !!standIn;
+if(replaced) label+=` (${standIn}로 대신)`;
+segment.classList.remove('state-loading','state-available','state-missing','state-unsupported','is-stand-in');
 segment.classList.add('state-'+state);
+if(replaced) segment.classList.add('is-stand-in');
 segment.dataset.availability=state;
 segment.title=label;
 segment.setAttribute('aria-label',`${segment.dataset.time} / ${segment.dataset.lead} / ${label}`);
@@ -910,7 +914,7 @@ if(!segment){
 return;
 }
 
-setTimelineSegmentAvailability(segment,getCompareImageAvailability(panel,forecastHour));
+setTimelineSegmentAvailability(segment,getCompareImageAvailability(panel,forecastHour),getCompareStandIn(panel,forecastHour));
 
 }
 
@@ -936,7 +940,7 @@ let key=getCompareAvailabilityKey(panel.key,forecastHour);
 if(
 panelHasForecastHour(panel,forecastHour) &&
 (retryMissing ? compareImageAvailabilityMap.get(key)==='missing'
-: !compareImageAvailabilityMap.has(key) || (panel.source==='fine' && compareImageAvailabilityMap.get(key)==='missing'))
+: !compareImageAvailabilityMap.has(key) || (panel.twoSources && compareImageAvailabilityMap.get(key)==='missing'))
 ){
 jobs.push({
 panel,
@@ -1345,7 +1349,6 @@ forecastHour,
 detailToken,
 patterns,
 variant:useWinterVariant?'compare':'normal',
-source:panel.source,
 checkAvailability:true
 });
 
@@ -1816,7 +1819,7 @@ let row=document.createElement('div');
 row.className='compare-timeline-row';
 row.dataset.panelKey=panel.key;
 row.dataset.modelId=panel.modelId;
-if(panel.source) row.dataset.source=panel.source;
+if(panel.twoSources) row.dataset.twoSources='true';
 
 let info=document.createElement('div');
 info.className='compare-row-info';
@@ -1828,7 +1831,7 @@ info.title=panel.label;
 
 let track=document.createElement('div');
 track.className='compare-track';
-track.style.gridTemplateColumns=`repeat(${count}, minmax(4px, 1fr))`;
+track.style.gridTemplateColumns=`repeat(${count}, minmax(0, 1fr))`;
 
 for(let i=0;i<count;i++){
 let fh=currentForecastList[i] ?? 0;
@@ -1855,7 +1858,7 @@ seg.dataset.index=String(i);
 seg.dataset.forecastHour=String(Number(fh));
 seg.dataset.time=getValidTimeLabelForForecastHour(fh);
 seg.dataset.lead=getForecastLeadLabelForHour(fh);
-setTimelineSegmentAvailability(seg,availability);
+setTimelineSegmentAvailability(seg,availability,getCompareStandIn(panel,fh));
 seg.onclick=()=>{
 focusTimelineForKeyboardControl();
 setCompareForecastIndex(i);
@@ -1907,7 +1910,7 @@ return ctx.measureText(text || '').width;
 function syncCompareRowLabelWidth(list,panels){
 if(!list) return;
 let reference=list.querySelector('.compare-row-model');
-let widest=Math.max(0,...panels.map(panel=>measureCompareRowLabel(panel.timelineLabel,reference)));
+let widest=Math.max(0,...panels.map(panel=>measureCompareRowLabel(panel.widestTimelineLabel || panel.timelineLabel,reference)));
 let width=Math.ceil(widest+8);
 list.classList.toggle('wide-row-labels',width>COMPARE_ROW_LABEL_MIN_WIDTH);
 if(width>COMPARE_ROW_LABEL_MIN_WIDTH) list.style.setProperty('--compare-row-label-width',width+'px');
@@ -2096,7 +2099,7 @@ return item;
 let product=panel.product;
 let runUTC=panel.runUTC;
 let urls=buildPanelImageUrls(panel,fh);
-let refreshToken=compareImageRefreshTokens.get(getCompareAvailabilityKey(getShownPanelKey(panel,fh),fh));
+let refreshToken=compareImageRefreshTokens.get(getCompareAvailabilityKey(panel.key,fh));
 if(refreshToken) urls=addImageRefreshTokenToUrls(urls,refreshToken);
 
 if(!urls.length){
@@ -2191,7 +2194,7 @@ let count=currentForecastList.length;
 let hours=[1,2,-1,3].map(step=>currentForecastList[(index+step+count)%count]);
 let urls=[...new Set(hours)].flatMap(hour=>panels.flatMap(panel=>{
 if(getCompareBlockedMessage(panel,hour)) return [];
-let token=compareImageRefreshTokens.get(getCompareAvailabilityKey(getShownPanelKey(panel,hour),hour));
+let token=compareImageRefreshTokens.get(getCompareAvailabilityKey(panel.key,hour));
 let panelUrls=buildPanelImageUrls(panel,hour);
 return token ? addImageRefreshTokenToUrls(panelUrls,token) : panelUrls;
 }));

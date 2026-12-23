@@ -172,6 +172,19 @@ result[field.name]=values;
 return result;
 }
 
+/* WeatherNext 3 격자 파일 뒤에는 0.05° 관측소용 기온·이슬점이 이어진다(생산 weathernext.py grid_file).
+   가장 가까운 점의 바이트 범위와, decodePoint에 넘길 헤더를 돌려준다. 이 구역이 없는 이전 파일은 null. */
+function stationHeadPoint(header,dataOffset,lat,lon){
+const head=header.station_head;
+if(!head || !Array.isArray(head.lat) || !Array.isArray(head.lon)) return null;
+const nearest=(axis,value)=>axis.reduce((best,item,k)=>Math.abs(item-value)<Math.abs(axis[best]-value)?k:best,0);
+const j=nearest(head.lat,lat),i=nearest(head.lon,lon);
+const fields=head.fields.map(name=>header.fields.find(field=>field.name===name));
+const bytes=fields.length*header.leads.length*2;
+const start=dataOffset+header.lat.length*header.lon.length*header.point_bytes+(j*head.lon.length+i)*bytes;
+return {lat:head.lat[j],lon:head.lon[i],start,end:start+bytes-1,header:{...header,fields}};
+}
+
 function demOffset(header,dataOffset,lat,lon){
 const r=Math.floor((lat-header.south)/header.step_deg);
 const c=Math.floor((lon-header.west)/header.step_deg);
@@ -481,7 +494,8 @@ return items.filter(item=>!items.some(other=>other!==item && other.startLead<=it
 
 /* 아침 최저·낮 최고(12-19 사용자): KST 하루마다 아침 최저기온은 03:01~09:00, 낮 최고기온은 09:01~18:00 사이 값이다.
    후보는 그 구간 안 시간별(리드) 기온과, 구간에 통째로 들어가는 모델 극값 구간(tmax/tmin)이다. 모델이 그 구간 끝(18시·09시)까지
-   오지 않았거나 구간 시작이 사이클 시작보다 앞서면 그 날 그 값은 내지 않는다. time은 값이 나온 시각(표시 위치). */
+   오지 않았거나 구간 시작이 사이클 시작보다 앞서면 그 날 그 값은 내지 않는다. time은 값이 나온 시각(표시 위치)이고,
+   정시로는 아침최저 04~09시·낮최고 10~18시다(12-23 사용자). */
 const KST_MS=9*HOUR_MS;
 const DAY_MS=24*HOUR_MS;
 const PERIODS={min:[3,9],max:[9,18]};
@@ -507,7 +521,18 @@ if(!best || better(value,best.value)) best={value,time};
 });
 windows.forEach(item=>{
 if(item.start<from || item.end>to) return;
-const value=item[kind],time=item[kind+'Time'];
+const value=item[kind];
+let time=item[kind+'Time'];
+if(time<=from){
+// 03~06시 구간의 가장 낮은 정시가 03시면 표시가 04~09시 밖이다. 구간 안에서 그다음으로 낮은(높은) 정시에 찍는다.
+let next=null;
+leads.forEach((lead,k)=>{
+const at=base+lead*HOUR_MS,temp=t2m[k];
+if(at<=from || at>item.end || temp===null || temp===undefined) return;
+if(!next || better(temp,next.temp)) next={temp,time:at};
+});
+time=next?next.time:item.end;
+}
 if(!best || better(value,best.value)) best={value,time};
 });
 entry[kind]=best;
@@ -519,9 +544,8 @@ return days;
 
 /* 여러 모델의 아침최저·낮최고 종합(12-21 사용자: 극값 표시 [최고-평균-최저]).
    lists: 모델마다 periodExtremes 결과. KST 날짜(start)마다 kind별 {max,mean,min,time,count}.
-   두 모델 이상이 그 날 값을 낼 때만 낸다. time은 표시 위치로, 아침최저 06시·낮최고 15시 KST에 고정한다
-   (12-22 사용자. 발생 시각의 평균이면 자료가 드문 07시·14시에 놓인다). */
-const MARK_HOUR={min:6,max:15};
+   두 모델 이상이 그 날 값을 낼 때만 낸다. time은 표시 위치로, 모델 발생 시각의 평균(정시로 반올림)이라
+   아침최저 04~09시·낮최고 10~18시 KST에 놓인다(12-23 사용자. 값 표가 빈 시각을 내삽값으로 채우게 되어 12-22의 06·15시 고정을 풀었다). */
 function ensembleExtremes(lists){
 const byDay=new Map();
 lists.forEach(list=>(list||[]).forEach(day=>{
@@ -536,7 +560,7 @@ const items=slot[kind];
 if(items.length<2) return;
 const values=items.map(item=>item.value);
 const mean=values.reduce((a,b)=>a+b,0)/values.length;
-const time=start+MARK_HOUR[kind]*HOUR_MS;
+const time=Math.round(items.reduce((a,item)=>a+item.time,0)/items.length/HOUR_MS)*HOUR_MS;
 entry[kind]={max:Math.max(...values),mean,min:Math.min(...values),time,count:items.length,value:mean};
 });
 return entry;
@@ -554,6 +578,12 @@ if(times[k]>=time) after=k;
 }
 if(before<0 || after<0 || times[after]-times[before]>maxGap) return null;
 return {before,after,ratio:after===before?0:(time-times[before])/(times[after]-times[before])};
+}
+
+/* 값 표에서 값이 없는 칸의 글자(12-23 사용자). 관측이 아직 없는 미래와 모델이 예보하지 않는 시각([first,last] 밖)은 빈칸,
+   그 안에서 자료만 빠졌으면 '-'. */
+function emptyText(first,last,time){
+return time<first || time>last?'':'-';
 }
 
 function mix(a,b,ratio){
@@ -578,61 +608,10 @@ const earlier=cycles.filter(other=>other<cycle);
 return {cycle,previous:earlier.length?earlier[earlier.length-1]:null};
 }
 
-/* ---------- Open-Meteo의 WeatherNext 3(12-22 사용자) ----------
-   CDS는 이 자료를 저장하지 않는다. 브라우저가 Open-Meteo에서 한 지점만 바로 읽는다.
-   지상 요소의 앙상블 평균만 있고(등압면·멤버 없음) 1시간 간격 15일. elevation=nan이면 고도 보정 없는 격자 값.
-   바람은 평균 풍속과 평균 바람벡터의 풍향을 쓴다(평균 U·V로 풍속을 내면 멤버가 갈릴 때 약하게 나온다). */
-const OPEN_METEO={
-api:'https://ensemble-api.open-meteo.com/',
-model:'google_weathernext3_ensemble_mean',
-hours:360,
-// 요청하는 변수와, 응답이 이 단위일 때만 쓴다는 확인용 단위
-units:{temperature_2m:'°C',dew_point_2m:'°C',pressure_msl:'hPa',precipitation:'mm',wind_speed_10m:'m/s',wind_direction_10m:'°'}
-};
-
-function openMeteoMetaUrl(){
-return `${OPEN_METEO.api}data/${OPEN_METEO.model}/static/meta.json`;
-}
-
-/* meta.json의 최신 발표 시각 → YYYYMMDDHH. 6시간 단위가 아니거나 없으면 오류. */
-function openMeteoCycle(meta){
-const time=Number(meta && meta.last_run_initialisation_time)*1000;
-if(!(time>0) || time%(6*HOUR_MS)!==0) throw new Error('Open-Meteo 발표 시각을 읽지 못했습니다');
-return cycleKey(time);
-}
-
-function openMeteoUrl(lat,lon,cycle){
-const start=cycleTime(cycle);
-const hour=time=>new Date(time).toISOString().slice(0,16);
-const query={latitude:lat,longitude:lon,elevation:'nan',models:OPEN_METEO.model,hourly:Object.keys(OPEN_METEO.units).join(','),
-wind_speed_unit:'ms',timeformat:'unixtime',timezone:'GMT',start_hour:hour(start),end_hour:hour(start+OPEN_METEO.hours*HOUR_MS)};
-return `${OPEN_METEO.api}v1/ensemble?`+Object.entries(query).map(([key,value])=>`${key}=${encodeURIComponent(value)}`).join('&');
-}
-
-/* 응답 → {leads,values,grid}. 단위가 다르면 틀린 값을 그리지 않게 오류로 둔다.
-   이 모델의 예보는 1시간부터라 리드 0에 오는 값은 앞 발표의 것이므로 비운다. */
-function openMeteoSeries(json,cycle){
-const hourly=json && json.hourly,units=(json && json.hourly_units)||{};
-if(!hourly || !Array.isArray(hourly.time)) throw new Error('Open-Meteo 응답 형식이 다릅니다');
-Object.entries(OPEN_METEO.units).forEach(([name,unit])=>{
-if(!Array.isArray(hourly[name]) || units[name]!==unit) throw new Error(`Open-Meteo ${name} 단위가 다릅니다`);
-});
-const start=cycleTime(cycle);
-const rows=new Map(hourly.time.map((time,k)=>[(time*1000-start)/HOUR_MS,k]));
-const leads=Array.from({length:OPEN_METEO.hours+1},(_,lead)=>lead);
-const pick=name=>leads.map(lead=>{
-const k=rows.get(lead);
-const value=lead===0 || k===undefined?null:hourly[name][k];
-return Number.isFinite(value)?value:null;
-});
-const speed=pick('wind_speed_10m'),direction=pick('wind_direction_10m');
-const component=(k,part)=>speed[k]===null || direction[k]===null?null:round(-speed[k]*part(direction[k]*Math.PI/180),3);
-const values={};
-FIELDS.forEach(field=>{values[field.name]=[];});
-Object.assign(values,{t2m:pick('temperature_2m'),td2m:pick('dew_point_2m'),mslp:pick('pressure_msl'),precip:pick('precipitation'),
-u10:leads.map(lead=>component(lead,Math.sin)),v10:leads.map(lead=>component(lead,Math.cos))});
-if(!values.t2m.some(value=>value!==null)) throw new Error('Open-Meteo 자료가 비어 있습니다');
-return {leads,values,grid:{lat:json.latitude,lon:json.longitude,terrain_m:Number.isFinite(json.elevation)?json.elevation:null}};
+/* 예보가 1시간부터인 모델(WeatherNext 3)에 빈 리드 0을 앞에 붙인다. 첫 강수 구간(0~1시간)의 시작이 된다. */
+function fromHourZero(leads,values){
+if(leads[0]===0) return {leads,values};
+return {leads:[0,...leads],values:Object.fromEntries(Object.entries(values).map(([name,list])=>[name,list.length?[null,...list]:[]]))};
 }
 
 /* 겹쳐 볼 앞선 사이클: cycle보다 이른 사이클을 가까운 것부터 count개. */
@@ -1019,8 +998,8 @@ return objects;
 }
 
 const api={GRID_MAGIC,DEM_MAGIC,BOX,FIELDS,DEFAULT_TIE_M,HOUR_MS,relativeHumidity,zoomWindow,panWindow,barsFrom,normalizeOrder,moveInOrder,
-parseGridHeader,parseDemHeader,bisectRight,distanceKm,insideGrid,selectPoint,pointRange,decodePoint,
-demOffset,readInt16,insideBox,windSpeed,windDirection,cycleTime,cycleKey,previousLeads,precipBars,extremeWindows,periodExtremes,ensembleExtremes,leadsAround,mix,leadLabel,LAPSE_RATE,heightCorrection,correctedPair,shiftPeriods,chooseCycle,previousCycles,OPEN_METEO,openMeteoMetaUrl,openMeteoCycle,openMeteoUrl,openMeteoSeries,
+parseGridHeader,parseDemHeader,bisectRight,distanceKm,insideGrid,selectPoint,pointRange,decodePoint,stationHeadPoint,
+demOffset,readInt16,insideBox,windSpeed,windDirection,cycleTime,cycleKey,previousLeads,precipBars,extremeWindows,PERIODS,periodExtremes,ensembleExtremes,leadsAround,emptyText,mix,leadLabel,LAPSE_RATE,heightCorrection,correctedPair,shiftPeriods,chooseCycle,previousCycles,fromHourZero,
 niceScale,rangeTicks,zoomRange,obsSeries,obsPrecipBins,obsSnowBins,wetBulb,stationPressure,snowWindows,snowDepth,kmaSnowWindow,KMA_SNOW_WINDOW_CUTOVER,accumulate,stationFit,fitWithGuest,encodeGrid,buildSample,SAMPLE_STATIONS};
 
 if(typeof module!=='undefined' && module.exports) module.exports=api;

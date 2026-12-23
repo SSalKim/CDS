@@ -238,7 +238,8 @@ const store=global.CDSPublicCharts;
 const origin=store?.getR2Base?.();
 if(!ctx.publicFresh || !origin || !store?.resolveUrls) return Promise.resolve(null);
 const url=store.resolveUrls({modelId:run.id,product:PRODUCT,runUTC:new Date(run.cycleMs),forecastHour:hour})[0];
-const uploaded=url&&url.startsWith(origin)?uploadTime(url):Promise.resolve(null);
+// 묶음에 든 그림은 묶음이 올라온 시각을 쓴다. 같은 묶음은 한 번만 묻는다.
+const uploaded=url&&url.startsWith(origin)?uploadTime(store.packedImage?.(url)?.url||url):Promise.resolve(null);
 if(!run.after) return uploaded;
 const gate=Date.parse(ctx.releases?.[`${run.after}/${cycleText(run.cycleMs)}`]?.last||'');
 return uploaded.then(value=>value===null?null:Number.isFinite(gate)?Math.max(value,gate):value);

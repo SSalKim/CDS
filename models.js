@@ -45,6 +45,17 @@ stepSchemeByCycleGroup:{"0,6,12,18":[
 ]}
 },
 
+weathernext:{
+name:"Google DeepMind (WeatherNext3 Mean)",
+timelineName:"WN3",
+source:"public_charts",
+cycles:[0,12],
+forecastRules:[{cycles:[0,12],max:240}],
+stepSchemeByCycleGroup:{"0,12":[
+{start:6,end:96,step:6},{start:108,end:240,step:12}
+]}
+},
+
 cmc:{
 name:"CMC GDPS (GEM 0.135\u02da L84)",
 timelineName:"CMC",

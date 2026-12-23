@@ -35,6 +35,23 @@ test('grid point choice and decoded series match grid.py select_point',()=>{
   assert.deepEqual([...rules].sort(),['all_sea_nearest','land_min_elevation_diff','land_nearest']);
 });
 
+test('station-head values behind the grid are read at their own nearest point',()=>{
+  const {header,dataOffset}=core.parseGridHeader(gridBlob);
+  assert.equal(core.stationHeadPoint(header,dataOffset,37,127),null);
+  const own={...header,station_head:{fields:['t2m','td2m'],lat:[37,37.05,37.1],lon:[127,127.05]}};
+  const leads=header.leads.length,scale=header.fields.find(field=>field.name==='t2m').scale;
+  // Point n holds n for temperature and -n for dewpoint at every lead.
+  const extra=Buffer.alloc(3*2*2*leads*2);
+  for(let n=0;n<6;n++) for(let f=0;f<2;f++) for(let k=0;k<leads;k++) extra.writeInt16LE(f?-n:n,((n*2+f)*leads+k)*2);
+  const end=dataOffset+header.lat.length*header.lon.length*header.point_bytes;
+  const blob=Buffer.concat([gridBlob.subarray(0,end),extra]);
+  const point=core.stationHeadPoint(own,dataOffset,37.06,127.04);
+  assert.deepEqual([point.lat,point.lon],[37.05,127.05]);
+  const values=core.decodePoint(blob.subarray(point.start,point.end+1),point.header);
+  assert.deepEqual(Object.keys(values),['t2m','td2m']);
+  assert.ok(values.t2m.every(value=>Math.abs(value-3*scale)<1e-9) && values.td2m.every(value=>Math.abs(value+3*scale)<1e-9));
+});
+
 test('tie tolerance falls back to the grid header value',()=>{
   const {header}=core.parseGridHeader(gridBlob);
   const item=expected.grid_cases.find(c=>c.tie===50 && c.elevation!==null);
@@ -181,6 +198,13 @@ test('morning min (03:01-09:00 KST) and daytime max (09:01-18:00 KST) per KST da
   starts[k]=21;tmax[k]=2;tmin[k]=-7.5;
   const withWindow=core.periodExtremes('2026121200',leads,starts,tmax,tmin,t2m);
   assert.equal(withWindow[0].min.value,-7.5);
+  // Marks stay on 04-09 and 10-18 KST: a window whose coldest (warmest) hour is its 03 (09) KST start is marked at the next one inside.
+  const edge=leads.map(()=>null),high=leads.map(()=>null),low=leads.map(()=>null);
+  const falling=leads.map(lead=>lead===18?-9:lead===20?-5:lead===24?12:lead===26?11:0); // 03, 05, 09, 11 KST
+  [[21,18],[27,24]].forEach(([end,start])=>{const n=leads.indexOf(end);edge[n]=start;high[n]=13;low[n]=-10;});
+  const marks=core.periodExtremes('2026121200',leads,edge,high,low,falling)[0];
+  assert.deepEqual([marks.min.value,(marks.min.time-marks.start)/core.HOUR_MS],[-10,5]);
+  assert.deepEqual([marks.max.value,(marks.max.time-marks.start)/core.HOUR_MS],[13,11]);
   assert.deepEqual(core.periodExtremes('2026121200',[],null,null,null,[]),[]);
 });
 
@@ -225,8 +249,8 @@ test('12-21 additions: wet bulb, snow ratio parity, accumulation, multi-model ex
   const other = start => ({start, min: {value: -3, time: start + 8 * 3600e3}, max: {value: 7, time: start + 13 * 3600e3}});
   const ens = core.ensembleExtremes([[day(0)], [other(0)], [{start: 86400e3, min: null, max: null}]]);
   assert.strictEqual(ens.length, 1);
-  assert.deepStrictEqual([ens[0].max.max, ens[0].max.mean, ens[0].max.min, ens[0].max.time], [7, 6, 5, 15 * 3600e3]);
-  assert.deepStrictEqual([ens[0].min.max, ens[0].min.mean, ens[0].min.min, ens[0].min.time], [-1, -2, -3, 6 * 3600e3]); // fixed at 06 and 15 KST, not the mean of 06/08 and 15/13
+  assert.deepStrictEqual([ens[0].max.max, ens[0].max.mean, ens[0].max.min, ens[0].max.time], [7, 6, 5, 14 * 3600e3]);
+  assert.deepStrictEqual([ens[0].min.max, ens[0].min.mean, ens[0].min.min, ens[0].min.time], [-1, -2, -3, 7 * 3600e3]); // mean of the models' own hours (06/08 and 15/13 KST), not fixed at 06 and 15
   assert.strictEqual(core.ensembleExtremes([[day(0)]]).length, 0); // one model is not an ensemble
 });
 
@@ -253,7 +277,7 @@ test('value table label: cycle hour and lead, a star when the lead is interpolat
   assert.equal(core.leadLabel('2026122206',base+6*H,false),'06Z +0h');
   assert.equal(core.leadLabel('2026122206',base,false),'06Z'); // before this cycle: no lead
   const page=fs.readFileSync(path.join(__dirname,'..','meteogram.js'),'utf8');
-  assert.match(page,/별표\(\*\) 예측시각은 선형보간에 따른 내삽값<\/small>/);
+  assert.match(page,/별표\(\*\): 선형보간에 따른 내삽값<\/small>/);
 });
 
 test('snow follows the charts: KMA display windows from the cutover cycle, 3 h-equivalent before it',()=>{
@@ -384,71 +408,12 @@ test('station fit: the corrected order follows the elevation box, other elements
   assert.deepEqual(core.stationFit(file,'47108',true)[0].elements.t2m,raw.t2m);
 });
 
-/* Open-Meteo WeatherNext 3: 응답 모양은 공개 문서와 서버 소스(JsonWriter.swift, ModelMetaJson.swift)를 따른 가짜 자료 */
-function openMeteoFixture(cycle,change){
-  const start=core.cycleTime(cycle)/1000;
-  const time=Array.from({length:361},(_,h)=>start+h*3600);
-  const json={latitude:37.55,longitude:126.95,generationtime_ms:1,utc_offset_seconds:0,timezone:'GMT',timezone_abbreviation:'GMT',
-    hourly_units:{time:'unixtime',...core.OPEN_METEO.units},
-    hourly:{time,temperature_2m:time.map((_,h)=>h/10),dew_point_2m:time.map((_,h)=>h/10-5),pressure_msl:time.map(()=>1020),
-      precipitation:time.map(()=>0.5),wind_speed_10m:time.map(()=>5),wind_direction_10m:time.map(()=>270)}};
-  if(change) change(json);
-  return json;
-}
-
-test('Open-Meteo request: one point, raw grid value, exactly the 0-360 h of one run',()=>{
-  const url=new URL(core.openMeteoUrl(37.5714,126.9658,'2026122118'));
-  assert.equal(url.origin+url.pathname,'https://ensemble-api.open-meteo.com/v1/ensemble');
-  const query=Object.fromEntries(url.searchParams);
-  assert.equal(query.models,'google_weathernext3_ensemble_mean');
-  assert.equal(query.elevation,'nan');
-  assert.equal(query.wind_speed_unit,'ms');
-  assert.deepEqual([query.start_hour,query.end_hour],['2026-12-21T18:00','2027-01-05T18:00']);
-});
-
-test('Open-Meteo run time comes from meta.json and must be a 6-hourly run',()=>{
-  const time=core.cycleTime('2026122118')/1000;
-  assert.equal(core.openMeteoCycle({last_run_initialisation_time:time}),'2026122118');
-  for(const bad of [null,{},{last_run_initialisation_time:0},{last_run_initialisation_time:time+3600}]){
-    assert.throws(()=>core.openMeteoCycle(bad));
-  }
-});
-
-test('Open-Meteo answer becomes hourly leads; lead 0 belongs to an earlier run and stays empty',()=>{
-  const cycle='2026122118';
-  const {leads,values,grid}=core.openMeteoSeries(openMeteoFixture(cycle),cycle);
-  assert.deepEqual([leads[0],leads[360],leads.length],[0,360,361]);
-  assert.deepEqual([values.t2m[0],values.t2m[1],values.t2m[360]],[null,0.1,36]);
-  assert.deepEqual([values.precip[0],values.u10[0]],[null,null]);
-  // 서풍 5 m/s
-  assert.equal(core.windSpeed(values.u10[1],values.v10[1]),5);
-  assert.equal(Math.round(core.windDirection(values.u10[1],values.v10[1])),270);
-  assert.deepEqual([values.t850,values.z500,grid.terrain_m],[[],[],null]);
-  const bars=core.precipBars(cycle,leads,values.precip,6);
-  assert.equal(bars.length,60);
-  assert.ok(bars.every(bar=>bar.value===3));
-  // 850 hPa 기온이 없으면 적설은 0이 아니라 빈 값
-  const snow=core.snowWindows(cycle,leads,values.precip,values.t2m,values.td2m,values.t850);
-  assert.ok(core.precipBars(cycle,snow.leads,snow.values,6).every(bar=>bar.value===null));
-});
-
-test('Open-Meteo gaps stay gaps; other units or an empty answer are refused',()=>{
-  const cycle='2026122118';
-  const gap=core.openMeteoSeries(openMeteoFixture(cycle,json=>{
-    json.elevation=42;
-    json.hourly.temperature_2m[5]=null;
-    Object.values(json.hourly).forEach(list=>{list.length=200;});
-  }),cycle);
-  assert.deepEqual([gap.values.t2m[5],gap.values.t2m[199],gap.values.t2m[200],gap.grid.terrain_m],[null,19.9,null,42]);
-  assert.throws(()=>core.openMeteoSeries(openMeteoFixture(cycle,json=>{json.hourly_units.wind_speed_10m='km/h';}),cycle));
-  assert.throws(()=>core.openMeteoSeries(openMeteoFixture(cycle,json=>{delete json.hourly.precipitation;}),cycle));
-  assert.throws(()=>core.openMeteoSeries(openMeteoFixture(cycle,json=>{json.hourly.temperature_2m.fill(null);}),cycle));
-  assert.throws(()=>core.openMeteoSeries({error:true,reason:'x'},cycle));
-});
-
-test('WeatherNext 3 is off for everyone until sharing is allowed',()=>{
-  const page=fs.readFileSync(path.join(__dirname,'..','meteogram.js'),'utf8');
-  assert.match(page,/const WN3_PUBLIC=false;/);
+test('a forecast that starts at +1 h gets an empty lead 0; one that starts at 0 is unchanged',()=>{
+  const own=core.fromHourZero([1,2],{t2m:[5,6],t850:[]});
+  assert.deepEqual(own,{leads:[0,1,2],values:{t2m:[null,5,6],t850:[]}});
+  assert.deepEqual(core.precipBars('2026122300',own.leads,[null,1,1],1),core.precipBars('2026122300',[0,1,2],[0,1,1],1));
+  const same=core.fromHourZero([0,1],{t2m:[4,5]});
+  assert.deepEqual(same,{leads:[0,1],values:{t2m:[4,5]}});
 });
 
 test('station fit with WeatherNext 3: its own ranking once ready, the usual one until then',()=>{
@@ -516,4 +481,14 @@ test('a partial read never downloads the 1.1 GB terrain file, and replaced files
     assert.equal((await run([answer(200,4)]).range('small',1,2)).byteLength,2);
     await assert.rejects(run([answer(404,0)]).range('grid',0,1),/HTTP 404$/);
   })();
+});
+
+test('value table: blank where nothing is observed or forecast yet, a dash only for a gap inside the range',()=>{
+  const H=core.HOUR_MS;
+  assert.deepEqual([-1,0,100,168,169,240].map(h=>core.emptyText(0,168*H,h*H)),['','-','-','-','','']);
+  const page=fs.readFileSync(path.join(__dirname,'..','meteogram.js'),'utf8');
+  const tip=page.slice(page.indexOf('function showTooltip'),page.indexOf('function hideTooltip'));
+  assert.match(tip,/<\/span><small>별표/);          // the note is always there
+  assert.doesNotMatch(tip,/mg-lead-between/);
+  assert.match(tip,/mg-tip-unit mg-ext-min">℃.*mg-tip-unit mg-ext-max">℃/);
 });

@@ -1,8 +1,7 @@
 /* 주간예보가이던스(Meteogram) 단독 페이지: 지점(사이드 패널 지점 묶음) 또는 사용자 위경도(격자 파일 Range 읽기)의
    모델별 시계열과 ASOS 관측을 SVG로 그린다. 계산 규칙은 meteogram-core.js에 있다.
    주소 인자: stn=47108 | lat=..&lon=..[&elev=..], cycle=YYYYMMDDHH, off=aifs,cmc,obs, days=15, order=t2m,rh,...(그래프 순서),
-   show=t2m,rh,...(표출 요소), corr=0, prev=1, ext=0, sample=1(샘플 자료), base=https://.../(자료 주소 바꾸기),
-   wn3=1|0(이 브라우저에서 WeatherNext 3 켜기·끄기, 공개 전에만 쓴다) */
+   show=t2m,rh,...(표출 요소), corr=0, prev=1, ext=0, sample=1(샘플 자료), base=https://.../(자료 주소 바꾸기) */
 (function(){
 'use strict';
 
@@ -29,10 +28,9 @@ weathernext:{name:'WeatherNext 3',short:'WN3',color:'#92400e'}
 function infoOf(model){
 return MODEL_INFO[model]||{name:model.toUpperCase(),short:model.toUpperCase().slice(0,5),color:'#475569'};
 }
-// WeatherNext 3을 모두에게 보일지. 다른 사람에게 보여도 된다는 확인을 받은 뒤 true로 바꾼다. false인 동안에는 주소에 wn3=1을 한 번 넣은 브라우저에서만 보인다. 그 브라우저가 Open-Meteo에서 바로 읽고, CDS는 저장하지 않는다.
-const WN3_PUBLIC=false;
+// 구글 버킷에서 모은 WeatherNext 3(12-23 사용자: 로그인한 사람에게만, 나머지에게는 있는 줄도 모르게). private-access.js가 로그인을 확인하고 읽는다.
 const WN3='weathernext';
-const WN3_STORE='cdsMeteogramWn3';
+const WN3_NOTE='WeatherNext 3: 원자료 Google WeatherNext 3(앙상블 64개 평균), © 2024-6 Google LLC, 이용 조건. 실험용 AI 예보이며 공식 예보가 아님. 기온·이슬점은 관측소 값으로 학습한 0.05° 예보라 고도 보정을 하지 않음. 습도·습구온도·6시간 강수·누적은 CDS가 계산. 강수는 평균이라 약한 비가 넓고 강한 비가 약하게 나올 수 있음.';
 const OBS_KEY=day=>`verify/obs/asos/${day}.json.gz`;
 const FIT_KEY='verify/stations.json';
 const FIT_WN3_KEY='verify/stations-weathernext.json';
@@ -117,15 +115,6 @@ return {speed:C.windSpeed(u,v),direction:C.windDirection(u,v)};
 }
 
 const params=new URLSearchParams(location.search);
-
-function wn3Enabled(){
-try{
-if(params.get('wn3')==='1') localStorage.setItem(WN3_STORE,'1');
-if(params.get('wn3')==='0') localStorage.removeItem(WN3_STORE);
-return WN3_PUBLIC || localStorage.getItem(WN3_STORE)==='1';
-}
-catch(error){return WN3_PUBLIC || params.get('wn3')==='1';}
-}
 
 function defaultDays(){
 return 10;
@@ -256,11 +245,12 @@ function loadJson(key){
 return cached(state.caches.json,key,()=>state.store.json(key));
 }
 
-async function readHeader(key,parse,first){
-let prefix=await state.store.range(key,0,first-1);
+async function readHeader(key,parse,first,read){
+const range=read||((start,end)=>state.store.range(key,start,end));
+let prefix=await range(0,first-1);
 let parsed=parse(prefix);
 if(parsed.need){
-prefix=await state.store.range(key,0,parsed.need-1);
+prefix=await range(0,parsed.need-1);
 parsed=parse(prefix);
 }
 if(!parsed.header) throw new Error(`${key}: 헤더를 읽지 못했습니다`);
@@ -281,31 +271,49 @@ if(offset===null) return null;
 return {elevation:C.readInt16(await state.store.range(entry.key,offset,offset+1)),attribution:header.attribution||header.source||''};
 }
 
-/* 다른 곳(Open-Meteo)의 서버라 늦거나 멈춰도 화면이 기다리지 않게 시간을 제한한다. */
-async function remoteJson(url,milliseconds){
-const control=new AbortController();
-const timer=setTimeout(()=>control.abort(),milliseconds);
+/* 모아 둔 WeatherNext 3 사이클. 로그인이 확인되지 않으면 null이라 이 모델이 화면에 없다. */
+async function wn3Cycles(){
 try{
-const response=await fetch(url,{signal:control.signal});
-if(!response.ok) throw new Error(`Open-Meteo HTTP ${response.status}`);
-return await response.json();
+const {cycles}=await CDSPrivate.request('index.json',{timeout:5000});
+return Object.fromEntries(Object.entries(cycles||{}).map(([cycle,entry])=>[cycle,{filled:360,grid:Boolean(entry.grid)}]));
 }
-finally{clearTimeout(timer);}
+catch(error){
+state.wn3Login=Boolean(error.login) && CDSPrivate.isMember();
+return null;
+}
+}
+
+/* 로그인해서 읽는 한 지점. 기온·이슬점은 관측소 값으로 학습한 0.05° 예보라 고도 보정을 하지 않는다(격자 고도를 비워 둔다). */
+async function readWeatherNext(base,location){
+const entry=state.index.models[WN3].cycles[base.cycle];
+const more={elevationHint:locationElevation(),terrainText:'관측소용',attribution:WN3_NOTE};
+if(location.type==='station'){
+const pack=await cached(state.caches.json,`${WN3}/${base.cycle}`,()=>CDSPrivate.request(`${base.cycle}.json`));
+const station=pack.stations && pack.stations[location.id];
+if(!station) return {...base,missing:'이 지점 자료 없음'};
+const values={};
+C.FIELDS.forEach(field=>{values[field.name]=station[field.name]||[];});
+return finish({...base,...more,...C.fromHourZero(pack.leads,values),grid:station.grid});
+}
+if(!entry.grid) return {...base,missing:'격자 보관 기간 지남'};
+const read=(first,last)=>CDSPrivate.request(`${base.cycle}.bin`,{range:[first,last],read:'arrayBuffer'});
+const {header,dataOffset}=await cached(state.caches.grid,`${WN3}/${base.cycle}`,()=>readHeader(base.cycle,C.parseGridHeader,65536,read));
+if(!C.insideGrid(header,location.lat,location.lon)) return {...base,missing:'격자 영역 밖'};
+const chosen=C.selectPoint(header,location.lat,location.lon,location.elevation);
+const range=C.pointRange(header,dataOffset,chosen.j,chosen.i);
+const head=C.stationHeadPoint(header,dataOffset,location.lat,location.lon);
+const point=(first,last)=>cached(state.caches.point,`${WN3}/${base.cycle}#${first}`,()=>read(first,last));
+const [buffer,fine]=await Promise.all([point(range.start,range.end),head && point(head.start,head.end)]);
+const values={...C.decodePoint(buffer,header),...(head?C.decodePoint(fine,head.header):{})};
+const at=head||chosen;
+return finish({...base,...more,...C.fromHourZero(header.leads,values),grid:{lat:at.lat,lon:at.lon,terrain_m:null}});
 }
 
 /* WeatherNext 3 한 지점. 읽지 못해도 다른 모델은 그대로 그린다. */
 async function loadWeatherNext(cycle,location,role){
 const base={model:WN3,cycle,role,info:infoOf(WN3)};
-const place=location.type==='station'?state.stationById.get(location.id):location;
-if(!place) return {...base,missing:'이 지점 자료 없음'};
-try{
-const json=await cached(state.caches.point,`${WN3}/${cycle}#${place.lat},${place.lon}`,()=>remoteJson(C.openMeteoUrl(place.lat,place.lon,cycle),15000));
-return finish({...base,...C.openMeteoSeries(json,cycle),elevationHint:locationElevation(),terrainText:'앙상블 평균',
-attribution:'WeatherNext 3: Weather data by Open-Meteo.com, 원자료 Google WeatherNext 3(앙상블 64개 평균). 실험용 AI 예보이며 공식 예보가 아님. 습도·습구온도·6시간 강수·누적은 CDS가 계산. 강수는 평균이라 약한 비가 넓고 강한 비가 약하게 나올 수 있음. 등압면 자료가 없어 850 hPa 요소와 적설은 비움. 격자 고도를 주지 않으면 기온 고도 보정을 하지 않음.'});
-}
-catch(error){
-return {...base,missing:'Open-Meteo를 읽지 못함'};
-}
+try{return await readWeatherNext(base,location);}
+catch(error){return {...base,missing:error.login?'다시 로그인 필요':'자료를 읽지 못함'};}
 }
 
 async function loadSeries(model,cycle,location,role){
@@ -609,7 +617,8 @@ cell('지점',el('div',{className:'mg-stn-line'},[pick(ui.station,stationText),u
 ui.gridCards,
 el('div',{className:'mg-opts'},[
 ...ELEMENT_ROWS.map(([name,ids])=>optionGroup(name,ids.map(elementBox))),
-optionGroup('표시',[extLabel,ui.extModelField,corrLabel,ui.prevLabel,ui.orderReset,ui.zoomReset])])
+optionGroup('표시',[extLabel,ui.extModelField,corrLabel,ui.prevLabel,ui.orderReset,ui.zoomReset]),
+el('span',{className:'mg-wheel-note',text:'Y축 조절: Shift + 휠'})])
 ]),
 ui.notice,ui.status,
 el('section',{className:'mg-chart-wrap'},[ui.scroller]),ui.map.panel);
@@ -815,7 +824,7 @@ const choice=C.chooseCycle(record,state.target);
 if(!choice.cycle){
 // 자료생산시각을 정했는데 이 모델에 그 사이클이 없으면 옛 사이클로 대신하지 않는다.
 if(state.target) missingCycle.push({model,role:'current',info:infoOf(model),missing:`${formatCycle(state.target)} 없음`});
-else if(model===WN3) missingCycle.push({model,role:'current',info:infoOf(model),missing:'Open-Meteo를 읽지 못함'});
+else if(model===WN3) missingCycle.push({model,role:'current',info:infoOf(model),missing:'자료 없음'});
 return;
 }
 jobs.push(loadSeries(model,choice.cycle,loc,'current'));
@@ -1028,6 +1037,7 @@ const rightAxis=shown.some(element=>element.acc);
 const frame={width,left:compact?40:50,right:rightAxis?(compact?30:40):(compact?8:14),start:view.start,end:view.end};
 frame.x=time=>frame.left+(time-frame.start)/(frame.end-frame.start)*(frame.width-frame.left-frame.right);
 frame.time=x=>frame.start+(x-frame.left)/(frame.width-frame.left-frame.right)*(frame.end-frame.start);
+frame.plot=compact?92:plotHeight(shown,list,frame);
 state.frame=frame;
 state.visible=list;
 state.scales={};
@@ -1038,6 +1048,17 @@ svg.addEventListener('pointermove',onPointer);
 svg.addEventListener('pointerdown',onPointer);
 svg.addEventListener('pointerleave',event=>{if(event.pointerType==='mouse') hideTooltip();});
 });
+}
+
+/* 위아래로 긴 화면(세로로 든 휴대폰·태블릿, 큰 모니터)은 아래가 비므로, 그래프가 화면을 채우는 높이까지 키운다. */
+function plotHeight(shown,list,frame){
+const plots=shown.filter(element=>!element.barbsOnly).length;
+if(!plots) return 118;
+const barbs=shown.filter(element=>element.barbsOnly)
+.reduce((sum,element)=>sum+30+22*Math.max(1,list.filter(s=>s.role==='current' && hasData(element,s,frame)).length),0);
+const extremes=state.ext && state.extLayout==='stack' && shown.some(element=>element.extremes)?56:0;
+const room=window.innerHeight-ui.scroller.getBoundingClientRect().top-60-barbs-extremes;
+return Math.max(118,Math.min(220,Math.floor(room/plots-26)));
 }
 
 /* 그래프마다 제목 왼쪽(세로축 글자 위 빈자리)의 작은 ↑↓ 단추(12-22 사용자) */
@@ -1217,7 +1238,7 @@ return out+'</svg>';
 
 function panelSvg(element,list,frame,compact){
 const top=18;
-let plot=compact?92:118;
+let plot=frame.plot;
 const series=element.bars?list.filter(s=>s.role==='current'):list;
 let min=Infinity,max=-Infinity;
 const bars=new Map();
@@ -1391,7 +1412,7 @@ out+=panelFit(element,frame,compact,empty?'자료 없음':'');
 return out+'</svg>';
 }
 
-/* 모델 종합 ▲▼: 06시·15시 자리의 평균 높이에 표시, 세로 막대는 최저~최고. 값은 「최고 / 평균 / 최저」 한 줄 또는 세 줄(state.extLayout).
+/* 모델 종합 ▲▼: 모델 발생 시각의 평균 자리(아침최저 04~09시, 낮최고 10~18시)의 평균 높이에 표시, 세로 막대는 최저~최고. 값은 「최고 / 평균 / 최저」 한 줄 또는 세 줄(state.extLayout).
    ▲(낮최고)는 막대 위, ▼(아침최저)는 막대 아래에 적는다. */
 function ensembleMarks(days,frame,y,r,labels){
 let bands='',bars='',up='',down='';
@@ -1581,13 +1602,31 @@ const k=series.times.indexOf(time);
 return k<0?-1:k;
 }
 
+/* 관측이나 예보가 있는 처음과 마지막 시각. has(k)를 주면 모델은 그 요소의 값이 있는 리드만 본다(요소마다 예보 길이가 다를 수 있다).
+   관측은 요소와 관계없이 마지막 관측 시각까지이므로, 그 안에서 빠진 값은 결측('-')으로 남는다. */
+function rangeOf(s,has){
+if(s.obs) return [s.times[0],s.lastTime];
+const known=has?s.times.filter((time,k)=>has(k)):[];
+return known.length?[known[0],known[known.length-1]]:[s.times[0],C.cycleTime(s.cycle)+s.lastLead*HOUR];
+}
+
+/* 아침최저·낮최고 칸. 그 구간(03~09시·09~18시)이 예보 범위에 다 들어 있는데 값이 없을 때만 '-'.
+   관측 통계는 하루가 끝나야 나오므로 그날이 끝나기 전에는 빈칸. */
+function extremeText(s,time,day,kind){
+if(day && day[kind]) return fixed(day[kind].value,1);
+const start=Math.floor((time+KST)/(24*HOUR))*24*HOUR-KST;
+const [first,last]=rangeOf(s);
+const [from,to]=(s.obs?[C.PERIODS[kind][0],24]:C.PERIODS[kind]).map(hour=>start+hour*HOUR);
+return C.emptyText(first,last,from)&&C.emptyText(first,last,to);
+}
+
 /* 그 시각 자료가 없는 모델의 값(12-22 사용자): 그래프 선이 지나는 값, 곧 앞뒤 리드의 직선 보간. 관측은 채우지 않는다.
    바람은 풍속을 보간하고 풍향은 앞뒤 바람벡터를 보간해 얻는다(벡터만 쓰면 풍향이 바뀔 때 풍속이 약해진다). */
 function betweenText(element,s,time){
-if(s.obs) return '-';
 const has=element.barbsOnly?k=>windAt(s,element,k).speed!==null:k=>valueOf(element,s,k)!==null;
+if(s.obs) return C.emptyText(...rangeOf(s),time);
 const around=C.leadsAround(s.times,time,has,LINE_GAP);
-if(!around) return '-';
+if(!around) return C.emptyText(...rangeOf(s,has),time);
 const {before,after,ratio}=around;
 let text;
 if(element.barbsOnly){
@@ -1612,14 +1651,18 @@ return `<small${k>=0 && has(k)?' class="mg-lead-own"':between?' class="mg-lead-b
 
 function tooltipCell(element,s,k,time,part){
 if(element.bars){
-const bar=barsFor(element,s).find(item=>item.start<time && time<=item.end);
-if(!bar) return '-';
+const items=barsFor(element,s),bar=items.find(item=>item.start<time && time<=item.end);
+// 모델은 이 요소의 값이 있는 마지막 구간까지를 예보 범위로 본다.
+const [first,last]=rangeOf(s);
+const valued=s.obs?[]:items.filter(item=>item.value!==null);
+const none=C.emptyText(first,valued.length?valued[valued.length-1].end:last,time);
+if(!bar) return none;
 // 6시간 합과 누적은 칸을 나눠 적는다(12-21 사용자). 누적은 그 6시간 구간이 끝난 시각의 값.
 if(part==='acc'){
 const total=accFor(element,s).find(point=>point.time===bar.end);
-return total&&total.value!==null?fixed(total.value,1):'-';
+return total&&total.value!==null?fixed(total.value,1):none;
 }
-return bar.value===null?'-':fixed(bar.value,1);
+return bar.value===null?none:fixed(bar.value,1);
 }
 if(element.barbsOnly){
 const wind=k<0?null:windAt(s,element,k);
@@ -1638,14 +1681,15 @@ const rows=state.visible.filter(s=>s.role==='current').map(s=>{
 const k=valueAt(s,time);
 const lead=s.obs?'':leadText(s,k,time);
 const day=state.ext&&state.show.has('t2m')?periodsOf(s).find(item=>item.start<=time && time<item.start+24*HOUR):null;
-const extreme=state.ext&&state.show.has('t2m')?`<td class="mg-ext mg-ext-min">${day&&day.min?fixed(day.min.value,1):'-'}</td><td class="mg-ext mg-ext-max">${day&&day.max?fixed(day.max.value,1):'-'}</td>`:'';
+const extreme=state.ext&&state.show.has('t2m')?`<td class="mg-ext mg-ext-min">${extremeText(s,time,day,'min')}</td><td class="mg-ext mg-ext-max">${extremeText(s,time,day,'max')}</td>`:'';
 return `<tr><th><i style="background:${s.info.color}"></i>${escapeHtml(s.info.short)}${lead}</th>`+
 columns.map(column=>`<td>${tooltipCell(column.element,s,k,time,column.part)}</td>`).join('')+extreme+'</tr>';
 }).join('');
 const extra=state.ext&&state.show.has('t2m');
 const head=columns.map(column=>`<th>${column.head}</th>`).join('')+(extra?'<th class="mg-ext-min">아침최저</th><th class="mg-ext-max">낮최고</th>':'');
-const units=columns.map(column=>`<th class="mg-tip-unit">${column.element.tip||''}</th>`).join('')+(extra?'<th class="mg-tip-unit">℃</th><th class="mg-tip-unit">℃</th>':'');
-ui.tooltip.innerHTML=`<div class="mg-tip-time">${formatKst(time)}${rows.includes('mg-lead-between')?'<small>별표(*) 예측시각은 선형보간에 따른 내삽값</small>':''}</div><table><thead><tr><th></th>${head}</tr><tr><th></th>${units}</tr></thead><tbody>${rows}</tbody></table>`;
+const units=columns.map(column=>`<th class="mg-tip-unit">${column.element.tip||''}</th>`).join('')+(extra?'<th class="mg-tip-unit mg-ext-min">℃</th><th class="mg-tip-unit mg-ext-max">℃</th>':'');
+// 별표 안내는 별표가 없는 시각에도 늘 적는다(12-23 사용자: 시각을 옮길 때마다 깜빡이지 않게).
+ui.tooltip.innerHTML=`<div class="mg-tip-time"><span>${formatKst(time)}</span><small>별표(*): 선형보간에 따른 내삽값</small></div><table><thead><tr><th></th>${head}</tr><tr><th></th>${units}</tr></thead><tbody>${rows}</tbody></table>`;
 ui.tooltip.hidden=false;
 // 툴팁은 스크롤하는 그래프 창 안에 있으므로 스크롤한 만큼 더해 위치를 잡는다.
 const scroller=ui.scroller;
@@ -1742,15 +1786,15 @@ const rows=[
 ['습도','기온과 이슬점으로 계산. AIGFS는 고층 습도로 추정(점선).'],
 ['바람','반깃 5, 깃 10, 삼각기 50 kt.'],
 ['강수·적설','막대는 6시간 합, 선은 누적(오른쪽 축). 적설은 밝은 색 막대. 관측은 가장 먼저 시작하는 모델과 같은 시각부터 쌓음. 모델 적설은 기상청 적설비 식을 일기도와 같은 구간(3·6·12시간)에 적용.'],
-['▲▼','▲ 낮최고(09~18시), ▼ 아침최저(03~09시). 숫자는 위부터 최고·평균·최저, 「n개」는 남은 모델 수. 모델 종합은 15시와 06시 자리에, 모델 하나와 관측은 값이 나온 시각에 표시.'],
+['▲▼','▲ 낮최고(10~18시), ▼ 아침최저(04~09시). 숫자는 위부터 최고·평균·최저, 「n개」는 남은 모델 수. 모델 하나와 관측은 값이 나온 시각에, 모델 종합은 그 시각들의 평균에 표시.'],
 ['별표(*)','그 시각 예보가 없는 모델은 앞뒤 예보를 선형보간한 내삽값을 회색으로 적고, 예측시각에 별표를 붙임.'],
 ['예측력','이 지점의 최근 30일 관측과 1~3일 예보를 비교한 결과.'],
 ['관측','기상청 ASOS와 일 기온 통계. 몇 시간 늦을 수 있음.'],
 ['자료 출처',[...sources].join(', ')],
 ...[...extra].map(text=>['',text])
 ];
-// 재배포 금지 안내는 가이던스에 띄우지 않는다(12-22 사용자: 나중에 일기도 페이지에서만). Open-Meteo 링크는 그 약관이 요구해 여기에 남긴다.
-const linked=text=>escapeHtml(text).replace('Weather data by Open-Meteo.com','<a href="https://open-meteo.com/" target="_blank" rel="noopener">Weather data by Open-Meteo.com</a>');
+// 재배포 금지 안내는 가이던스에 띄우지 않는다(12-22 사용자: 나중에 일기도 페이지에서만).
+const linked=text=>escapeHtml(text).replace('Google LLC, 이용 조건','Google LLC, <a href="https://storage.googleapis.com/weathernext-public/terms-of-use.pdf" target="_blank" rel="noopener">이용 조건</a>');
 ui.footer.innerHTML='<dl>'+rows.filter(row=>row[1]).map(([name,text])=>`<dt>${escapeHtml(name)}</dt><dd>${linked(text)}</dd>`).join('')+'</dl>';
 }
 
@@ -1763,8 +1807,7 @@ if(state.store.sample){
 ui.notice.hidden=false;
 ui.notice.innerHTML='<b>샘플 자료</b> 화면 확인용으로 만든 가짜 예보입니다. 실제 자료는 <a href="meteogram.html">여기</a>.';
 }
-// 최신 발표 시각은 색인과 함께 읽어 둔다. 실패하면 모델 카드에만 알린다.
-const wn3=!state.store.sample && wn3Enabled()?remoteJson(C.openMeteoMetaUrl(),5000).then(C.openMeteoCycle).catch(()=>''):null;
+const wn3=!state.store.sample && CDSPrivate.base()?wn3Cycles():null;
 showStatus('색인을 읽는 중…');
 let index=null;
 try{
@@ -1781,10 +1824,15 @@ if(!ui.status.classList.contains('error')) showStatus('');
 return;
 }
 state.index=index;
-if(wn3){
-const cycle=await wn3;
-index.models[WN3]={cycles:cycle?{[cycle]:{filled:1}}:{}};
+const own=await wn3;
+if(own){
+index.models[WN3]={cycles:own};
 models.push(WN3);
+}
+if(state.wn3Login){
+ui.notice.hidden=false;
+ui.notice.innerHTML='WeatherNext 3 로그인이 끝났습니다. <a id="mg-wn3-login">다시 로그인</a>';
+document.getElementById('mg-wn3-login').href=CDSPrivate.loginUrl(location.href);
 }
 state.models=models.sort((a,b)=>(MODEL_ORDER.indexOf(a)+1||99)-(MODEL_ORDER.indexOf(b)+1||99));
 try{

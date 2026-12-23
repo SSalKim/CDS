@@ -38,7 +38,9 @@ let compareModels=[];
 let compareForecastHourMap=new Map();
 let comparePlayTimer=null;
 let compareFitToScreen=true;
-let singleFitToScreen=false;
+// 태블릿과 휴대폰의 PC 버전처럼 화면이 좁거나 손으로 쓰는 기기는 그림이 옆으로 잘리지 않게 처음부터 화면에 맞춘다.
+let singleFitToScreen=document.documentElement.classList.contains('phone-pc') ||
+window.matchMedia('(min-width:701px) and (max-width:1100px), (min-width:701px) and (pointer:coarse)').matches;
 let compareLayoutMode='auto';
 let compareManualLayout=null;
 let compareHoverIndex=null;
@@ -336,6 +338,10 @@ return typeof CDSPublicCharts!=='undefined' && CDSPublicCharts.usesSource(modelI
 }
 
 function updatePublicChartNotice(){
+// 재배포 금지 안내(12-22 사용자: 일기도 페이지에서만).
+let ownNotice=document.getElementById('weatherNextNotice');
+if(ownNotice) ownNotice.hidden=!(currentMainMenu==='forecast' && (isPanelGridMode()
+?panelsUsePublicCharts(panel=>panel.modelId==='weathernext'):currentModel==='weathernext'));
 let notice=document.getElementById('publicChartNotice');
 if(!notice) return;
 let dismissed=publicChartNoticeDismissed;
@@ -1642,7 +1648,7 @@ info.title=source ? label : getModelDisplayLabel(currentModel);
 
 let track=document.createElement('div');
 track.className='compare-track single-forecast-track';
-track.style.gridTemplateColumns=`repeat(${count}, minmax(4px, 1fr))`;
+track.style.gridTemplateColumns=`repeat(${count}, minmax(0, 1fr))`;
 
 for(let i=0;i<count;i++){
 let state=source ? getEcmwfRowState(source,i) : forecastTimelineState.getLoadState(i);

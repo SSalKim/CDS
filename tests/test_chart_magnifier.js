@@ -74,9 +74,13 @@ assert.equal(magnifier.zoom,1.5,'Zoom has a floor');
 listeners.pointermove({target:new Element('div'),clientX:0,clientY:0,pointerType:'mouse'});
 assert.equal(lenses().length,0,'Leaving the charts hides the loupes');
 
-listeners.pointermove({target:imgs[0],clientX:100,clientY:150,pointerType:'touch'});
+listeners.pointermove({target:imgs[0],clientX:100,clientY:280,pointerType:'touch'});
 const touched=lenses().find(item=>/1\.webp/.test(item.style.backgroundImage));
-assert(parseFloat(touched.style.top)<150-95,'On touch the loupe sits above the finger');
+assert(parseFloat(touched.style.top)<280-190,'On touch the loupe sits above the finger');
+listeners.pointermove({target:imgs[0],clientX:100,clientY:150,pointerType:'touch'});
+assert(parseFloat(touched.style.top)>150,'Near the top edge the loupe moves below the finger');
+listeners.pointerup({pointerType:'touch'});
+assert.equal(parseFloat(touched.style.top),150-95,'Lifting the finger centres the loupe on the spot');
 
 listeners.keydown({key:'Escape'});
 assert.equal(magnifier.active,false);
@@ -98,20 +102,21 @@ assert.deepEqual({...magnifier._layoutFor(stacked)},{count:3,vertical:true},'A c
 assert.deepEqual({...magnifier._layoutFor(onePanel)},{count:1,vertical:false},'KMA one-panel fallback after 48 h is not split');
 assert.deepEqual({...magnifier._layoutFor(summer)},{count:1,vertical:false},'Ordinary charts are not split');
 
+const centre=(l,edge)=>parseFloat(l.style[edge])+parseFloat(l.style.width)/2;
 imgs=[vertical];root.classList.remove('compare-images');
 magnifier.setActive(true);
 // 두 번째 패널(228~456px) 안, 패널 기준 (0.25, 0.5) 위치
 dispatch('pointermove',{target:vertical,clientX:50,clientY:228+114,pointerType:'mouse'});
 let shownLenses=lenses();
 assert.equal(shownLenses.length,3,'Every winter panel gets a loupe');
-assert.deepEqual(shownLenses.map(l=>parseFloat(l.style.top)+95).sort((a,b)=>a-b),[114,342,570],'Same position in each panel');
-assert(shownLenses.every(l=>parseFloat(l.style.left)+95===50));
+assert.deepEqual(shownLenses.map(l=>centre(l,'top')).sort((a,b)=>a-b),[114,342,570],'Same position in each panel');
+assert(shownLenses.every(l=>centre(l,'left')===50));
 
 imgs=[horizontal];
 dispatch('pointermove',{target:horizontal,clientX:300+292*2+73,clientY:100,pointerType:'mouse'});
 shownLenses=lenses();
 assert.equal(shownLenses.length,3);
-assert.deepEqual(shownLenses.map(l=>parseFloat(l.style.left)+95-300).sort((a,b)=>a-b),[73,365,657],'Horizontal panels share the spot');
+assert.deepEqual(shownLenses.map(l=>centre(l,'left')-300).sort((a,b)=>a-b),[73,365,657],'Horizontal panels share the spot');
 
 // 비교 모드: 3패널 + 1패널 섞여도 패널 기준 같은 위치
 imgs=[vertical,onePanel];root.classList.add('compare-images');
@@ -125,7 +130,7 @@ assert(lenses().every(l=>l.classList.contains('pinned')));
 dispatch('pointermove',{target:new Element('div'),clientX:0,clientY:0,pointerType:'mouse'});
 assert.equal(lenses().length,4,'Pinned loupes stay when the pointer leaves');
 dispatch('pointermove',{target:vertical,clientX:10,clientY:10,pointerType:'mouse'});
-assert.equal(parseFloat(lenses()[0].style.left)+95,100,'Pinned loupes ignore mouse movement');
+assert.equal(centre(lenses()[0],'left'),100,'Pinned loupes ignore mouse movement');
 const pinnedZoom=magnifier.zoom;
 let wheelPrevented=false;
 dispatch('wheel',{target:vertical,deltaY:-1,preventDefault:()=>{wheelPrevented=true;}});
@@ -134,7 +139,7 @@ assert.equal(wheelPrevented,false,'The wheel scrolls the page while pinned');
 const specs=magnifier.lensSpecs(vertical);
 assert.equal(specs.length,3);
 assert.deepEqual([...specs.map(spec=>+spec.fy.toFixed(4))],[0.1667,0.5,0.8333]);
-assert(specs.every(spec=>spec.fx===0.5&&spec.diameter===190/200&&spec.zoom===magnifier.zoom));
+assert(specs.every(spec=>spec.fx===0.5&&spec.diameter===130/200&&spec.zoom===magnifier.zoom));
 assert.equal(magnifier.lensSpecs(onePanel).length,1);
 dispatch('click',{target:vertical,clientX:150,clientY:114,pointerType:'mouse'});
 assert.equal(magnifier.pinned,false,'Clicking again releases the pin');
@@ -147,3 +152,16 @@ assert.equal(magnifier.lensSpecs(vertical).length,0,'Unpinned loupes are not cap
 listeners.keydown({key:'Escape'});
 assert.equal(magnifier.active,false);
 console.log('Chart magnifier: loupe placement, comparison sync, zoom limits, touch offset, Escape, winter panels and pinning passed');
+
+// 지름: 큰 화면과 휴대폰의 PC 버전에서는 키우고, 비교 모드의 작은 그림에서는 그림을 다 가리지 않게 줄인다.
+const diameter=(img,view)=>{
+  Object.assign(context,view);imgs=[img];magnifier.setActive(false);magnifier.setActive(true);
+  dispatch('pointermove',{target:img,clientX:100,clientY:100,pointerType:'mouse'});
+  return parseFloat(lenses()[0].style.width);
+};
+const large=image(0,0,1200,900,'https://a.example/3.webp');
+assert.equal(diameter(large,{innerWidth:1366,innerHeight:680}),190);
+assert.equal(diameter(large,{innerWidth:1920,innerHeight:1080}),254);
+assert.equal(diameter(image(0,0,180,150,'https://a.example/4.webp'),{innerWidth:375,innerHeight:812}),110);
+context.document.documentElement.style.getPropertyValue=()=>'2.133px';
+assert.equal(diameter(large,{innerWidth:800,innerHeight:1732}),360,'The PC version on a phone is shown at half size');

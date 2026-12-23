@@ -4,12 +4,12 @@
 // 상대 위치에 돋보기를 보여 주어, 같은 지점을 모델끼리 한눈에 비교할 수 있다.
 // 겨울철 강수 합성도(한 장 안에 패널 3개)는 패널마다 같은 위치에 돋보기를 띄운다.
 // 이미지를 클릭하면 돋보기 위치가 고정되고, 고정된 돋보기는 캡처에도 그려진다.
-const SIZE=190,MIN_ZOOM=1.5,MAX_ZOOM=6,STORE='cds.viewer.magnifier-zoom';
+const BASE_SIZE=190,MIN_ZOOM=1.5,MAX_ZOOM=6,STORE='cds.viewer.magnifier-zoom';
 // 겨울철 강수 합성도 파일명: acptot/acrain(가로 3패널), acptot1/acrain1/prcp3h1(세로 3패널).
 // 48시간이 지난 UKMO처럼 기상청 1패널 이미지로 돌아오는 경우는 가로세로 비율로 걸러 낸다.
 const WINTER_COMPOSITE=/_(?:acptot|acrain|prcp3h)1?_/;
 const PANELS=3,HORIZONTAL_MIN_RATIO=1.8,VERTICAL_MIN_RATIO=2.4;
-let active=false,zoom=2.5,lenses=new Map(),last=null,pinned=false,buttons=new Set();
+let active=false,zoom=2.5,lenses=new Map(),last=null,pinned=false,buttons=new Set(),zoomBar=null;
 try{const saved=Number(localStorage.getItem(STORE));if(saved>=MIN_ZOOM&&saved<=MAX_ZOOM)zoom=saved;}catch{}
 
 function root(){return document.getElementById('chartImages');}
@@ -57,11 +57,30 @@ function eachLens(fn){for(const list of lenses.values())for(const lens of list)i
 function hide(){eachLens(lens=>{lens.hidden=true;});}
 function clear(){eachLens(lens=>lens.remove());lenses=new Map();}
 
+// 돋보기 지름: 큰 화면일수록 키우고, 휴대폰의 PC 버전은 화면 전체가 줄어 보이는 만큼 키운다.
+// 비교 모드의 작은 그림에서는 그림(패널)을 다 가리지 않게 짧은 변의 65%까지만 쓴다.
+function lensSize(rect,layout){
+const view=Math.min(global.innerWidth||0,global.innerHeight||0)||800;
+const shrink=parseFloat(document.documentElement.style?.getPropertyValue?.('--phone-view-px'))||1;
+const wanted=shrink>1?Math.min(BASE_SIZE*shrink,view*.45):Math.min(300,Math.max(BASE_SIZE,view*.235));
+const panels=layout?.count||1;
+const side=Math.min(rect.width/(layout?.vertical?1:panels),rect.height/(layout?.vertical?panels:1));
+return Math.round(Math.max(110,Math.min(wanted,side*.65)));
+}
+
 // fx, fy: 표시된 이미지 크기에 대한 비율로 나타낸 이미지 안의 위치.
 function place(img,panel,fx,fy,touch){
 const rect=img.getBoundingClientRect(),lens=lensFor(img,panel);
-const x=rect.left+fx*rect.width,y=rect.top+fy*rect.height;
-const offsetY=touch?SIZE*.75:0;  // 돋보기가 손가락에 가리지 않도록 위쪽에 둔다
+const SIZE=lensSize(rect,layoutFor(img));
+let x=rect.left+fx*rect.width;const y=rect.top+fy*rect.height;
+let offsetY=0;
+if(touch){
+// 돋보기가 손가락에 가리지 않도록 위쪽에 둔다. 위가 모자라면 아래에 두고, 좌우로 화면을 벗어나지 않게 한다.
+offsetY=SIZE*.75;
+if(y-SIZE/2-offsetY<4)offsetY=-offsetY;
+const width=global.innerWidth||0;
+if(width>SIZE)x=Math.min(width-SIZE/2-4,Math.max(SIZE/2+4,x));
+}
 lens.style.width=lens.style.height=SIZE+'px';
 lens.style.left=(x-SIZE/2)+'px';lens.style.top=(y-SIZE/2-offsetY)+'px';
 lens.style.backgroundImage=`url("${(img.currentSrc||img.src).replace(/"/g,'%22')}")`;
@@ -79,7 +98,7 @@ const rect=target.getBoundingClientRect();
 const fx=(event.clientX-rect.left)/rect.width,fy=(event.clientY-rect.top)/rect.height;
 if(fx<0||fx>1||fy<0||fy>1)return null;
 const {panel,px,py}=toPanelFraction(layoutFor(target),fx,fy);
-return {target,targetIndex:images().indexOf(target),panel,px,py,touch:event.pointerType==='touch'};
+return {target,targetIndex:images().indexOf(target),panel,px,py,touch:event.pointerType==='touch'&&event.type!=='click'};
 }
 function update(event){
 if(!active)return;
@@ -122,9 +141,27 @@ function wheel(event){
 // 고정된 돋보기는 배율도 고정한다(휠은 평소처럼 화면을 스크롤한다).
 if(!active||!last||pinned||!(event.target instanceof Element)||!root()?.contains(event.target))return;
 event.preventDefault();
-zoom=Math.min(MAX_ZOOM,Math.max(MIN_ZOOM,zoom*(event.deltaY<0?1.15:1/1.15)));
+setZoom(zoom*(event.deltaY<0?1.15:1/1.15));
+}
+function setZoom(value){
+zoom=Math.min(MAX_ZOOM,Math.max(MIN_ZOOM,value));
 try{localStorage.setItem(STORE,String(zoom));}catch{}
+if(zoomBar)zoomBar.querySelector('output').textContent=zoom.toFixed(1)+'배';
 render();
+}
+// 휠이 없는 터치 화면용 배율 단추. 돋보기를 켠 동안만 화면 오른쪽 아래에 둔다.
+function showZoomBar(show){
+zoomBar?.remove();zoomBar=null;
+if(!show||!global.matchMedia?.('(any-pointer:coarse)').matches)return;
+zoomBar=document.createElement('div');zoomBar.className='chart-magnifier-zoom';
+zoomBar.setAttribute('role','group');zoomBar.setAttribute('aria-label','돋보기 배율');
+const step=(text,label,factor)=>{
+const button=document.createElement('button');button.type='button';button.textContent=text;button.setAttribute('aria-label',label);
+button.onclick=()=>setZoom(zoom*factor);return button;
+};
+const value=document.createElement('output');value.textContent=zoom.toFixed(1)+'배';
+zoomBar.append(step('−','배율 줄이기',1/1.25),value,step('+','배율 키우기',1.25));
+document.body.appendChild(zoomBar);
 }
 // 마우스: 클릭으로 고정/해제. 터치: 탭한 위치에 고정(손가락을 떼도 남는다).
 function click(event){
@@ -143,6 +180,7 @@ if(!button.isConnected){buttons.delete(button);continue;}
 button.setAttribute('aria-pressed',String(active));button.classList.toggle('active',active);
 }
 if(!active){clear();last=null;pinned=false;}
+showZoomBar(active);
 }
 function iconButton(){
 const button=document.createElement('button');
@@ -165,7 +203,7 @@ if(!rect.width)return [];
 const layout=layoutFor(img),out=[];
 for(let panel=0;panel<layout.count;panel++){
 const {fx,fy}=toImageFraction(layout,panel,last.px,last.py);
-out.push({fx,fy,diameter:SIZE/rect.width,zoom});
+out.push({fx,fy,diameter:lensSize(rect,layout)/rect.width,zoom});
 }
 return out;
 }
@@ -179,6 +217,8 @@ renderQueued=true;
 
 document.addEventListener('pointermove',update,{passive:true});
 document.addEventListener('pointerdown',event=>{if(active&&event.pointerType==='touch')update(event);},{passive:true});
+// 손가락을 떼면 가릴 것이 없으므로 돋보기를 짚은 자리로 옮긴다(캡처에 그려지는 자리와 같다).
+for(const type of ['pointerup','pointercancel'])document.addEventListener(type,()=>{if(active&&last?.touch){last.touch=false;render();}},{passive:true});
 document.addEventListener('click',click);
 document.addEventListener('pointerleave',()=>{if(!pinned)hide();},{passive:true});
 document.addEventListener('wheel',wheel,{passive:false});
