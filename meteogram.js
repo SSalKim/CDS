@@ -1642,9 +1642,9 @@ else text=fixed(C.mix(valueOf(element,s,before),valueOf(element,s,after),ratio),
 return `<span class="mg-between">${text}</span>`;
 }
 
-/* 지상 바람은 방위와 m/s, 등압면 바람은 knots(12-19 사용자). */
+/* 풍향은 방위로 적고(상층도 12-24 사용자), 풍속은 지상 바람 m/s, 등압면 바람 knots(12-19 사용자). */
 function windText(element,speed,direction){
-return element.knots?fixed(speed*1.943844,0):`${compass(direction)} ${fixed(speed,1)}`;
+return `${compass(direction)} ${element.knots?fixed(speed*1.943844,0):fixed(speed,1)}`;
 }
 
 /* 모델 이름 옆 생산시각과 리드. 예보가 있는 시각은 밝게, 내삽한 시각은 별표를 붙여 값과 같은 회색으로 적는다.
