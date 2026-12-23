@@ -9,7 +9,9 @@
 폭은 화면이 그려지기 전에 정해야 하므로 head의 viewport 바로 다음에서 읽는다. 페이지마다 스타일시트가 달라 모양도 여기서 넣는다.
 */
 const STORE='cdsPhoneView';
+// PC 화면의 폭. 세로로 들면 1280은 글자가 너무 작아(0.3배) 모바일 화면이 되지 않는 가장 좁은 쪽(761px 이상)으로 줄인다.
 const PC_WIDTH=1280;
+const PC_WIDTH_PORTRAIT=800;
 const STYLE=`
 .phone-view-ask{width:min(320px,calc(100vw - 40px));margin:auto;padding:22px 20px 10px;border:0;border-radius:12px;background:#fff;color:#1b2429;font-family:inherit;box-shadow:0 12px 36px rgba(15,23,42,.3);word-break:keep-all;}
 .phone-view-ask::backdrop{background:rgba(15,23,42,.45);}
@@ -81,23 +83,30 @@ document.body.appendChild(dialog);
 dialog.showModal();
 }
 
-/* 지금 방향의 휴대폰 화면 폭(px). 아이폰은 가로로 돌려도 screen.width가 세로 폭 그대로라 방향을 따로 본다. */
-function screenWidth(win){
+/* 지금 방향과 휴대폰 화면 폭(px). 아이폰은 가로로 돌려도 screen.width가 세로 폭 그대로라 방향을 따로 본다. */
+function screenShape(win){
 const {width,height,orientation}=win.screen;
 const landscape=width>height || /^landscape/.test(orientation&&orientation.type || '') || Math.abs(win.orientation||0)===90;
-return landscape?Math.max(width,height):Math.min(width,height);
+return {landscape,width:landscape?Math.max(width,height):Math.min(width,height)};
 }
 
 /* 폭을 PC처럼 잡고 그 폭이 휴대폰 화면에 꼭 맞는 배율로 연다(배율을 적지 않으면 배율 1이 남아 왼쪽 위만 보인다).
-   방향을 돌리면 배율을 다시 맞춘다. 「모바일 버전」 단추는 배율과 관계없이 같은 크기로 보이게 한다. */
+   방향을 돌리면 폭과 배율을 다시 맞춘다. 휴대폰에서 볼 때의 배치는 phone-pc.css에 있다. 「모바일 버전」 단추는 배율과 관계없이 같은 크기로 보이게 한다. */
 function usePcWidth(){
 const meta=document.querySelector('meta[name=viewport]');
+const root=document.documentElement;
+// 넣은 스타일을 다 읽은 뒤에 페이지 스크립트가 크기를 재도록 문서에 직접 쓴다(appendChild로 넣으면 스크립트가 기다리지 않는다).
+document.write('<link rel="stylesheet" href="phone-pc.css?v=1">');
+root.classList.add('phone-pc');
 const fit=()=>{
-const scale=Math.min(1,screenWidth(global)/PC_WIDTH);
-const content=`width=${PC_WIDTH},initial-scale=${scale.toFixed(4)}`;
+const shape=screenShape(global);
+const width=shape.landscape?PC_WIDTH:PC_WIDTH_PORTRAIT;
+const scale=Math.min(1,shape.width/width);
+const content=`width=${width},initial-scale=${scale.toFixed(4)}`;
+root.classList.toggle('phone-pc-portrait',!shape.landscape);
 if(meta.getAttribute('content')===content) return;
 meta.setAttribute('content',content);
-document.documentElement.style.setProperty('--phone-view-px',`${(1/scale).toFixed(3)}px`);
+root.style.setProperty('--phone-view-px',`${(1/scale).toFixed(3)}px`);
 };
 fit();
 global.addEventListener('orientationchange',fit);
@@ -116,7 +125,7 @@ if(write(dayKey(new Date()))) global.location.reload();
 document.body.appendChild(button);
 }
 
-const api={isPhone,dayKey,decide,screenWidth,PC_WIDTH};
+const api={isPhone,dayKey,decide,screenShape,PC_WIDTH,PC_WIDTH_PORTRAIT};
 if(typeof module!=='undefined' && module.exports){module.exports=api;return;}
 if(!isPhone(global.navigator)) return;
 const mode=decide(read(),dayKey(new Date()));
