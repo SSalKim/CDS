@@ -84,6 +84,19 @@ test('signed in, its charts join the public ones',async()=>{
   assert.equal(requests.filter(item=>item.url.startsWith(BASE)).length,1);
 });
 
+test('the list brings the times of its runs; a list without them, or a lost sign-in, leaves none',async()=>{
+  const times={'2026122212':{first:'2026-12-22T20:04:00+00:00',last:'2026-12-22T20:11:00+00:00'}};
+  const timed=load({stored:'1',answer:()=>({ok:true,status:200,json:async()=>({...INDEX,times})})}).store;
+  assert.deepEqual({...timed.getPrivateTimes()},{});
+  await timed.load();
+  assert.equal(timed.getPrivateTimes()['2026122212'].last,times['2026122212'].last);
+  for(const answer of [undefined,LOGIN]){
+    const {store}=load({stored:'member',answer});
+    await store.load();
+    assert.deepEqual({...store.getPrivateTimes()},{});
+  }
+});
+
 test('a browser that was signed in before is asked to sign in again',async()=>{
   const {store}=load({stored:'member',answer:LOGIN});
   await store.load();
