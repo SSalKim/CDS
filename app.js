@@ -1646,7 +1646,7 @@ info.title=source ? label : getModelDisplayLabel(currentModel);
 
 let track=document.createElement('div');
 track.className='compare-track single-forecast-track';
-track.style.gridTemplateColumns=`repeat(${count}, minmax(4px, 1fr))`;
+track.style.gridTemplateColumns=`repeat(${count}, minmax(0, 1fr))`;
 
 for(let i=0;i<count;i++){
 let state=source ? getEcmwfRowState(source,i) : forecastTimelineState.getLoadState(i);

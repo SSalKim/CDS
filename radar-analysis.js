@@ -1989,7 +1989,7 @@ track.setAttribute('aria-label','레이더 시각 슬라이더');
 track.setAttribute('aria-valuemin','0');
 track.setAttribute('aria-valuemax',String(Math.max(0,radarState.frames.length-1)));
 track.setAttribute('aria-valuenow',String(radarState.activeIndex));
-track.style.gridTemplateColumns=`repeat(${Math.max(1,radarState.frames.length)}, minmax(4px, 1fr))`;
+track.style.gridTemplateColumns=`repeat(${Math.max(1,radarState.frames.length)}, minmax(0, 1fr))`;
 
 radarState.frames.forEach((frame,index)=>{
 let seg=document.createElement('button');
