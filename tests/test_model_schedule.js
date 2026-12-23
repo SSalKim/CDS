@@ -9,7 +9,7 @@ context.window=context;
 vm.createContext(context);
 vm.runInContext(fs.readFileSync(path.join(root,'model-schedule.js'),'utf8'),context);
 const schedule=context.CDSModelSchedule;
-const find=(rows,model,cycle,leads)=>rows.find(row=>row.model===model&&row.cycle===cycle&&row.leads===leads);
+const find=(rows,model,cycle,leads,grid)=>rows.find(row=>row.model===model&&row.cycle===cycle&&row.leads===leads&&(!grid||row.grid===grid));
 const clock=value=>String(Math.floor(value/60)%24).padStart(2,'0')+':'+String(value%60).padStart(2,'0');
 
 // Without measured windows the built-in table is used.
@@ -58,7 +58,6 @@ const states=[
 ];
 schedule.followKma(states,now);
 assert.equal(states[1].state,'wait');
-assert.equal(schedule.boardRows(states,{model:null,cycle:null},now)[0].leads,'000~144');   // KMA's row shows
 // Once KMA's run is done (19:15), the run is due 5 minutes after it.
 states[0].state='done';states[0].showEnd=Date.UTC(2026,11,22,19,15);
 states[1].state='late';states[1].showStart=states[1].startMs;states[1].showEnd=states[1].endMs;
@@ -67,19 +66,84 @@ assert.equal(states[1].state,'live');
 assert.equal(states[1].showEnd-states[1].showStart,5*MIN);
 assert.equal(states[1].showStart,Date.UTC(2026,11,22,19,15));
 
-// The 24-hour bars: started runs at their real times, the rest estimated.
-const ecmwf252=find(schedule.windows(),'ECMWF',12,'252~360');
-const run={model:'ECMWF',cycle:12,leads:'252~360',source:'self',startMs:Date.UTC(2026,11,22,19,0),
-  showStart:Date.UTC(2026,11,22,19,1),showEnd:Date.UTC(2026,11,22,19,45),realStart:true,state:'live'};
-let plan=schedule.barPlan(ecmwf252,now,[run]);
-assert.equal(plan.kind,'live');
-assert.equal(JSON.stringify(plan.segments.map(item=>[item.kind,(item.to-item.from)/MIN])),JSON.stringify([['real',11],['default',33]]));
-assert.match(schedule.planText(plan,'KST'),/실제 04:01 시작 → 04:45 완료 예상/);
-run.state='done';run.showEnd=Date.UTC(2026,11,22,19,38);
-plan=schedule.barPlan(ecmwf252,now,[run]);
-assert.equal(plan.kind,'real');
-assert.match(schedule.planText(plan,'KST'),/실제 04:01 시작 → 04:38 완료/);
-plan=schedule.barPlan(find(schedule.windows(),'GFS',18,'000~360'),now,[]);
-assert.equal(plan.kind,'default');
-assert.match(schedule.planText(plan,'KST'),/기본값 예상/);
-console.log('model schedule ok');
+// Three columns: the last cycle whose charts have begun is in the middle, the finished one before it on the left (12-24, user).
+const hours=at=>Array.from(schedule.columnCycles(at),ms=>(ms-Date.UTC(2026,11,23))/3600000);
+assert.deepEqual(hours(Date.UTC(2026,11,23,14,31)),[0,6,12]);     // 12Z has passed, but ICON 12Z is due at 14:45
+assert.deepEqual(hours(Date.UTC(2026,11,23,14,46)),[6,12,18]);
+assert.deepEqual(hours(Date.UTC(2026,11,23,20,30)),[6,12,18]);
+assert.deepEqual(hours(Date.UTC(2026,11,23,20,46)),[12,18,24]);
+assert.deepEqual(hours(Date.UTC(2026,11,24,1,0)),[12,18,24]);
+
+// Every run of those cycles once, at its own day: ECMWF 18Z 0.1 degree ends the next day.
+const at=Date.UTC(2026,11,23,15,50);
+let runs=schedule.occurrences(at);
+const fine=runs.filter(item=>item.grid==='0.1°');
+assert.equal(fine.map(item=>item.leads).join(),'000~144,000~360,000~144');
+assert.equal(fine[2].startMs,Date.UTC(2026,11,24,2,30));
+assert.equal(new Set(runs.map(item=>[item.model,item.grid,item.cycleMs,item.leads].join())).size,runs.length);
+// The producer's record of ECMWF 0.1 degree has its own name.
+schedule.setMeasured({'ecmwf01|06|000~144|self':{start:'15:30',end:'15:35',samples:1}});
+assert.equal(clock(find(schedule.windows(),'ECMWF',6,'000~144','0.1°').start),'15:30');
+assert.equal(clock(find(schedule.windows(),'ECMWF',6,'000~144','0.25°').start),'12:30');
+schedule.setMeasured(null);
+
+// WeatherNext 3 is there only for a browser whose sign-in was confirmed.
+const names=()=>Array.from(schedule.visibleRows(),entry=>entry.model);
+for(const state of ['off','loading','login','failed']){
+  context.CDSPublicCharts={getPrivateState:()=>state};
+  assert.equal(names().includes('WN3'),false);
+  assert.equal(schedule.occurrences(at).some(item=>item.model==='WN3'),false);
+}
+context.CDSPublicCharts={getPrivateState:()=>'ready'};
+assert.equal(names().includes('WN3'),true);
+assert.equal(schedule.occurrences(at).filter(item=>item.model==='WN3').length,1);      // 00/12Z only
+delete context.CDSPublicCharts;
+
+// A cell: KMA's leads, then ours; the reached lead of every state.
+const dress=(item,extra)=>({...item,showStart:item.startMs,showEnd:item.endMs,state:'next',...extra});
+const entry=schedule.SCHEDULE.find(item=>item.grid==='0.25°');
+const noon=Date.UTC(2026,11,23,12);
+const pair=extra=>schedule.cellRuns(runs.filter(item=>item.grid==='0.25°'&&item.cycleMs===noon).map(item=>dress(item,extra[item.source])),entry,noon);
+let parts=pair({kma:{state:'live',progress:120},self:{state:'wait'}});
+assert.deepEqual(Array.from(parts,part=>[part.from,part.to,part.fill].join()),['0,240,0.5','240,360,0']);
+assert.deepEqual(Array.from(parts,schedule.leadText),['+120/240h','–/360h']);
+parts=pair({kma:{state:'done'},self:{state:'done'}});
+assert.deepEqual(Array.from(parts,schedule.leadText),['+240/240h','+360/360h']);
+const cmc=schedule.SCHEDULE.find(item=>item.model==='CMC');
+assert.equal(schedule.cellRuns(runs,cmc,Date.UTC(2026,11,23,6)).length,0);              // no run: the cell stays empty
+
+// The time axis: up to now is real, the rest is ahead; a late run is not drawn past now.
+const run=dress(find(runs,'ECMWF',12,'252~360'),{showStart:Date.UTC(2026,11,23,19,1),showEnd:Date.UTC(2026,11,23,19,45),realStart:true,state:'live',progress:276});
+const spans=(item,moment)=>Array.from(schedule.axisSegments(item,moment),part=>[part.real,(part.to-part.from)/MIN].join());
+assert.deepEqual(spans(run,Date.UTC(2026,11,23,19,12)),['true,11','false,33']);
+assert.deepEqual(spans({...run,state:'next'},at),['false,44']);
+assert.deepEqual(spans({...run,state:'late'},Date.UTC(2026,11,23,20,1)),['true,60']);
+
+// The line below the timetable.
+assert.match(schedule.runText(run,'KST'),/^ECMWF 0\.25° 12Z · \+252~360h · 자체생산 · 실제 04:01 시작 · \+276h까지 나옴 · 04:45 완료 예상 \(KST\)$/);
+assert.match(schedule.runText({...run,state:'done',realEnd:true,progress:undefined},'UTC'),/실제 19:01 시작 → 19:45 완료 \(UTC\)$/);
+assert.match(schedule.runText(dress(find(runs,'GFS',18,'000~360')),'KST'),/기본값 예상 06:40 → 08:15/);
+
+// Against a store: what is out, what runs, and a run without times (WeatherNext 3).
+(async()=>{
+  const uploads={gfs:[...Array(29).keys()].map(index=>index*3),icon:[0,180],weathernext:[6,240]};
+  context.CDSPublicCharts={getPrivateState:()=>'ready',getSource:()=>'r2',getR2Base:()=>'https://r2/',load:async()=>({ok:true}),
+    readyHours:({modelId,runUTC})=>runUTC.getTime()===noon&&uploads[modelId]||[],
+    resolveKoreaHires:({runUTC,forecastHour})=>runUTC.getUTCHours()===6&&forecastHour<=144?['https://r2/fine/'+forecastHour]:[],
+    resolveUrls:({modelId,forecastHour})=>[(modelId==='weathernext'?'https://private/':'https://r2/')+modelId+'/'+forecastHour]};
+  context.fetch=async(url,{method}={})=>method==='HEAD'?{ok:true,headers:{get:()=>new Date(url.endsWith('/0')?Date.UTC(2026,11,23,15,34):Date.UTC(2026,11,23,15,49)).toUTCString()}}:{ok:false};
+  Object.assign(context,{setTimeout,clearTimeout,Image:class{set src(value){queueMicrotask(()=>this.onerror());}}});   // KMA has nothing yet
+  let last=null;
+  const {cycles,states:found}=await schedule.resolveStates(at,(done,total)=>{last=[done,total];});
+  assert.equal(last[0],last[1]);
+  assert.deepEqual(Array.from(cycles,ms=>new Date(ms).getUTCHours()),[6,12,18]);
+  const state=(model,cycle,grid)=>found.find(item=>item.model===model&&item.cycle===cycle&&(!grid||item.grid===grid));
+  assert.deepEqual([state('GFS',12).state,state('GFS',12).progress,state('GFS',12).realStart],['live',84,true]);
+  assert.deepEqual([state('ICON',12).state,state('ICON',12).realEnd],['done',true]);
+  assert.deepEqual([state('ECMWF',6,'0.1°').state,state('ECMWF',6,'0.1°').realStart],['done',true]);
+  assert.equal(state('ECMWF',6,'0.25°').state,'late');                                 // due 12:50, nothing there
+  assert.equal(state('WN3',12).state,'next');
+  const later=(await schedule.resolveStates(Date.UTC(2026,11,23,20,20))).states.find(item=>item.model==='WN3');
+  assert.deepEqual([later.state,later.realEnd],['done',false]);                        // its server gives no times
+  console.log('model schedule ok');
+})().catch(error=>{console.error(error);process.exit(1);});
