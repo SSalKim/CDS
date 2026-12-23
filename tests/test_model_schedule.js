@@ -112,9 +112,19 @@ const noon=Date.UTC(2026,11,23,12);
 const pair=extra=>schedule.cellRuns(runs.filter(item=>item.grid==='0.25°'&&item.cycleMs===noon).map(item=>dress(item,extra[item.source])),entry,noon);
 let parts=pair({kma:{state:'live',progress:120},self:{state:'wait'}});
 assert.deepEqual(Array.from(parts,part=>[part.from,part.to,part.fill].join()),['0,240,0.5','240,360,0']);
-assert.deepEqual(Array.from(parts,schedule.leadText),['+120/240h','–/360h']);
+assert.deepEqual(Array.from(parts,schedule.leadText),['+120/240h','+000/360h']);
+// Nothing out yet, waiting or late included, is +000; a run whose progress is unknown is not.
+parts=pair({kma:{state:'late',pending:true},self:{state:'next'}});
+assert.deepEqual(Array.from(parts,schedule.leadText),['+000/240h','+000/360h']);
+parts=pair({kma:{state:'live'},self:{state:'wait'}});
+assert.equal(schedule.leadText(parts[0]),'–/240h');
+parts=pair({kma:{unchecked:true},self:{unchecked:true}});                               // just opened
+assert.equal(schedule.leadText(parts[0]),'–/240h');
 parts=pair({kma:{state:'done'},self:{state:'done'}});
 assert.deepEqual(Array.from(parts,schedule.leadText),['+240/240h','+360/360h']);
+// The clock above the model names: seconds, 24 hours, across midnight.
+const late=Date.UTC(2026,11,23,15,2,6);
+assert.deepEqual(['KST','UTC'].map(zone=>schedule.clockText(late,zone)),['00:02:06 KST','15:02:06 UTC']);
 const cmc=schedule.SCHEDULE.find(item=>item.model==='CMC');
 assert.equal(schedule.cellRuns(runs,cmc,Date.UTC(2026,11,23,6)).length,0);              // no run: the cell stays empty
 
