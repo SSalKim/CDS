@@ -269,7 +269,8 @@ return !!cycle && cycle>=KMA_SNOW_WINDOW_CUTOVER && (KMA_SNOW_WINDOW_END===null 
    public_charts/diagnostics.py snow_ratio, 자연로그)을 일기도와 같은 구간에 쓴다. 일기도의 SR 계산 방식이 바뀌면 여기도 함께 바꾼다.
    - KMA_SNOW_WINDOW_CUTOVER 사이클부터: 84h까지 3시간, 96h까지 6시간, 그 뒤 12시간 창의 강수를 그대로 넣는다.
    - 그 전 사이클: 3시간 창(리드 간격이 6시간이면 6시간 창)의 강수를 3시간 강도로 환산해 넣는다.
-   창의 강수는 창 안 리드 강수의 합, 기온·습도·850 hPa 기온은 창 끝 값(850 hPa는 리드 사이 시간 선형 보간).
+   창의 강수는 창 안 리드 강수의 합, 기온·습도·850 hPa 기온은 창 끝 값(850 hPa는 리드 사이 시간 선형 보간,
+   고층이 +6h나 +12h부터인 WeatherNext 3은 그 전 창에 첫 값).
    12시간 창의 적설은 6시간 막대를 그릴 수 있게 앞뒤 6시간으로 나눈다(splitSnow). 두 막대의 합은 일기도 구간 적설과 같다.
    반환 {leads:[0, 창 끝 리드...], values:[0, 창 적설 cm...]} — precipBars(cycle,leads,values,6)로 6시간 합을 낸다. */
 function snowWindows(cycle,leads,precip,t2m,td2m,t850){
@@ -281,6 +282,7 @@ const exact=known.find(item=>item.lead===lead);
 if(exact) return exact.value;
 let before=null,after=null;
 known.forEach(item=>{if(item.lead<lead) before=item; else if(after===null && item.lead>lead) after=item;});
+if(!before && after && after.lead-leads[0]<=12) return after.value;
 if(!before || !after || after.lead-before.lead>12) return null;
 return before.value+(after.value-before.value)*(lead-before.lead)/(after.lead-before.lead);
 };
@@ -612,6 +614,18 @@ return {cycle,previous:earlier.length?earlier[earlier.length-1]:null};
 function fromHourZero(leads,values){
 if(leads[0]===0) return {leads,values};
 return {leads:[0,...leads],values:Object.fromEntries(Object.entries(values).map(([name,list])=>[name,list.length?[null,...list]:[]]))};
+}
+
+/* 고층은 00·12Z 사이클에만 있는 모델(WeatherNext 3)의 850 hPa 기온을 빌려 올, 가장 가까운 앞선 00·12Z 사이클. */
+function upperCycleBefore(cycle){
+return cycleKey(cycleTime(cycle)-(Number(cycle.slice(8))%12===0?12:6)*HOUR_MS);
+}
+
+/* 다른 사이클의 값(otherLeads, values)을 같은 시각끼리 이 사이클의 리드에 맞춘다. 없는 시각은 null. */
+function borrowed(cycle,leads,other,otherLeads,values){
+const shift=Math.round((cycleTime(cycle)-cycleTime(other))/HOUR_MS);
+const at=new Map(otherLeads.map((lead,k)=>[lead-shift,values[k]]));
+return leads.map(lead=>at.get(lead)??null);
 }
 
 /* 겹쳐 볼 앞선 사이클: cycle보다 이른 사이클을 가까운 것부터 count개. */
@@ -1000,7 +1014,7 @@ return objects;
 const api={GRID_MAGIC,DEM_MAGIC,BOX,FIELDS,DEFAULT_TIE_M,HOUR_MS,relativeHumidity,zoomWindow,panWindow,barsFrom,normalizeOrder,moveInOrder,
 parseGridHeader,parseDemHeader,bisectRight,distanceKm,insideGrid,selectPoint,pointRange,decodePoint,stationHeadPoint,
 demOffset,readInt16,insideBox,windSpeed,windDirection,cycleTime,cycleKey,previousLeads,precipBars,extremeWindows,PERIODS,periodExtremes,ensembleExtremes,leadsAround,emptyText,mix,leadLabel,LAPSE_RATE,heightCorrection,correctedPair,shiftPeriods,chooseCycle,previousCycles,fromHourZero,
-niceScale,rangeTicks,zoomRange,obsSeries,obsPrecipBins,obsSnowBins,wetBulb,stationPressure,snowWindows,snowDepth,kmaSnowWindow,KMA_SNOW_WINDOW_CUTOVER,accumulate,stationFit,fitWithGuest,encodeGrid,buildSample,SAMPLE_STATIONS};
+niceScale,rangeTicks,zoomRange,obsSeries,obsPrecipBins,obsSnowBins,wetBulb,stationPressure,snowWindows,upperCycleBefore,borrowed,snowDepth,kmaSnowWindow,KMA_SNOW_WINDOW_CUTOVER,accumulate,stationFit,fitWithGuest,encodeGrid,buildSample,SAMPLE_STATIONS};
 
 if(typeof module!=='undefined' && module.exports) module.exports=api;
 else global.MeteogramCore=api;

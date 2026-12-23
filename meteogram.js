@@ -30,7 +30,7 @@ return MODEL_INFO[model]||{name:model.toUpperCase(),short:model.toUpperCase().sl
 }
 // 구글 버킷에서 모은 WeatherNext 3(12-23 사용자: 로그인한 사람에게만, 나머지에게는 있는 줄도 모르게). private-access.js가 로그인을 확인하고 읽는다.
 const WN3='weathernext';
-const WN3_NOTE='WeatherNext 3: 원자료 Google WeatherNext 3(앙상블 64개 평균), © 2024-6 Google LLC, 이용 조건. 실험용 AI 예보이며 공식 예보가 아님. 기온·이슬점은 관측소 값으로 학습한 0.05° 예보라 고도 보정을 하지 않음. 습도·습구온도·6시간 강수·누적은 CDS가 계산. 강수는 평균이라 약한 비가 넓고 강한 비가 약하게 나올 수 있음.';
+const WN3_NOTE='WeatherNext 3: 원자료 Google WeatherNext 3(앙상블 64개 평균), © 2024-6 Google LLC, 이용 조건. 실험용 AI 예보이며 공식 예보가 아님. 기온·이슬점은 관측소 값으로 학습한 0.05° 예보라 고도 보정을 하지 않음. 습도·습구온도·6시간 강수·적설·누적은 CDS가 계산. 고층은 00·12Z만 +240 h까지 있고, 06·18Z 적설은 앞선 00·12Z의 850 hPa 기온으로 계산. 강수는 평균이라 약한 비가 넓고 강한 비가 약하게 나올 수 있음.';
 const OBS_KEY=day=>`verify/obs/asos/${day}.json.gz`;
 const FIT_KEY='verify/stations.json';
 const FIT_WN3_KEY='verify/stations-weathernext.json';
@@ -284,29 +284,44 @@ return null;
 }
 
 /* 로그인해서 읽는 한 지점. 기온·이슬점은 관측소 값으로 학습한 0.05° 예보라 고도 보정을 하지 않는다(격자 고도를 비워 둔다). */
-async function readWeatherNext(base,location){
-const entry=state.index.models[WN3].cycles[base.cycle];
-const more={elevationHint:locationElevation(),terrainText:'관측소용',attribution:WN3_NOTE};
+async function wn3Point(cycle,location){
+const entry=state.index.models[WN3].cycles[cycle];
 if(location.type==='station'){
-const pack=await cached(state.caches.json,`${WN3}/${base.cycle}`,()=>CDSPrivate.request(`${base.cycle}.json`));
+const pack=await cached(state.caches.json,`${WN3}/${cycle}`,()=>CDSPrivate.request(`${cycle}.json`));
 const station=pack.stations && pack.stations[location.id];
-if(!station) return {...base,missing:'이 지점 자료 없음'};
+if(!station) return {missing:'이 지점 자료 없음'};
 const values={};
 C.FIELDS.forEach(field=>{values[field.name]=station[field.name]||[];});
-return finish({...base,...more,...C.fromHourZero(pack.leads,values),grid:station.grid});
+return {...C.fromHourZero(pack.leads,values),grid:station.grid};
 }
-if(!entry.grid) return {...base,missing:'격자 보관 기간 지남'};
-const read=(first,last)=>CDSPrivate.request(`${base.cycle}.bin`,{range:[first,last],read:'arrayBuffer'});
-const {header,dataOffset}=await cached(state.caches.grid,`${WN3}/${base.cycle}`,()=>readHeader(base.cycle,C.parseGridHeader,65536,read));
-if(!C.insideGrid(header,location.lat,location.lon)) return {...base,missing:'격자 영역 밖'};
+if(!entry.grid) return {missing:'격자 보관 기간 지남'};
+const read=(first,last)=>CDSPrivate.request(`${cycle}.bin`,{range:[first,last],read:'arrayBuffer'});
+const {header,dataOffset}=await cached(state.caches.grid,`${WN3}/${cycle}`,()=>readHeader(cycle,C.parseGridHeader,65536,read));
+if(!C.insideGrid(header,location.lat,location.lon)) return {missing:'격자 영역 밖'};
 const chosen=C.selectPoint(header,location.lat,location.lon,location.elevation);
 const range=C.pointRange(header,dataOffset,chosen.j,chosen.i);
 const head=C.stationHeadPoint(header,dataOffset,location.lat,location.lon);
-const point=(first,last)=>cached(state.caches.point,`${WN3}/${base.cycle}#${first}`,()=>read(first,last));
+const point=(first,last)=>cached(state.caches.point,`${WN3}/${cycle}#${first}`,()=>read(first,last));
 const [buffer,fine]=await Promise.all([point(range.start,range.end),head && point(head.start,head.end)]);
 const values={...C.decodePoint(buffer,header),...(head?C.decodePoint(fine,head.header):{})};
 const at=head||chosen;
-return finish({...base,...more,...C.fromHourZero(header.leads,values),grid:{lat:at.lat,lon:at.lon,terrain_m:null}});
+return {...C.fromHourZero(header.leads,values),grid:{lat:at.lat,lon:at.lon,terrain_m:null}};
+}
+
+/* 고층은 00·12Z에만 있다(요금). 없는 사이클의 적설에는 앞선 00·12Z 사이클의 같은 시각 850 hPa 기온을 쓴다(12-24). 고층 그래프에는 그리지 않는다. */
+async function wn3SnowT850(cycle,point,location){
+if((point.values.t850||[]).some(Number.isFinite)) return null;
+const other=C.upperCycleBefore(cycle);
+if(!state.index.models[WN3].cycles[other]) return null;
+const earlier=await wn3Point(other,location).catch(()=>null);
+return earlier && !earlier.missing && earlier.values.t850?C.borrowed(cycle,point.leads,other,earlier.leads,earlier.values.t850):null;
+}
+
+async function readWeatherNext(base,location){
+const point=await wn3Point(base.cycle,location);
+if(point.missing) return {...base,...point};
+return finish({...base,elevationHint:locationElevation(),terrainText:'관측소용',attribution:WN3_NOTE,...point,
+snowT850:await wn3SnowT850(base.cycle,point,location)});
 }
 
 /* WeatherNext 3 한 지점. 읽지 못해도 다른 모델은 그대로 그린다. */
@@ -396,7 +411,7 @@ series.tw=series.leads.map((lead,k)=>{
 const t=series.values.t2m[k];
 return C.wetBulb(t,series.values.td2m[k],C.stationPressure(series.values.mslp[k],t,z));
 });
-series.snow=C.snowWindows(series.cycle,series.leads,series.values.precip,series.values.t2m,series.values.td2m,series.values.t850);
+series.snow=C.snowWindows(series.cycle,series.leads,series.values.precip,series.values.t2m,series.values.td2m,series.snowT850||series.values.t850);
 let last=null;
 series.leads.forEach((lead,k)=>{if(series.values.t2m[k]!==null && series.values.t2m[k]!==undefined) last=lead;});
 series.lastLead=last;
