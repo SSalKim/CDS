@@ -38,7 +38,8 @@ let compareModels=[];
 let compareForecastHourMap=new Map();
 let comparePlayTimer=null;
 let compareFitToScreen=true;
-let singleFitToScreen=false;
+// 휴대폰에서 PC 버전으로 보면 넓은 이미지가 화면을 넘치므로 '화면에 맞춤'을 켜고 시작한다(확대는 두 손가락으로).
+let singleFitToScreen=!!globalThis.CDSPhoneView?.pc;
 let compareLayoutMode='auto';
 let compareManualLayout=null;
 let compareHoverIndex=null;

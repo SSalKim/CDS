@@ -120,6 +120,8 @@ const api={isPhone,dayKey,decide,screenWidth,PC_WIDTH};
 if(typeof module!=='undefined' && module.exports){module.exports=api;return;}
 if(!isPhone(global.navigator)) return;
 const mode=decide(read(),dayKey(new Date()));
+// 휴대폰에서 PC 버전으로 보는 중인지. app.js가 '화면에 맞춤' 기본값을 정할 때 읽는다.
+global.CDSPhoneView={pc:mode==='pc'};
 if(mode==='mobile') return;
 if(mode==='pc') usePcWidth();
 document.addEventListener('DOMContentLoaded',mode==='pc'?addBackButton:ask);

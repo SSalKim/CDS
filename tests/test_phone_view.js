@@ -37,3 +37,21 @@ test('every viewer page reads the choice right after its viewport line',()=>{
     assert.match(fs.readFileSync(path.join(__dirname,'..',`${page}.html`),'utf8'),
       /<meta name="viewport"[^>]*>\s*<script src="phone-view\.js\?v=\d+"><\/script>/,page));
 });
+
+test('only a phone showing the PC version tells the viewer to start fitted to the screen',()=>{
+  const vm=require('node:vm');
+  const source=fs.readFileSync(path.join(__dirname,'..','phone-view.js'),'utf8');
+  const load=(userAgent,stored)=>{
+    const meta={getAttribute:()=>'',setAttribute(){}};
+    const window={navigator:{userAgent},localStorage:{getItem:()=>stored},addEventListener(){},
+      screen:{width:390,height:844},orientation:0};
+    vm.runInNewContext(source,{window,document:{addEventListener(){},querySelector:()=>meta,
+      documentElement:{style:{setProperty(){}}}}});
+    return window.CDSPhoneView?.pc===true;
+  };
+  const phone='Mozilla/5.0 (iPhone) Mobile/15E148';
+  assert.equal(load(phone,'pc'),true);
+  assert.equal(load(phone,'never'),false);
+  assert.equal(load(phone,null),false);
+  assert.equal(load('Mozilla/5.0 (Windows NT 10.0)','pc'),false);
+});
