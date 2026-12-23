@@ -482,3 +482,13 @@ test('a partial read never downloads the 1.1 GB terrain file, and replaced files
     await assert.rejects(run([answer(404,0)]).range('grid',0,1),/HTTP 404$/);
   })();
 });
+
+test('value table: blank where nothing is observed or forecast yet, a dash only for a gap inside the range',()=>{
+  const H=core.HOUR_MS;
+  assert.deepEqual([-1,0,100,168,169,240].map(h=>core.emptyText(0,168*H,h*H)),['','-','-','-','','']);
+  const page=fs.readFileSync(path.join(__dirname,'..','meteogram.js'),'utf8');
+  const tip=page.slice(page.indexOf('function showTooltip'),page.indexOf('function hideTooltip'));
+  assert.match(tip,/<\/span><small>별표/);          // the note is always there
+  assert.doesNotMatch(tip,/mg-lead-between/);
+  assert.match(tip,/mg-tip-unit mg-ext-min">℃.*mg-tip-unit mg-ext-max">℃/);
+});
