@@ -494,7 +494,8 @@ return items.filter(item=>!items.some(other=>other!==item && other.startLead<=it
 
 /* 아침 최저·낮 최고(12-19 사용자): KST 하루마다 아침 최저기온은 03:01~09:00, 낮 최고기온은 09:01~18:00 사이 값이다.
    후보는 그 구간 안 시간별(리드) 기온과, 구간에 통째로 들어가는 모델 극값 구간(tmax/tmin)이다. 모델이 그 구간 끝(18시·09시)까지
-   오지 않았거나 구간 시작이 사이클 시작보다 앞서면 그 날 그 값은 내지 않는다. time은 값이 나온 시각(표시 위치). */
+   오지 않았거나 구간 시작이 사이클 시작보다 앞서면 그 날 그 값은 내지 않는다. time은 값이 나온 시각(표시 위치)이고,
+   정시로는 아침최저 04~09시·낮최고 10~18시다(12-23 사용자). */
 const KST_MS=9*HOUR_MS;
 const DAY_MS=24*HOUR_MS;
 const PERIODS={min:[3,9],max:[9,18]};
@@ -520,7 +521,18 @@ if(!best || better(value,best.value)) best={value,time};
 });
 windows.forEach(item=>{
 if(item.start<from || item.end>to) return;
-const value=item[kind],time=item[kind+'Time'];
+const value=item[kind];
+let time=item[kind+'Time'];
+if(time<=from){
+// 03~06시 구간의 가장 낮은 정시가 03시면 표시가 04~09시 밖이다. 구간 안에서 그다음으로 낮은(높은) 정시에 찍는다.
+let next=null;
+leads.forEach((lead,k)=>{
+const at=base+lead*HOUR_MS,temp=t2m[k];
+if(at<=from || at>item.end || temp===null || temp===undefined) return;
+if(!next || better(temp,next.temp)) next={temp,time:at};
+});
+time=next?next.time:item.end;
+}
 if(!best || better(value,best.value)) best={value,time};
 });
 entry[kind]=best;
@@ -532,9 +544,8 @@ return days;
 
 /* 여러 모델의 아침최저·낮최고 종합(12-21 사용자: 극값 표시 [최고-평균-최저]).
    lists: 모델마다 periodExtremes 결과. KST 날짜(start)마다 kind별 {max,mean,min,time,count}.
-   두 모델 이상이 그 날 값을 낼 때만 낸다. time은 표시 위치로, 아침최저 06시·낮최고 15시 KST에 고정한다
-   (12-22 사용자. 발생 시각의 평균이면 자료가 드문 07시·14시에 놓인다). */
-const MARK_HOUR={min:6,max:15};
+   두 모델 이상이 그 날 값을 낼 때만 낸다. time은 표시 위치로, 모델 발생 시각의 평균(정시로 반올림)이라
+   아침최저 04~09시·낮최고 10~18시 KST에 놓인다(12-23 사용자. 값 표가 빈 시각을 내삽값으로 채우게 되어 12-22의 06·15시 고정을 풀었다). */
 function ensembleExtremes(lists){
 const byDay=new Map();
 lists.forEach(list=>(list||[]).forEach(day=>{
@@ -549,7 +560,7 @@ const items=slot[kind];
 if(items.length<2) return;
 const values=items.map(item=>item.value);
 const mean=values.reduce((a,b)=>a+b,0)/values.length;
-const time=start+MARK_HOUR[kind]*HOUR_MS;
+const time=Math.round(items.reduce((a,item)=>a+item.time,0)/items.length/HOUR_MS)*HOUR_MS;
 entry[kind]={max:Math.max(...values),mean,min:Math.min(...values),time,count:items.length,value:mean};
 });
 return entry;
