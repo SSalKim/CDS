@@ -1677,7 +1677,7 @@ const extra=state.ext&&state.show.has('t2m');
 const head=columns.map(column=>`<th>${column.head}</th>`).join('')+(extra?'<th class="mg-ext-min">아침최저</th><th class="mg-ext-max">낮최고</th>':'');
 const units=columns.map(column=>`<th class="mg-tip-unit">${column.element.tip||''}</th>`).join('')+(extra?'<th class="mg-tip-unit mg-ext-min">℃</th><th class="mg-tip-unit mg-ext-max">℃</th>':'');
 // 별표 안내는 별표가 없는 시각에도 늘 적는다(12-23 사용자: 시각을 옮길 때마다 깜빡이지 않게).
-ui.tooltip.innerHTML=`<div class="mg-tip-time"><span>${formatKst(time)}</span><small>별표(*) 예측시각은 선형보간에 따른 내삽값</small></div><table><thead><tr><th></th>${head}</tr><tr><th></th>${units}</tr></thead><tbody>${rows}</tbody></table>`;
+ui.tooltip.innerHTML=`<div class="mg-tip-time"><span>${formatKst(time)}</span><small>별표(*): 선형보간에 따른 예측값</small></div><table><thead><tr><th></th>${head}</tr><tr><th></th>${units}</tr></thead><tbody>${rows}</tbody></table>`;
 ui.tooltip.hidden=false;
 // 툴팁은 스크롤하는 그래프 창 안에 있으므로 스크롤한 만큼 더해 위치를 잡는다.
 const scroller=ui.scroller;
