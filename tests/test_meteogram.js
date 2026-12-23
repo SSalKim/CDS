@@ -311,6 +311,21 @@ test('snow follows the charts: KMA display windows from the cutover cycle, 3 h-e
   assert.ok(core.snowDepth(12,-3,80,-10,null)<core.snowDepth(12,-3,80,-10,12));
 });
 
+test('snow of a run without pressure levels: 850 hPa of the 00/12Z run before it, at the same time',()=>{
+  assert.deepEqual(['2026122306','2026122318','2026122312','2026122400'].map(core.upperCycleBefore),['2026122300','2026122312','2026122300','2026122312']);
+  const leads=[0,1,2,3,4,5,6,9,12];
+  const t850=core.borrowed('2026122306',leads,'2026122300',[0,6,12,18],[null,-9,-10,-11]);
+  assert.deepEqual(t850,[-9,null,null,null,null,null,-10,null,-11]);
+  const cold=leads.map(()=>-3),dry=leads.map(()=>-5),rain=leads.map(lead=>lead?0.5:null);
+  const snow=core.snowWindows('2026122306',leads,rain,cold,dry,t850);
+  assert.deepEqual(snow.leads,[0,3,6,9,12]);
+  assert.ok(snow.values.slice(1).every(value=>value>0));
+  // Its own pressure levels start at +6 h: the window before takes the first value, one that starts later than +12 h none.
+  const own=first=>core.snowWindows('2026122300',leads,rain,cold,dry,leads.map(lead=>lead>=first?-9:null)).values[1];
+  assert.equal(own(6),own(0));
+  assert.equal(core.snowWindows('2026122300',[0,3,18],[null,1,1],[-3,-3,-3],[-5,-5,-5],[null,null,-9]).values[1],null);
+});
+
 test('a 12 h window puts its snow in the half that could snow',()=>{
   const cycle=core.KMA_SNOW_WINDOW_CUTOVER;
   const run=(t102,precip)=>core.snowWindows(cycle,[96,102,108],[null,...precip],[-2,t102,-2],[-4,t102-2,-4],[-10,-10,-10]).values;
