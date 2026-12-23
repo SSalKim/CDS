@@ -207,8 +207,6 @@ h1,h2,p{margin:0;font-size:inherit;font-weight:inherit;}
 .mg-cross{stroke:#0f172a;stroke-width:1;stroke-dasharray:2 2;pointer-events:none;}
 .mg-hit{fill:transparent;cursor:crosshair;}
 .mg-tooltip{position:absolute;z-index:3;pointer-events:none;background:rgba(15,23,42,.93);color:#fff;border-radius:8px;padding:6px 8px;font-size:11.5px;box-shadow:0 6px 18px rgba(15,23,42,.25);}
-.mg-tip-time{display:flex;justify-content:space-between;align-items:baseline;gap:12px;font-weight:800;margin-bottom:3px;white-space:nowrap;}
-.mg-tip-time small{color:#94a3b8;font-size:10.5px;font-weight:500;}
 .mg-between{color:#94a3b8;}
 .mg-tooltip table{border-collapse:collapse;min-width:100%;}
 .mg-tooltip th,.mg-tooltip td{padding:1px 5px;text-align:right;white-space:nowrap;font-weight:500;}
@@ -219,6 +217,11 @@ h1,h2,p{margin:0;font-size:inherit;font-weight:inherit;}
 .mg-tooltip i{display:inline-block;width:10px;height:3px;border-radius:2px;margin-right:5px;vertical-align:middle;}
 .mg-extreme{stroke:#fff;stroke-width:0.8;stroke-linejoin:round;}
 .mg-tooltip thead tr+tr th{padding-top:0;font-size:10px;}
+/* 모델 이름 열 위의 두 칸: 시각, 별표 안내 */
+.mg-tooltip thead .mg-tip-time{color:#fff;font-size:11.5px;font-weight:800;text-align:left;}
+.mg-tooltip thead .mg-tip-note{color:#94a3b8;text-align:left;letter-spacing:-.04em;}
+/* 안내가 모델 이름보다 조금 길어, 표를 넓히지 않고 옆 칸 단위(오른쪽 정렬) 앞의 빈 곳까지 쓴다 */
+.mg-tip-note span{display:inline-block;margin-right:-12px;}
 .mg-tip-unit{color:#94a3b8;font-weight:500;}
 /* 값 표의 아침최저는 하늘빛이 도는 흰색, 낮최고는 붉은빛이 도는 흰색(12-21 사용자) */
 .mg-tooltip .mg-ext-min{color:#cfe6ff;}
@@ -320,9 +323,8 @@ h1,h2,p{margin:0;font-size:inherit;font-weight:inherit;}
 .mg-chart-wrap{margin:4px 5px 0;}
 .mg-scroll .mg-help{margin:12px 11px 16px;}
 .mg-tooltip{font-size:10.5px;padding:5px 6px;}
-/* 표가 화면보다 넓어 오른쪽이 잘리므로 안내를 시각 바로 옆에 둔다 */
-.mg-tip-time{justify-content:flex-start;gap:8px;}
 .mg-tooltip th,.mg-tooltip td{padding:1px 3px;}
+.mg-tip-note span{margin-right:-8px;}
 }
 /* 폭 390px 안팎의 휴대폰에서 모델 표의 고도 칸이 화면 밖으로 잘리지 않게 */
 @media (max-width:430px){
