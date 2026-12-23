@@ -198,6 +198,13 @@ test('morning min (03:01-09:00 KST) and daytime max (09:01-18:00 KST) per KST da
   starts[k]=21;tmax[k]=2;tmin[k]=-7.5;
   const withWindow=core.periodExtremes('2026121200',leads,starts,tmax,tmin,t2m);
   assert.equal(withWindow[0].min.value,-7.5);
+  // Marks stay on 04-09 and 10-18 KST: a window whose coldest (warmest) hour is its 03 (09) KST start is marked at the next one inside.
+  const edge=leads.map(()=>null),high=leads.map(()=>null),low=leads.map(()=>null);
+  const falling=leads.map(lead=>lead===18?-9:lead===20?-5:lead===24?12:lead===26?11:0); // 03, 05, 09, 11 KST
+  [[21,18],[27,24]].forEach(([end,start])=>{const n=leads.indexOf(end);edge[n]=start;high[n]=13;low[n]=-10;});
+  const marks=core.periodExtremes('2026121200',leads,edge,high,low,falling)[0];
+  assert.deepEqual([marks.min.value,(marks.min.time-marks.start)/core.HOUR_MS],[-10,5]);
+  assert.deepEqual([marks.max.value,(marks.max.time-marks.start)/core.HOUR_MS],[13,11]);
   assert.deepEqual(core.periodExtremes('2026121200',[],null,null,null,[]),[]);
 });
 
@@ -242,8 +249,8 @@ test('12-21 additions: wet bulb, snow ratio parity, accumulation, multi-model ex
   const other = start => ({start, min: {value: -3, time: start + 8 * 3600e3}, max: {value: 7, time: start + 13 * 3600e3}});
   const ens = core.ensembleExtremes([[day(0)], [other(0)], [{start: 86400e3, min: null, max: null}]]);
   assert.strictEqual(ens.length, 1);
-  assert.deepStrictEqual([ens[0].max.max, ens[0].max.mean, ens[0].max.min, ens[0].max.time], [7, 6, 5, 15 * 3600e3]);
-  assert.deepStrictEqual([ens[0].min.max, ens[0].min.mean, ens[0].min.min, ens[0].min.time], [-1, -2, -3, 6 * 3600e3]); // fixed at 06 and 15 KST, not the mean of 06/08 and 15/13
+  assert.deepStrictEqual([ens[0].max.max, ens[0].max.mean, ens[0].max.min, ens[0].max.time], [7, 6, 5, 14 * 3600e3]);
+  assert.deepStrictEqual([ens[0].min.max, ens[0].min.mean, ens[0].min.min, ens[0].min.time], [-1, -2, -3, 7 * 3600e3]); // mean of the models' own hours (06/08 and 15/13 KST), not fixed at 06 and 15
   assert.strictEqual(core.ensembleExtremes([[day(0)]]).length, 0); // one model is not an ensemble
 });
 
