@@ -84,6 +84,20 @@ test('signed in, its charts join the public ones',async()=>{
   assert.equal(requests.filter(item=>item.url.startsWith(BASE)).length,1);
 });
 
+test('from 2026122406 the list holds whole file names, beside the earlier short ones',async()=>{
+  const name=(product,domain,hour=24,cycle='2026122212')=>`wn3_${domain}_${product}_s${String(hour).padStart(3,'0')}_${cycle}_0123456789abcdef`;
+  const index={cycles:{'2026122212':{24:[name('gph500','asia'),name('acrain','hkor'),name('gph700','asia',48),name('ept850','asia',24,'2026122200'),
+    name('nonsense','asia'),'wnd850_asia']}}};
+  const {store}=load({stored:'1',answer:()=>({ok:true,status:200,json:async()=>index})});
+  await store.load();
+  const at=BASE+'weathernext/charts/2026122212/';
+  assert.deepEqual([...store.resolveUrls(selection('gph500','asia',24))],[`${at}${name('gph500','asia')}.webp`]);
+  assert.deepEqual([...store.resolveUrls({...selection('acrain','hkor',24),variant:'compare'})],[`${at}${name('acrain','hkor')}.webp#stack3`]);
+  assert.deepEqual([...store.resolveUrls(selection('wnd850','asia',24))],[`${at}024_wnd850_asia.webp`]);
+  assert.deepEqual([...store.resolveUrls(selection('gph700','asia',24))],[],'A name of another lead is ignored');
+  assert.deepEqual([...store.resolveUrls(selection('ept850','asia',24))],[],'A name of another run is ignored');
+});
+
 test('the list brings the times of its runs; a list without them, or a lost sign-in, leaves none',async()=>{
   const times={'2026122212':{first:'2026-12-22T20:04:00+00:00',last:'2026-12-22T20:11:00+00:00'}};
   const timed=load({stored:'1',answer:()=>({ok:true,status:200,json:async()=>({...INDEX,times})})}).store;

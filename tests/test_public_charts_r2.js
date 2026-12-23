@@ -331,6 +331,29 @@ async function main(){
   assert.equal(state('gph500'),'expired');
   assert.deepEqual([...koreaStore.resolveKoreaHires(ecmwf('gph500',24))],[]);
 
+  // 2026122406 사이클부터 ECMWF 파일 이름의 앞부분은 격자다: ecmw1은 0.1도, ecmw2는 0.25도.
+  now.value=Date.parse('2026-12-25T02:00:00Z');
+  const gridName=(prefix,domain,hour,cycle)=>`${prefix}_${domain}_gph500_s${String(hour).padStart(3,'0')}_${cycle}_${sha}.webp`;
+  const gridChart=(prefix,domain,hour,cycle)=>[hour,domain,'gph500',`r2_${gridName(prefix,domain,hour,cycle).slice(0,-5)}`,{r2:gridName(prefix,domain,hour,cycle)}];
+  const grids=server();
+  grids.put(`manifest/runs/ecmwf/2026122412.${REV_A}.json`,fragment('ecmwf','2026122412',[gridChart('ecmw1','hkor',24,'2026122412'),
+    gridChart('ecmw1','hkor',252,'2026122412'),gridChart('ecmw2','asia',252,'2026122412')],[24,252]));
+  grids.put(`manifest/runs/ecmwf/2026122418.${REV_A}.json`,fragment('ecmwf','2026122418',[gridChart('ecmw2','hkor',24,'2026122418')],[24]));
+  grids.put(`manifest/runs/ecmwf01/2026122418.${REV_A}.json`,fragment('ecmwf01','2026122418',[gridChart('ecmw1','hkor',24,'2026122418')],[24]));
+  grids.put(`manifest/runs/gfs/2026122418.${REV_A}.json`,fragment('gfs','2026122418',[gridChart('ecmw2','hkor',24,'2026122418')],[24]));
+  grids.index({'ecmwf/2026122412':{rev:REV_A,count:3},'ecmwf/2026122418':{rev:REV_A,count:1},'ecmwf01/2026122418':{rev:REV_A,count:1},
+    'gfs/2026122418':{rev:REV_A,count:1}},'2026-12-25T02:00:00Z',{ecmwf:{published:true},ecmwf01:{published:true},gfs:{published:true}});
+  const gridStore=api.createStore({fetchImpl:grids.fetch,r2Base:BASE});
+  await gridStore.load();
+  const gridUrl=(folder,...parts)=>`${BASE}charts/${folder}/${parts[3]}/${gridName(...parts)}`;
+  const at=(cycle,hour,domain='hkor')=>selection('ecmwf',cycle,hour,'gph500',domain);
+  assert.deepEqual([...gridStore.resolveKoreaHires(at('2026122412',24))],[gridUrl('ecmwf','ecmw1','hkor',24,'2026122412')]);
+  assert.deepEqual([...gridStore.resolveUrls(at('2026122412',252))],[gridUrl('ecmwf','ecmw1','hkor',252,'2026122412')]);
+  assert.deepEqual([...gridStore.resolveUrls(at('2026122412',252,'asia'))],[gridUrl('ecmwf','ecmw2','asia',252,'2026122412')]);
+  assert.deepEqual([...gridStore.resolveUrls(at('2026122418',24))],[gridUrl('ecmwf','ecmw2','hkor',24,'2026122418')]);
+  assert.deepEqual([...gridStore.resolveKoreaHires(at('2026122418',24))],[gridUrl('ecmwf01','ecmw1','hkor',24,'2026122418')]);
+  assert.deepEqual([...gridStore.resolveUrls(selection('gfs','2026122418',24,'gph500','hkor'))],[],'Another model never uses an ECMWF name');
+
   // 버킷에서 이미 만료된 조각은 새 페이지에서도 그 런만 숨긴다.
   const expired=server();
   expired.put(`manifest/runs/gfs/2026111900.${REV_A}.json`,fragment('gfs','2026111900',[[24,'hkor','gph500','FileA']]));
