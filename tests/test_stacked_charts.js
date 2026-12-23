@@ -34,7 +34,7 @@ function setup({corsFails=false,tainted=false,size=[1752,666],files=null,answer=
   })};
   const fetch=async(url,options={})=>{
     if(url.startsWith('blob:')) return {ok:true,status:200,blob:async()=>blobs[url.slice(5)-1]};
-    reads.push({url,range:options.headers?.Range});
+    reads.push({url,range:options.headers?.Range,cache:options.cache});
     const [,from,to]=/^bytes=(\d+)-(\d+)$/.exec(options.headers?.Range);
     const [status,text]=answer || [206,PACK_BYTES.slice(Number(from),Number(to)+1)];
     return {ok:status<300,status,blob:async()=>new Blob([text])};
@@ -136,7 +136,7 @@ async function main(){
   // 묶음에 든 그림은 그 구간만 받아 blob 주소로 보여 준다. 돋보기와 캡처가 알아보도록 원래 주소를 적어 둔다.
   page=setup();
   img=await page.loader.createDecodedDisplayImage(PACKED);
-  assert.deepEqual(page.reads,[{url:PACK+'.bin',range:'bytes=5-8'}]);
+  assert.deepEqual(page.reads,[{url:PACK+'.bin',range:'bytes=5-8',cache:'default'}]);
   assert.equal(img.src,'blob:1');
   assert.equal(img.dataset.chartUrl,PACKED);
   assert.equal(page.blobs[0].type,'image/webp');
@@ -145,6 +145,12 @@ async function main(){
   assert.equal(page.draws.length,3);
   assert.equal(img.dataset.chartUrl,PACKED+'#stack3');
   assert.equal(page.reads.length,1,'Stacking uses the image already read');
+
+  // 같은 묶음을 함께 읽을 때는 첫 장만 브라우저 캐시를 거친다. 캐시는 같은 파일을 한 번에 하나씩만 읽는다.
+  page=setup();
+  await Promise.all(['a','b','c'].map(name=>page.loader.getDecodedImage(PACKED.replace('_abc',`_${name}`))));
+  await page.loader.getDecodedImage(PACKED);
+  assert.deepEqual(page.reads.map(read=>read.cache),['default','no-store','no-store','default']);
 
   // 프록시가 구간 요청을 무시하고 전체를 줘도 그 장만 잘라 쓴다. 길이가 다르거나 실패하면 다음 주소로 넘어가게 null을 준다.
   page=setup({answer:[200,PACK_BYTES]});

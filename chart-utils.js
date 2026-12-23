@@ -390,12 +390,23 @@ return typeof url==='string' && url.endsWith(STACKED_SUFFIX);
 
 /*
 R2에는 그림을 여러 장씩 이어 붙인 묶음으로도 올라온다(쓰기 횟수를 줄이려고, 12-23). 그중 한 장만 읽어 blob 주소로 만든다.
-브라우저는 읽은 구간을 따로 저장해 두므로 다시 볼 때는 내려받지 않는다.
+브라우저는 읽은 구간을 따로 저장해 두므로 다시 볼 때는 내려받지 않는다. 다만 저장하면서는 같은 파일을 한 번에 하나씩만
+읽어서, 같은 묶음의 여러 장을 함께 볼 때는(종합분석 등) 첫 장만 저장하고 나머지는 저장 없이 동시에 받는다.
 */
+const packsBeingRead=new Set();
+
 async function readPackedImage({url,offset,length}){
-let response=await fetch(url,{credentials:'omit',headers:{Range:`bytes=${offset}-${offset+length-1}`}});
+let first=!packsBeingRead.has(url);
+packsBeingRead.add(url);
+let response,blob;
+try{
+response=await fetch(url,{credentials:'omit',cache:first ? 'default' : 'no-store',headers:{Range:`bytes=${offset}-${offset+length-1}`}});
 if(!response.ok) throw new Error('HTTP '+response.status);
-let blob=await response.blob();
+blob=await response.blob();
+}
+finally{
+if(first) packsBeingRead.delete(url);
+}
 // 중간의 프록시가 구간 요청을 무시하고 전체를 주면(200) 여기서 잘라 낸다.
 let start=response.status===206 ? 0 : offset;
 blob=blob.slice(start,start+length,'image/webp');
