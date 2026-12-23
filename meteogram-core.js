@@ -590,10 +590,11 @@ function mix(a,b,ratio){
 return a+(b-a)*ratio;
 }
 
-/* 값 표의 모델 이름 옆 글자: 생산시각과 리드(00Z +32h). 내삽한 시각이면 별표를 붙인다(12-22 사용자). */
-function leadLabel(cycle,time,between){
+/* 값 표의 모델 이름 옆 글자: 생산시각과 리드(00Z +32h). 내삽한 시각이면 별표를 붙인다(12-22 사용자).
+   예보가 있는 처음과 마지막 시각 [first,last] 밖에는 리드를 적지 않는다(12-24 사용자). */
+function leadLabel(cycle,time,between,[first,last]){
 const hours=Math.round((time-cycleTime(cycle))/3600000);
-return cycle.slice(8,10)+'Z'+(hours<0?'':` +${hours}h${between?'*':''}`); // 생산 전 시각에는 리드가 없다
+return cycle.slice(8,10)+'Z'+(time<first || time>last?'':` +${hours}h${between?'*':''}`);
 }
 
 /* 모델별 사용 사이클: target이 없으면 자료가 있는 최신 사이클. 있으면 정확히 그 사이클만(없으면 null, 12-19 사용자: 옛 사이클로 대신하지 않는다).

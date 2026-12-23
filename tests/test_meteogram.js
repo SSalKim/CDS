@@ -272,10 +272,14 @@ test('between leads: the value on the line, none outside the forecast or across 
 
 test('value table label: cycle hour and lead, a star when the lead is interpolated',()=>{
   const H=core.HOUR_MS,cycle='2026122200',base=core.cycleTime(cycle);
-  assert.equal(core.leadLabel(cycle,base+63*H,false),'00Z +63h');
-  assert.equal(core.leadLabel(cycle,base+32*H,true),'00Z +32h*');
-  assert.equal(core.leadLabel('2026122206',base+6*H,false),'06Z +0h');
-  assert.equal(core.leadLabel('2026122206',base,false),'06Z'); // before this cycle: no lead
+  const range=[base+6*H,base+168*H];
+  assert.equal(core.leadLabel(cycle,base+63*H,false,range),'00Z +63h');
+  assert.equal(core.leadLabel(cycle,base+32*H,true,range),'00Z +32h*');
+  assert.equal(core.leadLabel('2026122206',base+6*H,false,range),'06Z +0h');
+  assert.equal(core.leadLabel(cycle,base+168*H,false,range),'00Z +168h');
+  assert.equal(core.leadLabel('2026122206',base,false,range),'06Z'); // before this cycle: no lead
+  assert.equal(core.leadLabel(cycle,base+240*H,false,range),'00Z'); // past the model's last lead
+  assert.equal(core.leadLabel(cycle,base+3*H,false,range),'00Z'); // before its first lead
   const page=fs.readFileSync(path.join(__dirname,'..','meteogram.js'),'utf8');
   assert.match(page,/별표\(\*\): 선형보간에 따른 내삽값<\/small>/);
 });
