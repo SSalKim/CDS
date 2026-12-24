@@ -205,6 +205,25 @@ async function main(){
   assert(!visible().some(api.isModel),'Public chart models must not leak into other catalogs');
   context.currentMainMenu='forecast';
 
+  // 하늘색 점: 자체 생산 이미지만 있는 산출물(48시간 뒤 사라짐). 기상청 이미지가 남는 것은 파란 점 그대로다.
+  const savedRun=context.runHour.value;
+  const temporary=(modelId,hour,category='hkor',id='gph500')=>{
+    context.runHour.value=hour;
+    return evaluate(`getTemporaryProductNote(PRODUCTS.find(p=>p.category==='${category}' && p.id==='${id}'),'${modelId}')`);
+  };
+  for(const modelId of ['aifs','gfs','aigfs','cmc','icon']) assert.match(temporary(modelId,'00:00'),/48시간/);
+  assert.match(temporary('weathernext','00:00'),/7일/);
+  assert.equal(temporary('kim_gdps','00:00'),'');
+  assert.equal(temporary('gfs','00:00','asia','thk500'),'','Unsupported products get no dot at all');
+  assert.equal(temporary('ecmwf','00:00'),'','KMA keeps the ECMWF 00/12Z pictures');
+  assert.match(temporary('ecmwf','06:00'),/48시간/);
+  assert.equal(evaluate("CDSPublicCharts.isTemporaryProduct('ecmwf',{id:'isen',category:'isen',patternByModel:{ecmwf:'x'}},new Date('2026-12-24T00:00:00Z'))"),true,'Isentropic ECMWF is ours at 00/12Z too');
+  assert.match(evaluate("getTemporaryCategoryNote('hkor','ecmwf')"),/48시간/);
+  context.runHour.value='00:00';
+  assert.equal(evaluate("getTemporaryCategoryNote('hkor','ecmwf')"),'');
+  assert.equal(evaluate("getTemporaryCategoryNote('hkor','kim_gdps')"),'');
+  context.runHour.value=savedRun;
+
   for(const modelId of ['aifs','gfs','aigfs','cmc']){
     assert.equal(evaluate(`PRODUCTS.filter(p=>p.category==='asia' && productSupportsModel(p,'${modelId}')).length`),10,'8 base charts + anltpw/anlsfc (#47)');
     assert.equal(evaluate(`PRODUCTS.filter(p=>p.category==='hkor' && productSupportsModel(p,'${modelId}')).length`),11,'9 base charts + anltpw/anlsfc (#47)');
