@@ -582,12 +582,6 @@ if(before<0 || after<0 || times[after]-times[before]>maxGap) return null;
 return {before,after,ratio:after===before?0:(time-times[before])/(times[after]-times[before])};
 }
 
-/* 값 표에서 값이 없는 칸의 글자(12-23 사용자). 관측이 아직 없는 미래와 모델이 예보하지 않는 시각([first,last] 밖)은 빈칸,
-   그 안에서 자료만 빠졌으면 '-'. */
-function emptyText(first,last,time){
-return time<first || time>last?'':'-';
-}
-
 function mix(a,b,ratio){
 return a+(b-a)*ratio;
 }
@@ -1002,7 +996,7 @@ return objects;
 
 const api={GRID_MAGIC,DEM_MAGIC,BOX,FIELDS,DEFAULT_TIE_M,HOUR_MS,relativeHumidity,zoomWindow,panWindow,barsFrom,normalizeOrder,moveInOrder,
 parseGridHeader,parseDemHeader,bisectRight,distanceKm,insideGrid,selectPoint,pointRange,decodePoint,stationHeadPoint,
-demOffset,readInt16,insideBox,windSpeed,windDirection,cycleTime,cycleKey,previousLeads,precipBars,extremeWindows,PERIODS,periodExtremes,ensembleExtremes,leadsAround,emptyText,mix,leadLabel,LAPSE_RATE,heightCorrection,correctedPair,shiftPeriods,chooseCycle,previousCycles,fromHourZero,
+demOffset,readInt16,insideBox,windSpeed,windDirection,cycleTime,cycleKey,previousLeads,precipBars,extremeWindows,PERIODS,periodExtremes,ensembleExtremes,leadsAround,mix,leadLabel,LAPSE_RATE,heightCorrection,correctedPair,shiftPeriods,chooseCycle,previousCycles,fromHourZero,
 niceScale,rangeTicks,zoomRange,obsSeries,obsPrecipBins,obsSnowBins,wetBulb,stationPressure,snowWindows,snowDepth,kmaSnowWindow,KMA_SNOW_WINDOW_CUTOVER,accumulate,stationFit,fitWithGuest,encodeGrid,buildSample,SAMPLE_STATIONS};
 
 if(typeof module!=='undefined' && module.exports) module.exports=api;
