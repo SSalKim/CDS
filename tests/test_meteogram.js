@@ -498,9 +498,35 @@ test('a partial read never downloads the 1.1 GB terrain file, and replaced files
   })();
 });
 
-test('value table: blank where nothing is observed or forecast yet, a dash only for a gap inside the range',()=>{
-  const H=core.HOUR_MS;
-  assert.deepEqual([-1,0,100,168,169,240].map(h=>core.emptyText(0,168*H,h*H)),['','-','-','-','','']);
+test('value table: blank without data, a dash only for no rain or snow at all and for the direction of a calm wind',()=>{
+  const page=fs.readFileSync(path.join(__dirname,'..','meteogram.js'),'utf8').replace(/\r\n/g,'\n');
+  const between=(from,to)=>{
+    assert.ok(page.includes(from) && page.indexOf(to)>page.indexOf(from),from);
+    return page.slice(page.indexOf(from),page.indexOf(to));
+  };
+  const {tooltipCell,extremeText}=new Function('C','HOUR','LINE_GAP','barsFor','accFor',
+    [['function noNegativeZero(','/* 해발고도'],['function compass(','/* ---------- 화면 골격'],['function valueOf(','function windAt('],
+      ['function windAt(','\n}\n'],['/* 아침최저·낮최고 칸','/* 모델 이름 옆'],['/* 강수와 적설 칸','function showTooltip(']]
+      .map(([from,to])=>to==='\n}\n'?page.slice(page.indexOf(from),page.indexOf(to,page.indexOf(from))+3):between(from,to)).join('\n')
+      +'\nreturn {tooltipCell,extremeText};')(
+    core,core.HOUR_MS,6*core.HOUR_MS,(element,s)=>s.bars,(element,s)=>s.bars.map(bar=>({time:bar.end,value:bar.value})));
+  const start=core.cycleTime('2026122318'),times=[1,2,3].map(h=>start+h*core.HOUR_MS);
+  const series=(list,amount=null,obs=false)=>({obs,times,values:{x:list,u:list,v:list.map(value=>value===null?null:0)},bars:[{start,end:times[2],value:amount}]});
+  const cell=(element,s,k=1,part)=>tooltipCell(element,s,k,times[1],part);
+  const temperature={field:'x'},wind={barbsOnly:true,u:'u',v:'v'},snow={bars:'snow'},rain={bars:'precip'},none=[null,null,null];
+  // WeatherNext 3 has no upper air and no snow at 06/18 UTC; a gap of the observations is blank too.
+  for(const s of [series(none),series([1,null,3],null,true)])
+    assert.deepEqual([cell(temperature,s),cell(wind,s),cell(snow,s),cell(snow,s,1,'acc'),cell(rain,s)],['','','','','']);
+  assert.deepEqual([extremeText(null,'min'),extremeText({min:{value:-3.04}},'min'),extremeText({min:{value:1}},'max')],['','-3.0','']);
+  const amounts=[0,0.001,0.049,0.05,0.1,2];
+  for(const [element,part] of [[snow,'bar'],[snow,'acc'],[rain,'bar'],[rain,'acc']])
+    assert.deepEqual(amounts.map(value=>cell(element,series(none,value),1,part)),['-','0.0','0.0','0.1','0.1','2.0']);
+  assert.deepEqual([0,0.3,0.5,0.6,4].map(speed=>cell(wind,series([speed,speed,speed]))),['- 0.0','- 0.3','- 0.5','서 0.6','서 4.0']);
+  assert.deepEqual([0.5,4].map(speed=>cell({...wind,knots:true},series([speed,speed,speed]))),['- 1','서 8']);
+  assert.match(cell(wind,series([0.2,null,0.4]),1),/^<span class="mg-between">- 0\.3</);
+});
+
+test('value table: time, note and units in the head',()=>{
   const page=fs.readFileSync(path.join(__dirname,'..','meteogram.js'),'utf8');
   const tip=page.slice(page.indexOf('function showTooltip'),page.indexOf('function hideTooltip'));
   assert.match(tip,/<th class="mg-tip-time">\$\{formatKst\(time\)\}<\/th>\$\{head\}.*<th class="mg-tip-note">별표\(\*\)[^$]*\$\{units\}/);  // time and the note (always there) above the model names

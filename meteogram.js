@@ -1607,31 +1607,27 @@ const k=series.times.indexOf(time);
 return k<0?-1:k;
 }
 
-/* 관측이나 예보가 있는 처음과 마지막 시각. has(k)를 주면 모델은 그 요소의 값이 있는 리드만 본다(요소마다 예보 길이가 다를 수 있다).
-   관측은 요소와 관계없이 마지막 관측 시각까지이므로, 그 안에서 빠진 값은 결측('-')으로 남는다. */
+/* 값 표에서 자료가 없는 칸은 늘 빈칸이다. '-'는 정확히 0인 강수·적설과 정온의 풍향에만 쓴다(12-24 사용자). */
+
+/* 관측이나 예보가 있는 처음과 마지막 시각. has(k)를 주면 모델은 값이 있는 리드만 본다. */
 function rangeOf(s,has){
 if(s.obs) return [s.times[0],s.lastTime];
 const known=has?s.times.filter((time,k)=>has(k)):[];
 return known.length?[known[0],known[known.length-1]]:[s.times[0],C.cycleTime(s.cycle)+s.lastLead*HOUR];
 }
 
-/* 아침최저·낮최고 칸. 그 구간(03~09시·09~18시)이 예보 범위에 다 들어 있는데 값이 없을 때만 '-'.
-   관측 통계는 하루가 끝나야 나오므로 그날이 끝나기 전에는 빈칸. */
-function extremeText(s,time,day,kind){
-if(day && day[kind]) return fixed(day[kind].value,1);
-const start=Math.floor((time+KST)/(24*HOUR))*24*HOUR-KST;
-const [first,last]=rangeOf(s);
-const [from,to]=(s.obs?[C.PERIODS[kind][0],24]:C.PERIODS[kind]).map(hour=>start+hour*HOUR);
-return C.emptyText(first,last,from)&&C.emptyText(first,last,to);
+/* 아침최저·낮최고 칸 */
+function extremeText(day,kind){
+return day && day[kind]?fixed(day[kind].value,1):'';
 }
 
 /* 그 시각 자료가 없는 모델의 값(12-22 사용자): 그래프 선이 지나는 값, 곧 앞뒤 리드의 직선 보간. 관측은 채우지 않는다.
    바람은 풍속을 보간하고 풍향은 앞뒤 바람벡터를 보간해 얻는다(벡터만 쓰면 풍향이 바뀔 때 풍속이 약해진다). */
 function betweenText(element,s,time){
 const has=element.barbsOnly?k=>windAt(s,element,k).speed!==null:k=>valueOf(element,s,k)!==null;
-if(s.obs) return C.emptyText(...rangeOf(s),time);
+if(s.obs) return '';
 const around=C.leadsAround(s.times,time,has,LINE_GAP);
-if(!around) return C.emptyText(...rangeOf(s,has),time);
+if(!around) return '';
 const {before,after,ratio}=around;
 let text;
 if(element.barbsOnly){
@@ -1642,9 +1638,11 @@ else text=fixed(C.mix(valueOf(element,s,before),valueOf(element,s,after),ratio),
 return `<span class="mg-between">${text}</span>`;
 }
 
-/* 풍향은 방위로 적고(상층도 12-24 사용자), 풍속은 지상 바람 m/s, 등압면 바람 knots(12-19 사용자). */
+/* 풍향은 방위로 적고(상층도 12-24 사용자), 풍속은 지상 바람 m/s, 등압면 바람 knots(12-19 사용자).
+   0.5 m/s 이하의 정온은 방향 대신 '-'(12-24 사용자). 표에 적는 0.1 자리로 견주어 0.5로 보이는 바람은 모두 정온이다. */
+const CALM_SPEED=0.5;
 function windText(element,speed,direction){
-return `${compass(direction)} ${element.knots?fixed(speed*1.943844,0):fixed(speed,1)}`;
+return `${Number(speed.toFixed(1))<=CALM_SPEED?'-':compass(direction)} ${element.knots?fixed(speed*1.943844,0):fixed(speed,1)}`;
 }
 
 /* 모델 이름 옆 생산시각과 리드. 예보가 있는 시각은 밝게, 내삽한 시각은 별표를 붙여 값과 같은 회색으로 적는다.
@@ -1655,20 +1653,22 @@ const between=k<0 && C.leadsAround(s.times,time,has,LINE_GAP)!==null;
 return `<small${k>=0 && has(k)?' class="mg-lead-own"':between?' class="mg-lead-between"':''}>${C.leadLabel(s.cycle,time,between,rangeOf(s,has))}</small>`;
 }
 
+/* 강수와 적설 칸. 정확히 0이면 '-', 0보다 크고 0.05 미만이면 0.0(12-24 사용자). */
+function amountText(value){
+if(value===null) return '';
+return value===0?'-':fixed(value,1);
+}
+
 function tooltipCell(element,s,k,time,part){
 if(element.bars){
-const items=barsFor(element,s),bar=items.find(item=>item.start<time && time<=item.end);
-// 모델은 이 요소의 값이 있는 마지막 구간까지를 예보 범위로 본다.
-const [first,last]=rangeOf(s);
-const valued=s.obs?[]:items.filter(item=>item.value!==null);
-const none=C.emptyText(first,valued.length?valued[valued.length-1].end:last,time);
-if(!bar) return none;
+const bar=barsFor(element,s).find(item=>item.start<time && time<=item.end);
+if(!bar) return '';
 // 6시간 합과 누적은 칸을 나눠 적는다(12-21 사용자). 누적은 그 6시간 구간이 끝난 시각의 값.
 if(part==='acc'){
 const total=accFor(element,s).find(point=>point.time===bar.end);
-return total&&total.value!==null?fixed(total.value,1):none;
+return amountText(total?total.value:null);
 }
-return bar.value===null?none:fixed(bar.value,1);
+return amountText(bar.value);
 }
 if(element.barbsOnly){
 const wind=k<0?null:windAt(s,element,k);
@@ -1687,7 +1687,7 @@ const rows=state.visible.filter(s=>s.role==='current').map(s=>{
 const k=valueAt(s,time);
 const lead=s.obs?'':leadText(s,k,time);
 const day=state.ext&&state.show.has('t2m')?periodsOf(s).find(item=>item.start<=time && time<item.start+24*HOUR):null;
-const extreme=state.ext&&state.show.has('t2m')?`<td class="mg-ext mg-ext-min">${extremeText(s,time,day,'min')}</td><td class="mg-ext mg-ext-max">${extremeText(s,time,day,'max')}</td>`:'';
+const extreme=state.ext&&state.show.has('t2m')?`<td class="mg-ext mg-ext-min">${extremeText(day,'min')}</td><td class="mg-ext mg-ext-max">${extremeText(day,'max')}</td>`:'';
 return `<tr><th><i style="background:${s.info.color}"></i>${escapeHtml(s.info.short)}${lead}</th>`+
 columns.map(column=>`<td>${tooltipCell(column.element,s,k,time,column.part)}</td>`).join('')+extreme+'</tr>';
 }).join('');
