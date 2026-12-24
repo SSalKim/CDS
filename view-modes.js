@@ -361,10 +361,10 @@ return !!product.patternByModel?.[modelId];
 function trendPublicImageState(modelId,product,runUTC,lead){
 let charts=typeof CDSPublicCharts!=='undefined'?CDSPublicCharts:null;
 if(!charts) return null;
-let publicSource=charts.usesSource(modelId,runUTC,lead) && !charts.publicWindowExpired?.(modelId,runUTC);
+let publicSource=(charts.usesSource(modelId,runUTC,lead) || charts.ownsProduct?.(modelId,product)) && !charts.publicWindowExpired?.(modelId,runUTC);
 let replacement=!publicSource && charts.supportsReplacement?.(modelId,product,runUTC);
 if(!publicSource && !replacement) return null;
-let found=charts.resolveUrls({modelId,product,runUTC,forecastHour:lead}).length>0;
+let found=charts.resolveUrls({modelId,product,runUTC,forecastHour:lead,detail:getCurrentAuxToken?.()}).length>0;
 // 대체 이미지(UKMO 겨울 산출물 등)가 없으면 기상청 원본으로 판단한다.
 return found || !replacement?found:null;
 }
