@@ -18,7 +18,8 @@ const R2_RUN=/^(aifs|gfs|aigfs|cmc|ecmwf|ecmwf01|icon|ukmo)\/(\d{10})$/;
 const R2_EXTRA_FIELDS=['kma_confirmed_at','kma_reference_hour'];
 // charts/{model}/{cycle}/ 아래 생산 쪽 객체 이름. 별칭 행은 재사용하는 이미지를 가리킨다.
 // ECMWF는 2026122406 사이클부터 앞부분이 격자를 뜻한다: ecmw1은 0.1도, ecmw2는 0.25도(생산 쪽 policy.image_prefix).
-const R2_IMAGE=/^(aifs|gfs|aigfs|cmc|ecmwf|ecmwf01|ecmw1|ecmw2|icon|ukmo)_(asia|hkor)_([a-z0-9]+)_s(\d{3})_(\d{10})_([a-f0-9]{16})\.webp$/;
+// 등온위면은 영역과 산출물 자리에 korea_isen_300K가 온다(목록의 행은 hkor, isen300).
+const R2_IMAGE=/^(aifs|gfs|aigfs|cmc|ecmwf|ecmwf01|ecmw1|ecmw2|icon|ukmo)_(?:(asia|hkor)_([a-z0-9]+)|korea_isen_\d{3}K)_s(\d{3})_(\d{10})_([a-f0-9]{16})\.webp$/;
 // 그림 여러 장을 이어 붙인 묶음 안의 자리 "날짜/해시/시작-길이". 생산 쪽 public_charts/r2.py의 PACK_PLACE와 같다.
 const R2_PACK=/^(\d{8}\/[a-f0-9]{16})\/(\d{1,8})-([1-9]\d{0,7})$/;
 const R2_PREFIX_MODELS={ecmw1:['ecmwf','ecmwf01'],ecmw2:['ecmwf']};

@@ -9,7 +9,7 @@ const read=name=>fs.readFileSync(path.join(root,name),'utf8');
 const BASE='https://charts.example.test/',REV='a'.repeat(16);
 const CYCLE='2026122412',now={value:Date.parse('2026-12-24T21:00:00Z')};
 const isen={category:'isen',id:'isen'},run=new Date('2026-12-24T12:00:00Z');
-const image=(product,hour,cycle=CYCLE)=>`ecmwf_hkor_${product}_s${String(hour).padStart(3,'0')}_${cycle}_${'b'.repeat(16)}.webp`;
+const image=(product,hour,cycle=CYCLE)=>`ecmw1_${product.startsWith('isen')?`korea_isen_${product.slice(4)}K`:'hkor_'+product}_s${String(hour).padStart(3,'0')}_${cycle}_${'b'.repeat(16)}.webp`;
 const row=(product,hour,cycle=CYCLE)=>[hour,'hkor',product,'r2_'+image(product,hour,cycle).replace('.webp',''),{r2:image(product,hour,cycle),
   ...(hour>240?{kma_confirmed_at:'2026-12-24T19:00:00Z',kma_reference_hour:240}:{})}];
 const fragment=(cycle,charts)=>({schema:2,model:'ecmwf',cycle,images:'drive',leads:[0,24,240,252],charts});

@@ -425,7 +425,7 @@ const NAMED_COPY_KEEP_MS=24*60*60*1000;
 let namedCopyFolder=null;
 
 function savedFileName(url){
-let match=/\/([a-z0-9]+_[a-z]+_[a-z0-9]+)(_s\d{3}_\d{10}_[a-f0-9]+\.webp)(?:[?#]|$)/.exec(url || '');
+let match=/\/([a-z0-9]+_[a-z]+_[a-z0-9]+(?:_\d+K)?)(_s\d{3}_\d{10}_[a-f0-9]+\.webp)(?:[?#]|$)/.exec(url || '');
 return match ? `${match[1]}${isStackedUrl(url) ? '1' : ''}${match[2]}` : '';
 }
 
