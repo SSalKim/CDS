@@ -82,6 +82,11 @@ return {...item};
 
 let enabled=true;
 let includeList=rule.includeByModel?.[currentModel];
+// ECMWF 등온위면은 직접 만든 온위면만 고를 수 있다. 목록을 아직 못 읽었으면 막지 않는다.
+if(rule.selector==='isentropicLevel' && typeof CDSPublicCharts!=='undefined' && CDSPublicCharts.ownsProduct?.(currentModel,getCurrentProduct())){
+let levels=CDSPublicCharts.isentropicLevels(getSelectedUTCDate());
+if(levels.length) includeList=levels;
+}
 let excludeList=rule.excludeByModel?.[currentModel];
 
 if(includeList){
@@ -126,7 +131,7 @@ return null;
 
 return {
 ...selector,
-defaultValue:rule.defaultValue || selector.defaultValue,
+defaultValue:rule.defaultByModel?.[currentModel] || rule.defaultValue || selector.defaultValue,
 items:resolveAuxItems(optionSet.items,rule)
 };
 

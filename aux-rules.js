@@ -201,7 +201,8 @@ forecast:{
     selector:'localArea'
   },
   isen:{
-    selector:'isentropicLevel'
+    selector:'isentropicLevel',
+    defaultByModel:{ecmwf:'280K'}
   },
   skew:{
     selector:'stationWide',

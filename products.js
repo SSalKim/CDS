@@ -2381,8 +2381,12 @@ const PRODUCTS=[
         ],
         kim_rdps:[
             "kim_rdps_erly_isen_{detail}_s{fh}_{run}.png"
-        ]
-    }
+        ],
+        // 기상청에는 없다. 00/12Z 한반도 0.1도를 직접 만들며, 실제 주소는 공개 목록에서 찾는다(public-charts.js ownsProduct).
+        ecmwf:"isen_{detail}_s{fh}_{run}"
+    },
+    cyclesByModel:{ecmwf:[0,12]},
+    archiveStartByModel:{ecmwf:"2026-12-24"}
 },
 
 /* 상세:바람기온 */

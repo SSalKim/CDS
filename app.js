@@ -689,8 +689,9 @@ let chosen=resolveEcmwfKoreaUrls({modelId,product,runUTC,forecastHour,variant},s
 if(chosen) return chosen;
 }
 
-if(isPublicChartModel(modelId,runUTC,forecastHour)){
-return CDSPublicCharts.resolveUrls({modelId,product,runUTC,forecastHour,variant});
+if(isPublicChartModel(modelId,runUTC,forecastHour) ||
+(typeof CDSPublicCharts!=='undefined' && CDSPublicCharts.ownsProduct?.(modelId,product))){
+return CDSPublicCharts.resolveUrls({modelId,product,runUTC,forecastHour,variant,detail:detailToken});
 }
 
 if(typeof CDSPublicCharts!=='undefined' && CDSPublicCharts.supportsReplacement?.(modelId,product,runUTC)){

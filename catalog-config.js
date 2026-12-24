@@ -53,6 +53,7 @@ isen:{
 allowedModels:[
 "kim_gdps",
 "um_gdps",
+"ecmwf",
 "kim_rdps"
 ],
 fallbackModel:"kim_gdps"

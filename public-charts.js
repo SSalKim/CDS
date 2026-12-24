@@ -35,6 +35,10 @@ const EXTENSION_CUTOVER='2026112212';
 const KOREA_HIRES_CUTOVER='2026122212';
 // 06/18Z 한반도 0.1도는 0.25도 차트(ecmwf)와 따로 생산 쪽 모델 'ecmwf01'로 오고, 뷰어에서는 ECMWF의 고해상도로 쓴다.
 const FINE_MODEL='ecmwf01';
+// 등온위면 일기도: ECMWF 00/12Z 한반도 0.1도만 직접 만든다(12-24). 온위면마다 산출물 하나(isen280)이고, 어떤 면이 있는지는
+// 생산 쪽이 계절마다 정하므로 목록에서 읽는다.
+const ISENTROPIC_CUTOVER='2026122400';
+const ISENTROPIC_PRODUCT=/^isen(\d{3})$/;
 const KOREA_FINE_CUTOVER='2026122206';
 
 // WeatherNext 3은 로그인한 사람에게만 있다(private-access.js). 공개 목록에는 없고 비공개 서버의 목록을 따로 읽는다.
@@ -87,13 +91,13 @@ return ['localhost','127.0.0.1','[::1]','::1'].includes(host) || host.endsWith('
 }
 
 function isReplacementProduct(modelId,product){
-return modelId==='ukmo' && product?.category==='hkor' && ['acptot','acrain'].includes(product.id);
+return ownsProduct(modelId,product) || modelId==='ukmo' && product?.category==='hkor' && ['acptot','acrain'].includes(product.id);
 }
 
 function supportsReplacement(modelId,product,runUTC,nowMs=clockNow()){
 const month=runUTC?.getUTCMonth?.()+1;
 const age=nowMs-runUTC?.getTime?.();
-return isReplacementProduct(modelId,product) &&
+return modelId==='ukmo' && isReplacementProduct(modelId,product) &&
 cycleFromDate(runUTC)>=UKMO_WINTER_CUTOVER && age>=0 && age<=48*3600000 &&
 (month>=10 || month<=4) && [0,12].includes(runUTC?.getUTCHours?.());
 }
@@ -144,7 +148,13 @@ Number.isFinite(runUTC?.getTime?.()) && ([6,18].includes(runUTC.getUTCHours()) |
 (modelId==='ukmo' && ukmoFullCatalog(runUTC,forecastHour));
 }
 
+// 기상청에는 없고 이 저장소에만 있는 ECMWF 산출물(등온위면). 이미지 주소는 늘 resolveUrls만 쓴다.
+function ownsProduct(modelId,product){
+return modelId==='ecmwf' && product?.category==='isen';
+}
+
 function supportsProduct(modelId,product){
+if(ownsProduct(modelId,product)) return true;
 if(!SOURCE_MODEL_IDS.has(modelId) || !['asia','hkor'].includes(product?.category)) return false;
 return COMMON_PRODUCTS.has(product.id) ||
 (product.category==='asia' ? product.id==='surfce' : ['surfce','acptot','acrain'].includes(product.id));
@@ -315,13 +325,15 @@ const own=privateRows();
 for(const row of [...own,...(Array.isArray(manifest?.charts)?manifest.charts:[]).filter(item=>item?.model!==PRIVATE_MODEL)]){
 const fine=row?.model===FINE_MODEL;
 if(!row || !(SOURCE_MODEL_IDS.has(row.model) || fine) || row.model!==PRIVATE_MODEL && published?.[row.model]?.published!==true ||
-!hourAllowed(row.model,row.hour,parseCycle(row.cycle),nextLeads) || !ROW_PRODUCTS.has(row.product) ||
+!hourAllowed(row.model,row.hour,parseCycle(row.cycle),nextLeads) || !(ROW_PRODUCTS.has(row.product) || ISENTROPIC_PRODUCT.test(row.product)) ||
 !['asia','hkor'].includes(row.domain) || !(validUrl(row.url) || isR2ImageUrl(row.url) || isPrivateImageUrl(row.url))) continue;
 const run=parseCycle(row.cycle);
 if(!run || !(['cmc',PRIVATE_MODEL].includes(row.model)?[0,12]:[0,6,12,18]).includes(run.getUTCHours())) continue;
 if(fine && (row.domain!=='hkor' || ![6,18].includes(run.getUTCHours()) || !publicWindowCurrent('ecmwf',run))) continue;
-const hires=fine || (row.model==='ecmwf' && row.domain==='hkor' && koreaHiresLead(run,row.hour));
-if(row.model==='ecmwf' && (!(usesSource(row.model,run,row.hour) || hires) || row.cycle<'2026111606' || !publicWindowCurrent('ecmwf',run))) continue;
+const isentropic=ISENTROPIC_PRODUCT.test(row.product);
+if(isentropic && (row.model!=='ecmwf' || row.domain!=='hkor' || ![0,12].includes(run.getUTCHours()) || row.cycle<ISENTROPIC_CUTOVER)) continue;
+const hires=fine || !isentropic && (row.model==='ecmwf' && row.domain==='hkor' && koreaHiresLead(run,row.hour));
+if(row.model==='ecmwf' && (!(usesSource(row.model,run,row.hour) || hires || isentropic) || row.cycle<'2026111606' || !publicWindowCurrent('ecmwf',run))) continue;
 if(row.model==='icon' && row.cycle<'2026111612') continue;
 if(row.model==='ukmo'){
 if(!ukmoCurrent(run) || !supportsProduct('ukmo',{category:row.domain,id:row.product==='gph300'?'gph200':row.product.replace(/1$/,'')})) continue;
@@ -376,8 +388,33 @@ if(product.id==='acrain' && variant==='compare' && winter &&
 return [product.id];
 }
 
+// detail은 고른 온위면("280K")이다. 없으면 그 시각에 있는 아무 면이나 찾는다(그 런에 자료가 있는지 볼 때).
+function resolveIsentropic({runUTC,forecastHour=0,detail}){
+if(!publicWindowCurrent('ecmwf',runUTC)) return [];
+const cycle=cycleFromDate(runUTC);
+const levels=detail?[parseInt(detail,10)]:isentropicLevels(runUTC).map(level=>parseInt(level,10));
+for(const level of levels){
+const entry=entries.get(['ecmwf',cycle,forecastHour,'hkor','isen'+level].join('/'));
+if(entry) return [entry.url];
+}
+return [];
+}
+
+// 이 런에 나온 온위면("280K"). 아직 하나도 없으면 가장 최근 런의 것, 그것도 없으면 빈 목록.
+function isentropicLevels(runUTC){
+const wanted=cycleFromDate(runUTC),found=new Map();
+for(const row of entries.values()){
+const level=ISENTROPIC_PRODUCT.exec(row.product)?.[1];
+if(!level) continue;
+if(!found.has(row.cycle)) found.set(row.cycle,new Set());
+found.get(row.cycle).add(level+'K');
+}
+return [...(found.get(wanted) || found.get([...found.keys()].sort().pop()) || [])].sort();
+}
+
 function resolveUrls(selection){
 const {modelId,product,runUTC,forecastHour=0}=selection;
+if(ownsProduct(modelId,product)) return resolveIsentropic(selection);
 if((!usesSource(modelId,runUTC,forecastHour) && !supportsReplacement(modelId,product,runUTC)) || !hourAllowed(modelId,forecastHour,runUTC) ||
 !publicWindowCurrent(modelId,runUTC)) return [];
 const cycle=cycleFromDate(runUTC);
@@ -643,7 +680,7 @@ return load();
 return load();
 }
 
-return {isModel,usesSource,ukmoFullCatalog,ukmoCurrent,publicWindowCurrent,publicWindowExpired,isReplacementProduct,supportsReplacement,supportsProduct,supportsZeroAccumulation,hasPublishedCharts,resolveUrls,ecmwfExtension,koreaHiresState,resolveKoreaHires,replacementFallbacks,readyHours,readyCycles,
+return {isModel,usesSource,ukmoFullCatalog,ukmoCurrent,publicWindowCurrent,publicWindowExpired,isReplacementProduct,supportsReplacement,supportsProduct,ownsProduct,isentropicLevels,supportsZeroAccumulation,hasPublishedCharts,resolveUrls,ecmwfExtension,koreaHiresState,resolveKoreaHires,replacementFallbacks,readyHours,readyCycles,
 isPrivateImageUrl,packedImage,getPrivateState:()=>privateState,getPrivateTimes:()=>privateTimes,
 getPrivateLoginUrl:back=>access.loginUrl(back),load,startPolling,stopPolling,getRevision:()=>revision,getStatus:()=>status,getSource:()=>source,getR2Base:()=>r2Origin};
 }
