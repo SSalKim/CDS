@@ -153,6 +153,8 @@ return COMMON_PRODUCTS.has(product.id) ||
 // 이 사이클에서 이 산출물이 자체 생산 이미지로만 있어 보관 기간이 지나면 사라지는지. ECMWF 00/12Z와 UKMO 00/12Z처럼
 // 기상청 이미지가 계속 남는 산출물은 뒤쪽 리드나 0.1도 그림이 자체 생산이어도 아니다.
 function isTemporaryProduct(modelId,product,runUTC){
+// ECMWF 등온위면은 00/12Z도 모두 자체 생산이다. 산출물 표에 자리만 잡아 둔 patternByModel.ecmwf가 있다.
+if(modelId==='ecmwf' && product?.category==='isen') return true;
 return supportsProduct(modelId,product) &&
 (usesSource(modelId,runUTC) || !product.patternByModel?.[modelId]);
 }

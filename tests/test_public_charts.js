@@ -217,6 +217,7 @@ async function main(){
   assert.equal(temporary('gfs','00:00','asia','thk500'),'','Unsupported products get no dot at all');
   assert.equal(temporary('ecmwf','00:00'),'','KMA keeps the ECMWF 00/12Z pictures');
   assert.match(temporary('ecmwf','06:00'),/48시간/);
+  assert.equal(evaluate("CDSPublicCharts.isTemporaryProduct('ecmwf',{id:'isen',category:'isen',patternByModel:{ecmwf:'x'}},new Date('2026-12-24T00:00:00Z'))"),true,'Isentropic ECMWF is ours at 00/12Z too');
   assert.match(evaluate("getTemporaryCategoryNote('hkor','ecmwf')"),/48시간/);
   context.runHour.value='00:00';
   assert.equal(evaluate("getTemporaryCategoryNote('hkor','ecmwf')"),'');
