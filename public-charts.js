@@ -150,6 +150,15 @@ return COMMON_PRODUCTS.has(product.id) ||
 (product.category==='asia' ? product.id==='surfce' : ['surfce','acptot','acrain'].includes(product.id));
 }
 
+// 이 사이클에서 이 산출물이 자체 생산 이미지로만 있어 보관 기간이 지나면 사라지는지. ECMWF 00/12Z와 UKMO 00/12Z처럼
+// 기상청 이미지가 계속 남는 산출물은 뒤쪽 리드나 0.1도 그림이 자체 생산이어도 아니다.
+function isTemporaryProduct(modelId,product,runUTC){
+// ECMWF 등온위면은 00/12Z도 모두 자체 생산이다. 산출물 표에 자리만 잡아 둔 patternByModel.ecmwf가 있다.
+if(modelId==='ecmwf' && product?.category==='isen') return true;
+return supportsProduct(modelId,product) &&
+(usesSource(modelId,runUTC) || !product.patternByModel?.[modelId]);
+}
+
 function parseCycle(cycle){
 if(typeof cycle!=='string' || !/^\d{10}$/.test(cycle)) return null;
 const date=new Date(Date.UTC(Number(cycle.slice(0,4)),Number(cycle.slice(4,6))-1,
@@ -645,7 +654,7 @@ return load();
 
 return {isModel,usesSource,ukmoFullCatalog,ukmoCurrent,publicWindowCurrent,publicWindowExpired,isReplacementProduct,supportsReplacement,supportsProduct,supportsZeroAccumulation,hasPublishedCharts,resolveUrls,ecmwfExtension,koreaHiresState,resolveKoreaHires,replacementFallbacks,readyHours,readyCycles,
 isPrivateImageUrl,packedImage,getPrivateState:()=>privateState,getPrivateTimes:()=>privateTimes,
-getPrivateLoginUrl:back=>access.loginUrl(back),load,startPolling,stopPolling,getRevision:()=>revision,getStatus:()=>status,getSource:()=>source,getR2Base:()=>r2Origin};
+getPrivateLoginUrl:back=>access.loginUrl(back),isTemporaryProduct,load,startPolling,stopPolling,getRevision:()=>revision,getStatus:()=>status,getSource:()=>source,getR2Base:()=>r2Origin};
 }
 
 global.CDSPublicCharts=Object.assign(createStore(),{createStore,manifestUrl,browserImageCandidates,clockNow});

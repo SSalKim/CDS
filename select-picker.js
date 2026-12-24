@@ -4,7 +4,8 @@
 분류·산출물 드롭다운의 목록. 기존 <select>는 그대로 두어 모양과 배치(PC/모바일)를 유지하고,
 열릴 때 기본 목록 대신 이 목록을 띄운다. 항목을 고르면 select 값을 바꾸고 change 이벤트를 보내
 기존 처리(모델 전환 안내 등)를 그대로 탄다.
-- 현재 모델이 지원하는 항목은 앞쪽에 파란 점으로 표시한다.
+- 현재 모델이 지원하는 항목은 앞쪽에 파란 점으로 표시한다. 그중 자체 생산이라 보관 기간이 지나면
+  사라지는 항목(등록할 때 넘긴 temporaryNote()가 문구를 주는 항목)은 하늘색 점이다.
 - 여러 개 고르기(종합분석)는 등록할 때 넘긴 multi() 설정으로 켠다: 체크박스는 오른쪽 끝,
   목록 위에는 지금 펼친 목록 밖에서 고른 항목을 한 줄씩 보여 주고 x로 뺄 수 있다.
 - 목록 높이는 창 높이의 70%까지. 휴대폰 세로 화면에서는 아래에서 올라오는 시트로 연다.
@@ -52,19 +53,20 @@ selected:option.selected
 }));
 }
 
-function makeRow(item,{multi,showDots}){
+function makeRow(item,{multi,showDots,temporaryNote}){
 let row=document.createElement('div');
 row.className='select-picker-option';
 row.setAttribute('role','option');
 row.tabIndex=-1;
 row.dataset.value=item.value;
-if(item.title) row.title=item.title;
+let note=item.supported?temporaryNote?.(item.value) || '':'';
+if(note || item.title) row.title=note || item.title;
 let checked=multi?multi.isChecked(item.value):item.selected;
 row.setAttribute('aria-selected',String(!!checked));
 row.classList.toggle('selected',!!checked);
 if(showDots){
 let dot=document.createElement('span');
-dot.className='select-picker-dot'+(item.supported?' supported':'');
+dot.className='select-picker-dot'+(item.supported?' supported':'')+(note?' temporary':'');
 dot.setAttribute('aria-hidden','true');
 row.appendChild(dot);
 }
@@ -143,7 +145,7 @@ list.appendChild(header);
 continue;
 }
 if(item.disabled || (multi && !item.value)) continue;
-list.appendChild(makeRow(item,{multi,showDots}));
+list.appendChild(makeRow(item,{multi,showDots,temporaryNote:config.temporaryNote}));
 }
 if(focusedValue){
 list.querySelector(`.select-picker-option[data-value="${CSS.escape(focusedValue)}"]`)?.focus({preventScroll:true});
@@ -283,7 +285,7 @@ target?.focus({preventScroll:true});
 target?.scrollIntoView({block:'center'});
 }
 
-// select에 목록을 연결한다. config: {label, multi?: ()=>설정|null}
+// select에 목록을 연결한다. config: {label, multi?: ()=>설정|null, temporaryNote?: value=>문구|''}
 function register(select,config={}){
 if(!select) return;
 registry.set(select,config);
