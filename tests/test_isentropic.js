@@ -7,11 +7,11 @@ const vm=require('node:vm');
 const root=path.join(__dirname,'..');
 const read=name=>fs.readFileSync(path.join(root,name),'utf8');
 const BASE='https://charts.example.test/',REV='a'.repeat(16);
-const CYCLE='2026122400',now={value:Date.parse('2026-12-24T09:00:00Z')};
-const isen={category:'isen',id:'isen'},run=new Date('2026-12-24T00:00:00Z');
+const CYCLE='2026122412',now={value:Date.parse('2026-12-24T21:00:00Z')};
+const isen={category:'isen',id:'isen'},run=new Date('2026-12-24T12:00:00Z');
 const image=(product,hour,cycle=CYCLE)=>`ecmwf_hkor_${product}_s${String(hour).padStart(3,'0')}_${cycle}_${'b'.repeat(16)}.webp`;
 const row=(product,hour,cycle=CYCLE)=>[hour,'hkor',product,'r2_'+image(product,hour,cycle).replace('.webp',''),{r2:image(product,hour,cycle),
-  ...(hour>240?{kma_confirmed_at:'2026-12-24T07:00:00Z',kma_reference_hour:240}:{})}];
+  ...(hour>240?{kma_confirmed_at:'2026-12-24T19:00:00Z',kma_reference_hour:240}:{})}];
 const fragment=(cycle,charts)=>({schema:2,model:'ecmwf',cycle,images:'drive',leads:[0,24,240,252],charts});
 
 async function main(){
@@ -19,11 +19,11 @@ async function main(){
     Date:class extends Date{static now(){return now.value;}},setInterval:()=>1,clearInterval:()=>{}};
   vm.runInNewContext(read('public-charts.js'),context);
   const files={
-    'manifest/index.json':{schema:2,images:'drive',generated_at:'2026-12-24T08:59:00Z',models:{ecmwf:{published:true}},
-      runs:{[`ecmwf/${CYCLE}`]:{rev:REV,count:4},'ecmwf/2026122312':{rev:REV,count:1},'ecmwf/2026122406':{rev:REV,count:1}}},
+    'manifest/index.json':{schema:2,images:'drive',generated_at:'2026-12-24T20:59:00Z',models:{ecmwf:{published:true}},
+      runs:{[`ecmwf/${CYCLE}`]:{rev:REV,count:4},'ecmwf/2026122312':{rev:REV,count:1},'ecmwf/2026122418':{rev:REV,count:1}}},
     [`manifest/runs/ecmwf/${CYCLE}.${REV}.json`]:fragment(CYCLE,[row('isen280',24),row('isen320',24),row('isen280',252),row('gph500',24)]),
     [`manifest/runs/ecmwf/2026122312.${REV}.json`]:fragment('2026122312',[row('isen280',24,'2026122312')]),
-    [`manifest/runs/ecmwf/2026122406.${REV}.json`]:fragment('2026122406',[row('isen280',24,'2026122406')])
+    [`manifest/runs/ecmwf/2026122418.${REV}.json`]:fragment('2026122418',[row('isen280',24,'2026122418')])
   };
   const store=context.CDSPublicCharts.createStore({r2Base:BASE,fetchImpl:async url=>{
     const value=files[url.slice(BASE.length)];
@@ -38,9 +38,9 @@ async function main(){
   assert.deepEqual(urls('300K',24),[],'A surface that is not made');
   assert.deepEqual(urls('280K',240),[],'A lead not published yet');
   assert.deepEqual(urls('280K',24,new Date('2026-12-23T12:00:00Z')),[],'Before the first cycle');
-  assert.deepEqual(urls('280K',24,new Date('2026-12-24T06:00:00Z')),[],'06/18Z has none');
+  assert.deepEqual(urls('280K',24,new Date('2026-12-24T18:00:00Z')),[],'06/18Z has none');
   assert.deepEqual([...store.isentropicLevels(run)],['280K','320K']);
-  assert.deepEqual([...store.isentropicLevels(new Date('2026-12-24T12:00:00Z'))],['280K','320K'],'A new run starts from the last list');
+  assert.deepEqual([...store.isentropicLevels(new Date('2026-12-25T00:00:00Z'))],['280K','320K'],'A new run starts from the last list');
   assert.deepEqual([...store.readyHours({modelId:'ecmwf',product:isen,runUTC:run})],[24,252]);
   assert.equal(store.supportsProduct('gfs',isen),false);
   assert.equal(store.supportsReplacement('ecmwf',isen,run),false,'The UKMO winter notices do not apply');

@@ -37,7 +37,7 @@ const KOREA_HIRES_CUTOVER='2026122212';
 const FINE_MODEL='ecmwf01';
 // 등온위면 일기도: ECMWF 00/12Z 한반도 0.1도만 직접 만든다(12-24). 온위면마다 산출물 하나(isen280)이고, 어떤 면이 있는지는
 // 생산 쪽이 계절마다 정하므로 목록에서 읽는다.
-const ISENTROPIC_CUTOVER='2026122400';
+const ISENTROPIC_CUTOVER='2026122412';
 const ISENTROPIC_PRODUCT=/^isen(\d{3})$/;
 const KOREA_FINE_CUTOVER='2026122206';
 
