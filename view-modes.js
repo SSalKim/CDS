@@ -934,8 +934,9 @@ wrap.appendChild(group);
 
 function bindViewModeSelectPickers(){
 if(typeof CDSSelectPicker==='undefined') return;
-CDSSelectPicker.register(document.getElementById('productCategory'),{label:'분류'});
-CDSSelectPicker.register(document.getElementById('productSelect'),{label:'산출물',multi:getOverviewPickerConfig});
+CDSSelectPicker.register(document.getElementById('productCategory'),{label:'분류',temporaryNote:id=>getTemporaryCategoryNote(id)});
+CDSSelectPicker.register(document.getElementById('productSelect'),{label:'산출물',multi:getOverviewPickerConfig,
+temporaryNote:id=>getTemporaryProductNote(getProductsInCategory(getCurrentCategory()).find(product=>product.id===id))});
 }
 
 if(typeof document!=='undefined'){
