@@ -559,8 +559,9 @@ const rules=state.summary.rules||{};
 const updated=state.summary.updated_at?new Date(state.summary.updated_at).toLocaleString('ko-KR',{timeZone:'Asia/Seoul'}):'';
 const ends=V.earlyEnds(rules.max_leads).map(item=>`${(V.MODEL_INFO[item.model]||{name:item.model}).name} ${Number((item.lead/24).toFixed(1))}일`);
 const rows=[
-['비교','지상은 ASOS 매시 관측, 고층은 국내 레윈존데 00·12 UTC 관측.'],
-['지점','전국(전체)은 ASOS 전체를 합친 점수. 지점은 주간예보가이던스와 같은 목록이고 지상 요소만 있음. 한 지점의 하루는 최대 56사례라 일별 순위가 크게 흔들리니 기간 누적 점수를 함께 볼 것. 관측이 20% 넘게 빠진 날은 순위에서 빼고, 강수는 1mm 이상 관측이 3번 이상일 때만 점수를 냄.'],
+// 지점 수는 지점 목록에서 센다(12-26 사용자: 관측 장비 이름인 ASOS 대신 지상(SFC) 자료로 적는다).
+['비교',`국내 지상(SFC) 관측지점 ${state.stationCount?`${state.stationCount}개소 `:''}시간자료, 정규 고층(TEMP) 관측지점 9개소 00·12 UTC 자료. 차량 고층관측이 있는 날은 함께 씀.`],
+['지점','전국(전체)은 지상(SFC) 전체를 합친 점수. 지점은 주간예보가이던스와 같은 목록이고 지상 요소만 있음. 한 지점의 하루는 최대 56사례라 일별 순위가 크게 흔들리니 기간 누적 점수를 함께 볼 것. 관측이 20% 넘게 빠진 날은 순위에서 빼고, 강수는 1mm 이상 관측이 3번 이상일 때만 점수를 냄.'],
 ['바람','RMSE와 MAE는 풍향까지 본 벡터 오차, BIAS는 풍속 오차(+면 실제보다 강하게 예보). 최상층은 일기도처럼 11~4월 초기는 300hPa, 5~10월은 200hPa.'],
 ['강수 점수','CSI는 1mm 이상 예보했거나 관측된 경우 중 맞힌 비율, ETS는 거기서 우연히 맞은 몫을 뺀 값. 둘 다 클수록 좋음.'],
 ['강수 치우침','1mm 이상 예보한 횟수를 관측된 횟수로 나눈 값(FBI). 1이면 횟수가 같고, 2면 두 배 자주 예보.'],
@@ -579,10 +580,15 @@ ui.footer.innerHTML='<dl>'+rows.filter(row=>row[1]).map(([name,text])=>`<dt>${na
 /* ---------- 시작 ---------- */
 
 async function loadStations(){
-if(params.get('sample')==='1') return M.SAMPLE_STATIONS;
+if(params.get('sample')==='1'){
+state.stationCount=M.SAMPLE_STATIONS.length;
+return M.SAMPLE_STATIONS;
+}
 try{
 const response=await fetch(dataBase()+STATIONS_KEY,{cache:'no-cache'});
-return response.ok?((await response.json()).stations||[]).filter(station=>station.panel!==false):[];
+const all=response.ok?((await response.json()).stations||[]):[];
+state.stationCount=all.length;
+return all.filter(station=>station.panel!==false);
 }
 catch(error){return [];}
 }
