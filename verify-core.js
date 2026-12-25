@@ -1,4 +1,4 @@
-/* 모델예측성능진단 페이지 계산 규칙(순수 함수). 브라우저(window.VerifyCore)와 node 테스트(module.exports)에서 함께 쓴다.
+/* 수치모델종합검증 페이지 계산 규칙(순수 함수). 브라우저(window.VerifyCore)와 node 테스트(module.exports)에서 함께 쓴다.
    자료: R2 verify/summary.json (생산 저장소 public_charts/verify/job.py write_summary).
    합계 칸 [n, Σe, Σe², Σ|e|] (바람은 제곱과 절댓값이 벡터 오차 |ΔV|, Σe는 풍속 오차), 강수 분할표 [적중, 오경보, 놓침, 정상 무강수]. */
 (function(global){

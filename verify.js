@@ -1,4 +1,4 @@
-/* 모델예측성능진단 페이지: ASOS·레윈존데 기준 모델별 점수(일별 순위 범프 차트, 기간 누적 점수표, 리드타임 곡선).
+/* 수치모델종합검증 페이지: ASOS·레윈존데 기준 모델별 점수(일별 순위 범프 차트, 기간 누적 점수표, 리드타임 곡선).
    자료는 R2 verify/summary.json(전국)과, 지점을 고르면 verify/station/{지점}.json(생산 저장소 public_charts/verify). 계산 규칙은 verify-core.js,
    축 눈금은 meteogram-core.js(niceScale)를 같이 쓴다.
    주소 인자: stn=47108(지점, 없으면 전국), v=t2m(요소), s=mae, rs=csi(강수 지표), days=7|30|90, corr=1(기온 고도 보정),
@@ -184,9 +184,10 @@ const corrLabel=el('label',{className:'mg-check',title:'모델 격자 고도와 
 root.replaceChildren(
 el('div',{className:'mg-sheet'},[
 el('div',{className:'mg-head'},[
-el('div',{className:'mg-cell mg-title'},[el('h1',{text:'모델예측성능진단'}),
-el('nav',{},[el('a',{className:'mg-link',href:'meteogram.html',text:'주간예보가이던스'}),el('a',{className:'mg-link',href:'./',text:'일기도'})])]),
-cell('지점',pick(ui.station),'vf-stn'),cell('요소',pick(ui.metric),'mg-stn'),cell('지표',ui.stat,'vf-stat'),cell('집계 기간',ui.period,'mg-days'),cell('기온',corrLabel,'vf-corr')])]),
+el('div',{className:'mg-cell mg-title'},[el('div',{},[el('h1',{text:'수치모델종합검증'}),el('span',{className:'mg-sub',text:'Forecast Verification'})])]),
+cell('지점',pick(ui.station),'vf-stn'),cell('요소',pick(ui.metric),'mg-stn'),cell('지표',ui.stat,'vf-stat'),cell('집계 기간',ui.period,'mg-days'),cell('기온',corrLabel,'vf-corr'),
+el('nav',{className:'vf-links'},[['meteogram.html','주간예보가이던스'],['./','일기도']].map(([href,text])=>
+el('a',{className:'mg-link',href,target:'_blank',rel:'noopener',title:'새 창으로 열기'},[text,el('i',{'aria-hidden':'true',text:'↗'})])))])]),
 ui.notice,ui.status,
 ui.bumpPart=section('일별 순위',' ',[el('div',{className:'vf-board'},[
 el('div',{className:'vf-board-list'},[ui.standingHead=el('h3',{}),ui.standing]),
@@ -302,13 +303,13 @@ ui.bump.appendChild(chart);
 /* PC에서는 순위와 누적 점수 표가 스크롤 없이 한 화면에 들어오도록 순위 한 줄의 높이를 창 높이에 맞춘다(12-26 사용자). 이름과
    기관을 두 줄로 쓸 높이보다는 줄이지 않으므로 창이 낮으면 표 끝이 화면 밖으로 나간다. */
 const PHONE=matchMedia('(max-width:760px)');
-const RANK_EXTRA=84; // 일별 순위에서 줄을 뺀 높이: 제목 둘과 날짜 축
+const RANK_EXTRA=74; // 일별 순위에서 줄을 뺀 높이: 제목 둘과 날짜 축
 function fitRows(){
 const root=ui.bumpPart.parentNode;
-root.classList.toggle('vf-tight',innerHeight<880);
+root.classList.toggle('vf-tight',innerHeight<840);
 const count=(state.summary.models||V.MODEL_ORDER).length;
 const top=ui.bumpPart.getBoundingClientRect().top+scrollY;
-const room=innerHeight-top-RANK_EXTRA-ui.tablePart.offsetHeight-32;
+const room=innerHeight-top-RANK_EXTRA-ui.tablePart.offsetHeight-20;
 state.row=Math.max(30,Math.min(50,Math.floor(room/count)));
 root.classList.toggle('vf-low',!PHONE.matches && state.row<42);
 root.style.setProperty('--vf-row',`${state.row}px`);

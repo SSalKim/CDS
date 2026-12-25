@@ -1,13 +1,28 @@
-/* 모델예측성능진단(verify.html). 설정 줄·모델 단추·도움말은 meteogram.css에 있다. */
+/* 수치모델종합검증(verify.html). 설정 줄·모델 단추·도움말은 meteogram.css에 있다. */
 #verifyApp{min-height:100vh;padding-bottom:40px;}
-#verifyApp .mg-title{flex:1 0 auto;}
+/* PC 상단은 주간예보가이던스와 같은 높이와 글자 크기(meteogram.css의 #meteogramApp 규칙과 같은 값, 12-26 사용자) */
+.vf-links{margin-left:auto;align-self:flex-end;white-space:nowrap;}
+.vf-links i{margin-left:3px;font-size:11px;font-style:normal;}
+@media (min-width:761px){
+#verifyApp .mg-head{row-gap:8px;padding:9px 0 8px;}
+#verifyApp .mg-cell{height:34px;}
+#verifyApp .mg-title{flex:none;padding-right:14px;}
+#verifyApp .mg-cell:not(.mg-title){padding-left:20px;}
+#verifyApp .mg-label,#verifyApp .mg-sub{font-size:11px;line-height:14px;}
+#verifyApp .mg-title h1{font-size:16.5px;line-height:19px;}
+#verifyApp .mg-cell .mg-pick-value,#verifyApp .mg-cell .mg-check{font-size:14px;line-height:19px;}
+#verifyApp .mg-cell .mg-radio input:checked+span{line-height:17px;}
+#verifyApp .vf-links{padding-left:20px;}
+#verifyApp .mg-link{line-height:19px;}
+}
 .mg-xscroll{overflow-x:auto;}
 .mg-empty{padding:40px 12px;text-align:center;color:var(--mg-muted);}
-.vf-part{position:relative;margin:20px 28px 0;}
-.vf-part~.vf-part{margin-top:22px;}
-.vf-part-head{display:flex;align-items:baseline;gap:12px;margin-bottom:9px;}
-.vf-part-head h2{font-size:18px;font-weight:700;letter-spacing:-.025em;white-space:nowrap;}
-.vf-part-note{color:var(--mg-soft);font-size:12.5px;white-space:nowrap;}
+.vf-part{position:relative;margin:14px 28px 0;}
+.vf-part~.vf-part{margin-top:12px;}
+.vf-part~.vf-part~.vf-part{margin-top:24px;}
+.vf-part-head{display:flex;align-items:baseline;gap:12px;margin-bottom:6px;}
+.vf-part-head h2{font-size:15.5px;font-weight:700;letter-spacing:-.025em;white-space:nowrap;}
+.vf-part-note{color:var(--mg-soft);font-size:12px;white-space:nowrap;}
 .vf-picks{position:absolute;top:0;right:0;font-size:14.5px;font-weight:600;white-space:nowrap;}
 .vf-picks .mg-pick+.mg-pick{margin-left:20px;}
 .vf-chart{overflow:hidden;}
@@ -38,7 +53,7 @@
 .vf-table .vf-na{color:#a7afb4;}
 .vf-board{display:flex;align-items:flex-start;}
 .vf-board-chart{flex:1 1 0;min-width:0;}
-.vf-board h3{margin:0 0 4px;font-size:14px;font-weight:700;letter-spacing:-.02em;}
+.vf-board h3{margin:0 0 4px;font-size:13px;font-weight:700;letter-spacing:-.02em;}
 .vf-board h3:empty{display:none;}
 .vf-board-chart h3{padding-left:14px;}
 .vf-board-list{flex:0 0 min(420px,42%);margin-right:14px;border-right:1px solid var(--mg-rule);}
@@ -59,14 +74,14 @@
 .vf-score b{font-size:15px;font-weight:700;}
 .vf-low .vf-badge{height:26px;line-height:26px;font-size:12px;}
 .vf-low .vf-medal{font-size:16px;}
-.vf-low .vf-who b,.vf-low .vf-who small,.vf-low .vf-score b,.vf-low .vf-score small{line-height:1.15;}
+.vf-low .vf-who b,.vf-low .vf-who small,.vf-low .vf-score b,.vf-low .vf-score small{line-height:1.2;}
 .vf-low .vf-score b{font-size:14px;}
 .vf-low .vf-who small,.vf-low .vf-score small{font-size:11px;}
 .vf-tight .vf-table th,.vf-tight .vf-table td{height:21px;}
 .vf-tight .vf-table .vf-band th{height:20px;padding-top:0;}
 .vf-tight .vf-table td b{font-size:14px;}
-.vf-tight .vf-part{margin-top:12px;}
-.vf-tight .vf-part-head{margin-bottom:5px;}
+.vf-tight .vf-part{margin-top:9px;}
+.vf-tight .vf-part-head{margin-bottom:3px;}
 .vf-key [data-model]{cursor:pointer;}
 .vf-row{cursor:pointer;}
 .vf-row button{padding:0;border:0;background:none;font:inherit;color:inherit;text-align:left;cursor:pointer;}
@@ -79,6 +94,9 @@
 @media (max-width:760px){
 #verifyApp .mg-stn .mg-pick-value{font-size:16.5px;font-weight:700;letter-spacing:-.03em;}
 #verifyApp>.mg-sheet{grid-template-columns:minmax(0,1fr) auto;column-gap:14px;}
+#verifyApp .mg-title{grid-column:1;}
+.vf-links{order:1;align-self:center;margin:0;text-align:right;}
+.vf-links .mg-link+.mg-link{margin-left:12px;}
 .vf-stn{order:2;}
 #verifyApp .vf-stn .mg-pick-value{font-size:16.5px;font-weight:700;letter-spacing:-.03em;}
 #verifyApp .mg-stn{order:3;text-align:right;}
@@ -86,7 +104,7 @@
 #verifyApp .mg-days{order:5;margin-top:10px;}
 .mg-sheet .vf-corr{order:5;margin-top:8px;}
 .mg-sheet .vf-corr .mg-check{font-size:13.5px;font-weight:500;}
-.vf-part,.vf-part~.vf-part,.vf-tight .vf-part{margin:26px 16px 0;}
+.vf-part,.vf-part~.vf-part,.vf-part~.vf-part~.vf-part,.vf-tight .vf-part{margin:26px 16px 0;}
 .vf-board{display:block;}
 .vf-board-list{margin:0 0 16px;border-right:0;border-bottom:1px solid var(--mg-rule);}
 .vf-board-chart h3{padding-left:0;}
@@ -106,6 +124,7 @@
 .vf-table th small{display:block;margin:0;}
 #verifyApp>.mg-help{margin:36px 16px 0;}
 .vf-row>th{padding-left:9px;}
+.vf-part-head h2{font-size:17px;}
 .vf-part-head{flex-wrap:wrap;gap:2px 12px;margin-bottom:12px;}
 .vf-part-note{white-space:normal;}
 }
