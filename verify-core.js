@@ -1,59 +1,61 @@
-/* 모델예측성능진단 페이지 계산 규칙(순수 함수). 브라우저(window.VerifyCore)와 node 테스트(module.exports)에서 함께 쓴다.
+/* 수치모델종합검증 페이지 계산 규칙(순수 함수). 브라우저(window.VerifyCore)와 node 테스트(module.exports)에서 함께 쓴다.
    자료: R2 verify/summary.json (생산 저장소 public_charts/verify/job.py write_summary).
-   합계 칸 [n, Σe, Σe², Σ|e|] (벡터 바람은 e=|ΔV|), 강수 분할표 [적중, 오경보, 놓침, 정상 무강수]. */
+   합계 칸 [n, Σe, Σe², Σ|e|] (바람은 제곱과 절댓값이 벡터 오차 |ΔV|, Σe는 풍속 오차), 강수 분할표 [적중, 오경보, 놓침, 정상 무강수]. */
 (function(global){
 'use strict';
 
 // Fixed order (user 12-19, same as the weekly guidance page): KIM, UKUM, ECMWF, AIFS, GFS, AIGFS, CMC, ICON.
 const MODEL_ORDER=['kim','ukmo','ecmwf','aifs','gfs','aigfs','cmc','icon'];
 /* 손님 모델(12-22 사용자: WeatherNext 3). 일부 날짜와 지상 요소만 있어 다른 모델의 표본을 줄이지 않게 따로 합산된다.
-   켜면 지상 점수는 이 모델도 있는 사례만으로 모든 모델을 비교하고(withGuest), 끄면 예전과 같다. */
+   화면은 이 모델도 있는 사례만으로 모든 모델을 비교한다(withGuest). 12-26 사용자: 검증 페이지에서는 모두에게 보인다. */
 const GUEST='weathernext';
-const GUEST_DEFAULT_DAYS=7; // 이만큼 순위일이 모이면 처음부터 켠다
 const MODEL_INFO={
-ecmwf:{name:'ECMWF',color:'#e11d2e'},
-aifs:{name:'AIFS',color:'#f472b6'},
-gfs:{name:'GFS',color:'#16a34a'},
-aigfs:{name:'AIGFS',color:'#84cc16'},
-cmc:{name:'CMC',color:'#0891b2'},
-ukmo:{name:'UKUM',color:'#2563eb'},
-icon:{name:'ICON',color:'#9333ea'},
-kim:{name:'KIM_GDAPS',color:'#f97316'},
-weathernext:{name:'WeatherNext 3',color:'#92400e'}
+ecmwf:{name:'ECMWF',title:'ECMWF IFS',org:'ECMWF',color:'#e11d2e'},
+aifs:{name:'AIFS',title:'ECMWF AIFS',org:'ECMWF',color:'#f472b6'},
+gfs:{name:'GFS',title:'GFS',org:'NOAA NCEP',color:'#16a34a'},
+aigfs:{name:'AIGFS',title:'AIGFS',org:'NOAA NCEP',color:'#84cc16'},
+cmc:{name:'CMC',title:'GDPS (GEM)',org:'ECCC MSC',color:'#0891b2'},
+ukmo:{name:'UKUM',title:'UM',org:'UK Met Office',color:'#2563eb'},
+icon:{name:'ICON',title:'ICON',org:'DWD',color:'#9333ea'},
+kim:{name:'KIM',title:'GDAPS (KIM)',org:'KMA',color:'#f97316'},
+weathernext:{name:'WN3',title:'WeatherNext3 Mean',org:'Google DeepMind',color:'#92400e'}
 };
-// 생산 쪽 scores.VARIABLES와 같은 내용(요약 파일에 없을 때 쓴다).
+// 화면에 쓰는 이름(12-26 사용자: 숫자와 단위를 붙이고, 벡터 오차는 그냥 바람). 생산 쪽 scores.VARIABLES의 이름보다 먼저 쓴다.
 const VARIABLES={
-t2m:{name:'2 m 기온',unit:'°C',group:'surface'},
-t2m_raw:{name:'2 m 기온(보정 전)',unit:'°C',group:'surface'},
-td2m:{name:'2 m 이슬점',unit:'°C',group:'surface'},
+t2m:{name:'2m 기온',unit:'°C',group:'surface'},
+t2m_raw:{name:'2m 기온(보정 전)',unit:'°C',group:'surface'},
+td2m:{name:'2m 이슬점',unit:'°C',group:'surface'},
+wind10:{name:'10m 바람',unit:'m/s',group:'surface',vector:true},
 mslp:{name:'해면기압',unit:'hPa',group:'surface'},
-ws10:{name:'10 m 풍속',unit:'m/s',group:'surface'},
-wind10:{name:'10 m 바람 벡터 오차',unit:'m/s',group:'surface',vector:true},
-precip6:{name:'6시간 강수',unit:'mm',group:'surface',precip:6},
-precip24:{name:'24시간 강수',unit:'mm',group:'surface',precip:24},
-t850:{name:'850 hPa 기온',unit:'°C',group:'upper'},
-z500:{name:'500 hPa 고도',unit:'gpm',group:'upper'},
-dd700:{name:'700 hPa 습수(T−Td)',unit:'°C',group:'upper'},
-wind850:{name:'850 hPa 바람 벡터 오차',unit:'m/s',group:'upper',vector:true},
-ws250:{name:'250 hPa 풍속',unit:'m/s',group:'upper'}
+precip6:{name:'6시간 누적강수량',unit:'mm',group:'surface',precip:6},
+z500:{name:'500hPa 고도',unit:'gpm',group:'upper'},
+q700:{name:'700hPa 비습',unit:'g/kg',group:'upper'},
+t850:{name:'850hPa 기온',unit:'°C',group:'upper'},
+wind850:{name:'850hPa 바람',unit:'m/s',group:'upper',vector:true},
+wind_top:{name:'200/300hPa 바람',unit:'m/s',group:'upper',vector:true}
 };
-const STAT_NAMES={bias:'BIAS',rmse:'RMSE',mae:'MAE',ets:'ETS',pod:'POD',far:'FAR',fbi:'FBI'};
-// 순위 기준 지표. 기온은 보정 끄기(raw)에서 t2m_raw로 바뀐다.
-const METRICS=[
-{id:'t2m_mae',v:'t2m',stat:'mae'},
-{id:'t2m_rmse',v:'t2m',stat:'rmse'},
-{id:'td2m_rmse',v:'td2m',stat:'rmse'},
-{id:'mslp_rmse',v:'mslp',stat:'rmse'},
-{id:'ws10_rmse',v:'ws10',stat:'rmse'},
-{id:'wind10_rmse',v:'wind10',stat:'rmse'},
-{id:'precip6_ets1',v:'precip6',stat:'ets',threshold:1},
-{id:'precip24_ets1',v:'precip24',stat:'ets',threshold:1},
-{id:'t850_rmse',v:'t850',stat:'rmse'},
-{id:'z500_rmse',v:'z500',stat:'rmse'},
-{id:'dd700_rmse',v:'dd700',stat:'rmse'},
-{id:'wind850_rmse',v:'wind850',stat:'rmse'},
-{id:'ws250_rmse',v:'ws250',stat:'rmse'}
-];
+const STAT_NAMES={bias:'BIAS',rmse:'RMSE',mae:'MAE',csi:'CSI',ets:'ETS',pod:'POD',far:'FAR',fbi:'강수 치우침'};
+// 한 지점의 하루 강수는 관측된 비가 이보다 적으면 순위를 매기지 않는다(대부분의 날은 비가 없어 ETS가 뜻이 없다).
+const STATION_MIN_EVENTS=3;
+// 고도 추이에서 고르는 리드타임(scores.TREND_LEADS)
+const TREND_LEADS=[72,120,168];
+
+/* 전국 요약에 한 지점 파일(verify/station/{지점}.json: days, leads, guests)을 넣은 요약. 모델·규칙·손님 설명은 전국 것을 쓴다. */
+function withStation(summary,file){
+const own=file.guests||{};
+const guests=summary.guests && Object.fromEntries(Object.entries(summary.guests).map(([guest,info])=>
+[guest,{...info,leads:(own[guest]||{}).leads||{sums:{},contingency:{}}}]));
+return {...summary,station:file.station,updated_at:file.updated_at||summary.updated_at,days:file.days||[],leads:file.leads||{},...(guests?{guests}:{})};
+}
+
+// 자리가 좁은 곳(순위 그래프, 표 머리)에 쓰는 이름.
+/* 요소에 맞는 표기 {short,title,org}. WeatherNext 3은 2m 기온과 이슬점만 관측소용(Station Head) 예보이고 나머지는 격자 평균이다. */
+const STATION_HEAD=['t2m','t2m_raw','td2m'];
+function modelLabel(model,name){
+const info=MODEL_INFO[model]||{name:model};
+const label={short:info.short||info.name,title:info.title||info.name,org:info.org||''};
+return model===GUEST && STATION_HEAD.includes(name)?{...label,title:'WeatherNext3 Station Head'}:label;
+}
 
 function orderModels(list){
 const place=model=>model===GUEST?90:MODEL_ORDER.indexOf(model)+1||99;
@@ -88,6 +90,7 @@ if(!(n>0)) return null;
 if(name==='pod') return a+c>0?a/(a+c):null;
 if(name==='far') return a+b>0?b/(a+b):null;
 if(name==='fbi') return a+c>0?(a+b)/(a+c):null;
+if(name==='csi') return a+b+c>0?a/(a+b+c):null;
 if(name==='ets'){
 const random=(a+b)*(a+c)/n;
 const denominator=a+b+c-random;
@@ -97,21 +100,21 @@ return null;
 }
 
 function higherIsBetter(metric){
-return metric.stat==='ets' || metric.stat==='pod';
+return ['ets','csi','pod'].includes(metric.stat);
 }
 
 function tableKey(v,threshold){
 return `${v}_${Number(threshold)}`;
 }
 
-// 하루(초기일) 기록에서 지표 값 {모델: 값}
-function dayValues(day,metric,corrected){
+// 하루(초기일) 기록에서 지표 값 {모델: 값}. minEvents: 관측된 강수가 이보다 적으면 비운다.
+function dayValues(day,metric,corrected,minEvents){
 const v=variableOf(metric.v,corrected);
 const out={};
-if(metric.stat==='ets'){
+if(metric.threshold){
 const tables=(day.contingency||{})[tableKey(v,metric.threshold)]||{};
 Object.entries(tables).forEach(([model,table])=>{
-const value=categorical(table,'ets');
+const value=table[0]+table[2]<(minEvents||0)?null:categorical(table,metric.stat);
 if(value!==null) out[model]=value;
 });
 }
@@ -139,12 +142,12 @@ ranks[model]=prev && Math.abs(prev[1]-value)<1e-12?ranks[prev[0]]:k+1;
 return ranks;
 }
 
-function rankHistory(days,metric,corrected){
+function rankHistory(days,metric,corrected,minEvents){
 const higher=higherIsBetter(metric);
 return days.filter(day=>isRanked(day,metric,corrected)).map(day=>{
-const values=dayValues(day,metric,corrected);
+const values=dayValues(day,metric,corrected,minEvents);
 return {date:day.date,values,ranks:rankValues(values,higher)};
-});
+}).filter(item=>!minEvents || Object.keys(item.values).length);
 }
 
 function winCounts(history){
@@ -153,18 +156,6 @@ history.forEach(item=>Object.entries(item.ranks).forEach(([model,rank])=>{
 if(rank===1) wins[model]=(wins[model]||0)+1;
 }));
 return wins;
-}
-
-// 가장 최근 날부터 이어진 1위 연속 일수
-function currentStreak(history){
-if(!history.length) return null;
-const last=history[history.length-1];
-const leaders=Object.keys(last.ranks).filter(model=>last.ranks[model]===1);
-if(leaders.length!==1) return null;
-const model=leaders[0];
-let count=0;
-for(let k=history.length-1;k>=0 && history[k].ranks[model]===1;k--) count++;
-return {model,days:count};
 }
 
 // 기간 누적: 각 변수에서 순위가 매겨진(모든 모델 공통 표본) 날만 합친다.
@@ -189,20 +180,69 @@ out[name]={variable:v,sums,tables};
 return out;
 }
 
+/* 기간 전체 점수 순위 [{model,value,rank}]: 좋은 순, 점수가 아직 없는 모델은 rank 없이 끝에 */
+function standing(days,metric,corrected,models){
+const entry=periodTable(days,[metric.v],corrected)[metric.v];
+const cells=metric.threshold?entry.tables[tableKey(entry.variable,metric.threshold)]||{}:entry.sums;
+const values={};
+models.forEach(model=>{
+const value=metric.threshold?categorical(cells[model],metric.stat):stat(cells[model],metric.stat);
+if(value!==null) values[model]=value;
+});
+const ranks=rankValues(values,higherIsBetter(metric));
+return orderModels(models).map(model=>({model,value:values[model]??null,rank:ranks[model]||0})).sort((a,b)=>(a.rank||99)-(b.rank||99));
+}
+
 function leadCurve(leadSums,v,statName,threshold){
 // leadSums: summary.leads.sums 또는 .contingency
 const out={};
-const source=statName==='ets'||statName==='pod'||statName==='far'||statName==='fbi'
+const rain=['ets','csi','pod','far','fbi'].includes(statName);
+const source=rain
 ?(leadSums.contingency||{})[tableKey(v,threshold)]
 :(leadSums.sums||{})[v];
 Object.entries(source||{}).forEach(([model,leads])=>{
 out[model]=Object.keys(leads).map(Number).sort((a,b)=>a-b).map(lead=>{
 const cell=leads[String(lead)];
-const value=(statName in {ets:1,pod:1,far:1,fbi:1})?categorical(cell,statName):stat(cell,statName);
+const value=rain?categorical(cell,statName):stat(cell,statName);
 return {lead,value,n:cell[0]};
 }).filter(point=>point.value!==null);
 });
 return out;
+}
+
+/* 리드타임을 하루(24시간)씩 합친 치우침 {모델: [{day,value,n}]}: BIAS, 강수는 1mm 이상 예보 횟수÷관측 횟수(FBI).
+   리드가 덜 찬 날(ICON 8일째, 아직 검증 중인 날)은 하루 평균이 아니므로 뺀다. */
+function dayBias(leadSums,v,threshold){
+const rain=Boolean((VARIABLES[v]||{}).precip);
+const source=(rain?(leadSums.contingency||{})[tableKey(v,threshold)]:(leadSums.sums||{})[v])||{};
+const days={};
+Object.entries(source).forEach(([model,leads])=>{
+days[model]={};
+Object.entries(leads).forEach(([lead,cell])=>{
+const day=Math.ceil(Number(lead)/24);
+const found=days[model][day]=days[model][day]||{leads:0,cell:null};
+found.leads++;
+found.cell=addCells(found.cell,cell);
+});
+});
+const full=Math.max(0,...Object.values(days).flatMap(list=>Object.values(list).map(found=>found.leads)));
+return Object.fromEntries(Object.entries(days).map(([model,list])=>[model,Object.keys(list).map(Number).sort((a,b)=>a-b)
+.filter(day=>list[day].leads===full).map(day=>{
+const cell=list[day].cell;
+const few=rain && cell[0]+cell[2]<STATION_MIN_EVENTS;
+return {day,value:few?null:rain?categorical(cell,'fbi'):stat(cell,'bias'),n:rain?cell[0]+cell[2]:cell[0]};
+}).filter(point=>point.value!==null)]));
+}
+
+/* 월별 500hPa 고도 RMSE {months:['202612',…], models:{모델:[{month,value,n}]}}. months: summary.months */
+function monthTrend(months,lead){
+const list=Object.keys(months||{}).filter(month=>Object.values(months[month]).some(leads=>leads[String(lead)])).sort();
+const models={};
+list.forEach(month=>Object.entries(months[month]).forEach(([model,leads])=>{
+const cell=leads[String(lead)],value=stat(cell,'rmse');
+if(value!==null) (models[model]=models[model]||[]).push({month,value,n:cell[0]});
+}));
+return {months:list,models};
 }
 
 /* 첫 순위가 나올 날(KST): 모든 모델이 들어온 첫 초기일의 00 UTC 사이클이 rankDays일 뒤까지 검증되는 날.
@@ -220,24 +260,33 @@ return (VARIABLES[name]||{}).group==='upper';
 
 const pick=(values,keep)=>Object.fromEntries(Object.entries(values||{}).filter(([key])=>keep(key)));
 
-/* 손님을 켠 요약: 손님도 있는 사례만 합친 값이고, 손님이 없는 날은 순위가 없다. 고층은 12-23 자료부터 받으므로(지난 자료는 요금이 들어
-   받지 않음) 순위와 누적 점수는 요소마다 손님까지 순위가 나온 날이 생기기 전에는 손님 없는 원래 값을 쓴다. 리드 곡선은 손님 점수가
-   하나라도 있으면 바로 손님이 있는 사례로 그린다(12-24 사용자). */
+/* 손님을 넣은 요약: 손님도 있는 사례만 합친 값이고, 손님이 없는 날은 순위가 없다. 고층은 12-23 자료부터 받으므로(지난 자료는 요금이 들어
+   받지 않음) 순위와 누적 점수는 요소마다 손님까지 순위가 나온 날이 없으면 손님 없는 원래 값을 쓴다. 리드 곡선은 리드마다 손님
+   점수가 있으면 손님이 있는 사례로, 아직 없는 리드는 원래 사례로 그린다(한 리드 안에서는 모든 모델이 같은 사례다). */
 function withGuest(summary,guest){
 const own=(summary.guests||{})[guest];
 if(!own) return summary;
 const leads=summary.leads||{},ownLeads=own.leads||{};
-const shared=name=>!isUpper(name) || guestRankedDays(summary,guest,name)>0;
-const mixed=(base,found,keep=shared)=>({...pick(base,name=>!keep(name)),...pick(found,keep)});
-const inLeads=name=>!isUpper(name) || guest in ((ownLeads.sums||{})[name]||{});
+const shared=name=>guestRankedDays(summary,guest,name)>0;
+const mixed=(base,found)=>({...pick(base,name=>!shared(name)),...pick(found,shared)});
+const byLead=(base,found)=>{
+const out={...base};
+Object.entries(found||{}).forEach(([name,models])=>{
+const has=models[guest]||{};
+out[name]=Object.fromEntries([...new Set([...Object.keys(out[name]||{}),...Object.keys(models)])].map(model=>[model,
+{...pick((out[name]||{})[model],lead=>!(lead in has)),...pick(models[model],lead=>lead in has)}]));
+});
+return out;
+};
 return {...summary,models:[...(summary.models||MODEL_ORDER),guest],
 days:(summary.days||[]).map(day=>{
 const found=(day.guests||{})[guest];
 return {...day,missing:found?day.missing:[...(day.missing||[]),guest],
 ranked:[...(day.ranked||[]).filter(name=>!shared(name)),...((found||{}).ranked||[]).filter(shared)],
-sums:mixed(day.sums,(found||{}).sums),contingency:(found||{}).contingency||{}};
+sums:mixed(day.sums,(found||{}).sums),contingency:shared('precip6')?(found||{}).contingency||{}:day.contingency};
 }),
-leads:{...leads,sums:mixed(leads.sums,ownLeads.sums,inLeads),contingency:ownLeads.contingency||{}}};
+months:{...summary.months,...Object.fromEntries(Object.entries(own.months||{}).filter(([,models])=>((models[guest]||{})[TREND_LEADS[TREND_LEADS.length-1]])))},
+leads:{...leads,sums:byLead(leads.sums,ownLeads.sums),contingency:byLead(leads.contingency,ownLeads.contingency)}};
 }
 
 function guestRankedDays(summary,guest,name){
@@ -255,6 +304,12 @@ function earlyEnds(maxLeads){
 const entries=Object.entries(maxLeads||{});
 const last=Math.max(0,...entries.map(([,lead])=>lead));
 return entries.filter(([,lead])=>lead<last).map(([model,lead])=>({model,lead})).sort((a,b)=>a.lead-b.lead);
+}
+
+/* 집계 기간: 순위가 나온 가장 최근 날에서 거꾸로 count일. 최근 7~8일은 아직 순위가 없으므로 세지 않는다(12-26 사용자: 30일이면 점도 30개). */
+function rankedPeriod(days,count){
+const last=(days||[]).filter(day=>(day.ranked||[]).length).map(day=>day.date).sort().pop();
+return filterDays(days,count,last);
 }
 
 function filterDays(days,count,endDate){
@@ -282,9 +337,9 @@ const random=seeded(20261218);
 const models=MODEL_ORDER.slice();
 const upperModels=models.slice();
 const skill={ecmwf:0.8,aifs:0.85,gfs:1.0,aigfs:0.95,cmc:1.05,ukmo:0.9,icon:1.0,kim:0.97};
-const base={t2m:1.6,t2m_raw:2.1,td2m:2.0,mslp:1.4,ws10:1.6,wind10:2.4,precip6:1.2,precip24:3.0,t850:1.1,z500:14,dd700:5,wind850:3.2,ws250:4.5};
-const bias={t2m:-0.3,t2m_raw:-0.8,td2m:0.4,mslp:0.1,ws10:0.6,precip6:0.1,precip24:0.3,t850:0.1,z500:2,dd700:-0.6,ws250:-0.8};
-const upper=new Set(['t850','z500','dd700','wind850','ws250']);
+const base={t2m:1.6,t2m_raw:2.1,td2m:2.0,mslp:1.4,wind10:2.4,precip6:1.2,t850:1.1,z500:14,q700:0.7,wind850:3.2,wind_top:5.5};
+const bias={t2m:-0.3,t2m_raw:-0.8,td2m:0.4,mslp:0.1,wind10:0.6,precip6:0.1,t850:0.1,z500:2,q700:-0.05,wind850:-0.3,wind_top:-0.8};
+const upper=new Set(['t850','z500','q700','wind850','wind_top']);
 const cell=(rmse,b,n)=>{
 const mae=rmse*0.8;
 return [n,b*n,(rmse*rmse)*n,mae*n];
@@ -300,19 +355,19 @@ const list=upper.has(v)?upperModels:models;
 day.sums[v]={};
 list.forEach(model=>{
 const noise=1+0.25*(random()-0.5);
-const n=upper.has(v)?160:v==='precip24'?380:1900;
+const n=upper.has(v)?160:1900;
 day.sums[v][model]=cell(base[v]*skill[model]*noise,(bias[v]||0)*(0.5+random()),n);
 });
 day.ranked.push(v);
-if(v==='precip6'||v==='precip24'){
+if(v==='precip6'){
 [0.1,1,5,10].forEach(threshold=>{
 const key=tableKey(v,threshold);
 day.contingency[key]={};
 models.forEach(model=>{
-const events=Math.round((v==='precip6'?120:60)/threshold**0.6*(0.5+random()));
+const events=Math.round(120/threshold**0.6*(0.5+random()));
 const hits=Math.round(events*(0.75-0.3*(skill[model]-0.8))*(0.8+0.3*random()));
 const falseAlarms=Math.round(events*(0.35+0.2*random()));
-day.contingency[key][model]=[hits,falseAlarms,events-hits,(v==='precip6'?1900:380)-events-falseAlarms];
+day.contingency[key][model]=[hits,falseAlarms,events-hits,1900-events-falseAlarms];
 });
 });
 }
@@ -322,7 +377,7 @@ days.push(day);
 const leads={sums:{},contingency:{}};
 Object.keys(base).forEach(v=>{
 const list=upper.has(v)?upperModels:models;
-const step=upper.has(v)?12:v==='precip24'?24:6;
+const step=upper.has(v)?12:6;
 leads.sums[v]={};
 list.forEach(model=>{
 leads.sums[v][model]={};
@@ -332,25 +387,32 @@ leads.sums[v][model][String(lead)]=cell(base[v]*skill[model]*growth,(bias[v]||0)
 }
 });
 });
-['precip6','precip24'].forEach(v=>[0.1,1,5,10].forEach(threshold=>{
-const key=tableKey(v,threshold);
+[0.1,1,5,10].forEach(threshold=>{
+const key=tableKey('precip6',threshold);
 leads.contingency[key]={};
 models.forEach(model=>{
 leads.contingency[key][model]={};
-for(let lead=v==='precip6'?6:24;lead<=SAMPLE_MAX_LEAD[model];lead+=v==='precip6'?6:24){
+for(let lead=6;lead<=SAMPLE_MAX_LEAD[model];lead+=6){
 const events=Math.round(900/threshold**0.6);
 const quality=Math.max(0.15,0.8-lead/400-(skill[model]-0.8)*0.4);
 const hits=Math.round(events*quality);
 leads.contingency[key][model][String(lead)]=[hits,Math.round(events*(1-quality)*0.8),events-hits,20000];
 }
 });
-}));
-// 손님은 최근 20일치만 있고, 고층은 그중 최근 10일치만 있다. 값은 첫 모델의 점수를 조금 바꾼 것이다.
+});
+const months={};
+for(let back=17;back>=0;back--){
+const d=new Date(Date.UTC(today.getUTCFullYear(),today.getUTCMonth()-back,1));
+const season=1+0.25*Math.cos(d.getUTCMonth()/6*Math.PI);
+months[d.toISOString().slice(0,7).replace('-','')]=Object.fromEntries(upperModels.map(model=>[model,Object.fromEntries(TREND_LEADS.map(lead=>
+[String(lead),cell(base.z500*skill[model]*lead/60*season*(0.95+0.1*random()),bias.z500,900)]))]));
+}
+// 손님의 값은 AIFS의 점수를 조금 바꾼 것이다.
 const guestCell=(values,factor)=>{const [n,b,r,m]=values;return [n,b*factor,r*factor*factor,m*factor];};
 const addGuest=(byKey,keep,table)=>Object.fromEntries(Object.entries(pick(byKey,keep)).map(([key,byModel])=>[key,{...byModel,
 [GUEST]:table?byModel.aifs:guestCell(byModel.aifs,0.9+0.2*random())}]));
-days.slice(-20).forEach((day,k)=>{
-const keep=v=>k>=10 || !isUpper(v);
+const keep=()=>true;
+days.forEach(day=>{
 day.guests={[GUEST]:{sums:addGuest(day.sums,keep),contingency:addGuest(day.contingency,keep,true),ranked:day.ranked.filter(keep)}};
 });
 const guestLeads={sums:{},contingency:{}};
@@ -358,13 +420,32 @@ Object.keys(leads.sums).forEach(v=>{
 guestLeads.sums[v]={...leads.sums[v],[GUEST]:Object.fromEntries(Object.entries(leads.sums[v].aifs).map(([lead,values])=>[lead,guestCell(values,0.95)]))};
 });
 Object.keys(leads.contingency).forEach(key=>{guestLeads.contingency[key]={...leads.contingency[key],[GUEST]:leads.contingency[key].aifs};});
-return {format:1,sample:true,guests:{[GUEST]:{from:days[days.length-20].date,leads:guestLeads}},updated_at:new Date(nowMs).toISOString(),models,upper_models:upperModels,
+const guestMonths=Object.fromEntries(Object.entries(months).map(([month,byModel])=>[month,{...byModel,
+[GUEST]:Object.fromEntries(Object.entries(byModel.aifs).map(([lead,values])=>[lead,guestCell(values,0.97)]))}]));
+return {format:1,sample:true,guests:{[GUEST]:{from:days[0].date,leads:guestLeads,months:guestMonths}},updated_at:new Date(nowMs).toISOString(),models,upper_models:upperModels,
 variables:null,thresholds:[0.1,1,5,10],rules:{lapse_rate_k_per_m:0.0065,max_dz_m:600,day_leads:[6,168],cycles:['00','12'],common_sample:true,max_leads:SAMPLE_MAX_LEAD},
-days,leads:{days:30,...leads}};
+days,months,leads:{days:30,...leads}};
 }
 
-const api={GUEST,GUEST_DEFAULT_DAYS,isUpper,withGuest,guestRankedDays,guestUpperStart,MODEL_ORDER,MODEL_INFO,METRICS,VARIABLES,STAT_NAMES,orderModels,variableOf,addCells,stat,categorical,higherIsBetter,
-tableKey,dayValues,isRanked,rankValues,rankHistory,winCounts,currentStreak,periodTable,leadCurve,firstRankDate,earlyEnds,filterDays,buildSample};
+/* 샘플의 한 지점: 전국 샘플을 지점 하나 크기로 줄이고, 지점마다 모델 순위가 다르게 오차를 바꾼다. */
+function buildStationSample(summary,station){
+const factors={};
+const random=seeded(Number(station)||1);
+[...MODEL_ORDER,GUEST].forEach(model=>{factors[model]=0.75+0.5*random();});
+const surface=byKey=>pick(byKey,key=>!isUpper(key));
+const cells=(node,change)=>Array.isArray(node)?change(node):Object.fromEntries(Object.entries(node||{}).map(([key,value])=>[key,cells(value,change)]));
+const sums=byVar=>Object.fromEntries(Object.entries(surface(byVar)).map(([v,byModel])=>[v,Object.fromEntries(Object.entries(byModel).map(([model,node])=>
+[model,cells(node,([n,b,r,m])=>{const f=factors[model]*(0.8+0.4*random());return [Math.ceil(n/34),b*f/34,r*f*f/34,m*f/34];})]))]));
+const tables=byKey=>cells(byKey,table=>table.map(value=>Math.round(value/20)));
+const part=found=>({...found,sums:sums(found.sums),contingency:tables(found.contingency)});
+return {format:1,station,updated_at:summary.updated_at,leads:part(summary.leads),
+days:summary.days.map(day=>({date:day.date,missing:day.missing,...part({sums:day.sums,contingency:day.contingency}),ranked:day.ranked.filter(v=>!isUpper(v)),
+...(day.guests?{guests:{[GUEST]:{...part(day.guests[GUEST]),ranked:day.guests[GUEST].ranked.filter(v=>!isUpper(v))}}}:{})})),
+guests:summary.guests?{[GUEST]:{leads:part(summary.guests[GUEST].leads)}}:{}};
+}
+
+const api={standing,TREND_LEADS,dayBias,monthTrend,GUEST,STATION_MIN_EVENTS,withStation,buildStationSample,isUpper,withGuest,guestRankedDays,guestUpperStart,MODEL_ORDER,MODEL_INFO,VARIABLES,STAT_NAMES,modelLabel,orderModels,variableOf,addCells,stat,categorical,higherIsBetter,
+tableKey,dayValues,isRanked,rankValues,rankHistory,winCounts,periodTable,leadCurve,firstRankDate,earlyEnds,filterDays,rankedPeriod,buildSample};
 
 if(typeof module!=='undefined' && module.exports) module.exports=api;
 else global.VerifyCore=api;

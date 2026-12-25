@@ -656,21 +656,11 @@ ui.elev.dataset.auto='';
 }
 }
 
-// 지점 목록의 묶음 이름은 지방청으로 적는다(12-22 사용자).
-const OFFICES={'서울':'수도권청','북강릉':'강원청','청주':'청주지청','대전':'대전청','전주':'전주지청','광주':'광주청','대구':'대구청','부산':'부산청','제주':'제주청'};
-
 function fillStations(){
 ui.station.replaceChildren(el('option',{value:'',text:state.stations.length?'지점 선택':'지점 목록 없음'}));
-const groups=new Map();
-state.stations.forEach(station=>{
-const key=station.group||station.id;
-if(!groups.has(key)) groups.set(key,[]);
-groups.get(key).push(station);
-});
-groups.forEach((list,key)=>{
-const head=state.stationById.get(key);
-const group=el('optgroup',{label:head?OFFICES[head.name]||head.name:key});
-list.forEach(station=>group.appendChild(el('option',{value:station.id,text:`${pad(station.stn).padStart(3,'0')} ${station.name}`})));
+C.stationGroups(state.stations).forEach(({label,options})=>{
+const group=el('optgroup',{label});
+options.forEach(option=>group.appendChild(el('option',option)));
 ui.station.appendChild(group);
 });
 }

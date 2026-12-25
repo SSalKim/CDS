@@ -3,6 +3,9 @@
 const assert=require('node:assert/strict');
 const test=require('node:test');
 const core=require('../verify-core.js');
+// 화면이 고르는 것과 같은 요소와 지표
+const METRICS=Object.entries(core.VARIABLES).filter(([v])=>v!=='t2m_raw').flatMap(([v,info])=>info.precip
+?['ets','csi'].map(stat=>({id:`${v}_${stat}1`,v,stat,threshold:1})):['rmse','mae'].map(stat=>({id:`${v}_${stat}`,v,stat})));
 
 test('scores from sums and contingency tables',()=>{
   const cell=[4,-2,8,6];
@@ -14,6 +17,8 @@ test('scores from sums and contingency tables',()=>{
   const table=[50,20,10,920];
   const random=70*60/1000;
   assert.ok(Math.abs(core.categorical(table,'ets')-(50-random)/(80-random))<1e-12);
+  assert.equal(core.categorical(table,'csi'),50/80);
+  assert.equal(core.leadCurve({contingency:{precip6_1:{gfs:{6:table}}}},'precip6','csi',1).gfs[0].value,50/80);
   assert.equal(core.categorical(table,'pod'),50/60);
   assert.equal(core.categorical(table,'far'),20/70);
   assert.equal(core.categorical(table,'fbi'),70/60);
@@ -25,7 +30,7 @@ test('daily ranks use only ranked days and the corrected temperature by default'
     {date:'20261211',ranked:[],sums:{t2m:{gfs:[10,0,10,5],ecmwf:[10,0,10,1]}}},
     {date:'20261212',ranked:['t2m'],sums:{t2m:{gfs:[10,0,10,5],ecmwf:[10,0,10,5]}}}
   ];
-  const metric=core.METRICS.find(m=>m.id==='t2m_mae');
+  const metric=METRICS.find(m=>m.id==='t2m_mae');
   const history=core.rankHistory(days,metric,true);
   assert.deepEqual(history.map(item=>item.date),['20261210','20261212']);
   assert.deepEqual(history[0].ranks,{gfs:1,ecmwf:2});
@@ -35,14 +40,13 @@ test('daily ranks use only ranked days and the corrected temperature by default'
   assert.deepEqual(raw.map(item=>item.ranks),[{ecmwf:1,gfs:2}]);
 });
 
-test('ETS ranks higher values first and streaks count back from the last day',()=>{
-  const metric=core.METRICS.find(m=>m.id==='precip6_ets1');
+test('ETS ranks higher values first',()=>{
+  const metric=METRICS.find(m=>m.id==='precip6_ets1');
   const day=(date,a,b)=>({date,ranked:['precip6'],sums:{},contingency:{precip6_1:{gfs:a,cmc:b}}});
   const history=core.rankHistory([day('20261201',[10,5,5,80],[5,5,10,80]),day('20261202',[10,5,5,80],[5,5,10,80]),
     day('20261203',[5,5,10,80],[10,5,5,80])],metric,true);
   assert.equal(history[2].ranks.cmc,1);
-  assert.deepEqual(core.currentStreak(history),{model:'cmc',days:1});
-  assert.deepEqual(core.currentStreak(history.slice(0,2)),{model:'gfs',days:2});
+  assert.deepEqual(core.winCounts(history),{gfs:2,cmc:1});
 });
 
 test('period table sums only common-sample days and lead curves sort leads',()=>{
@@ -63,10 +67,18 @@ test('filterDays keeps the last N calendar days',()=>{
   assert.deepEqual(core.filterDays(days,7).map(day=>day.date),['20261205','20261207','20261208']);
 });
 
+test('the period counts back from the last ranked day, not from days still being verified',()=>{
+  const days=Array.from({length:50},(_,k)=>({date:new Date(Date.UTC(2027,0,1+k)).toISOString().slice(0,10).replace(/-/g,''),ranked:k<42?['t2m']:[]}));
+  const period=core.rankedPeriod(days,30);
+  assert.deepEqual([period.length,period[0].date,period[29].date],[30,'20270113','20270211']);
+  assert.ok(period.every(day=>day.ranked.length));
+  assert.equal(core.rankedPeriod(days.slice(42),7).length,7);
+});
+
 test('sample summary has every metric ranked and leads to each model\'s last lead',()=>{
   const sample=core.buildSample(Date.UTC(2026,11,18));
   assert.equal(sample.days.length,90);
-  core.METRICS.forEach(metric=>{
+  METRICS.forEach(metric=>{
     const history=core.rankHistory(sample.days,metric,true);
     assert.ok(history.length>80,metric.id);
     const models=Object.keys(history[0].ranks);
@@ -92,20 +104,20 @@ test('models that end before the others are named with their last lead',()=>{
   assert.deepEqual(core.earlyEnds(undefined),[]);
 });
 
-test('WeatherNext 3 changes the sample only while it is on',()=>{
-  const metric=id=>core.METRICS.find(m=>m.id===id);
+test('WeatherNext 3 brings its own sample',()=>{
+  const metric=id=>METRICS.find(m=>m.id===id);
   const cell=value=>[1,value,value*value,Math.abs(value)];
   const summary={models:['gfs','cmc'],
     days:[{date:'20261221',ranked:['t2m','z500'],missing:[],sums:{t2m:{gfs:cell(1),cmc:cell(2)},z500:{gfs:cell(9),cmc:cell(8)}},contingency:{}},
       {date:'20261222',ranked:['t2m'],missing:[],sums:{t2m:{gfs:cell(1),cmc:cell(2)}},contingency:{precip6_1:{gfs:[9,0,0,0]}},
-        guests:{weathernext:{ranked:['t2m'],sums:{t2m:{gfs:cell(3),cmc:cell(2),weathernext:cell(1)}},contingency:{precip6_1:{gfs:[1,0,0,0],weathernext:[1,0,0,0]}}}}}],
+        guests:{weathernext:{ranked:['t2m','precip6'],sums:{t2m:{gfs:cell(3),cmc:cell(2),weathernext:cell(1)}},contingency:{precip6_1:{gfs:[1,0,0,0],weathernext:[1,0,0,0]}}}}}],
     leads:{days:30,sums:{t2m:{gfs:{24:cell(1)}},z500:{gfs:{24:cell(9)}}},contingency:{}},
     guests:{weathernext:{from:'20261222',leads:{sums:{t2m:{gfs:{24:cell(3)},weathernext:{24:cell(1)}}},contingency:{}}}}};
   const before=JSON.stringify(summary);
   const on=core.withGuest(summary,'weathernext');
   assert.equal(JSON.stringify(summary),before);
   assert.deepEqual(on.models,['gfs','cmc','weathernext']);
-  // Surface: only the day that has it, with every model on the shared cases. Upper air: as before until it has a ranked day.
+  // An element it has a ranked day for: only its days, every model on the shared cases. The others: as before.
   assert.deepEqual(core.rankHistory(on.days,metric('t2m_mae'),true).map(item=>[item.date,item.ranks]),[['20261222',{weathernext:1,cmc:2,gfs:3}]]);
   assert.deepEqual(core.rankHistory(on.days,metric('z500_rmse'),true).map(item=>item.ranks),[{cmc:1,gfs:2}]);
   assert.deepEqual(on.days[1].contingency.precip6_1.gfs,[1,0,0,0]);
@@ -127,7 +139,7 @@ test('upper air is compared with WeatherNext 3 from its first ranked day, variab
     leads:{sums:{z500:{gfs:{24:cell(9)}},t850:{gfs:{24:cell(1)}}}},
     guests:{weathernext:{from:'20261221',leads:{sums:{z500:{gfs:{24:cell(7)},weathernext:{24:cell(5)}},t850:{gfs:{24:cell(3)}}}}}}};
   const on=core.withGuest(summary,'weathernext');
-  const ranks=id=>core.rankHistory(on.days,core.METRICS.find(m=>m.id===id),true).map(item=>[item.date,item.ranks]);
+  const ranks=id=>core.rankHistory(on.days,METRICS.find(m=>m.id===id),true).map(item=>[item.date,item.ranks]);
   assert.deepEqual(ranks('z500_rmse'),[['20261223',{weathernext:1,cmc:2,gfs:3}]]);
   assert.deepEqual(ranks('t850_rmse').map(([date])=>date),['20261221','20261223']);
   assert.equal(core.leadCurve(on.leads,'z500','rmse').weathernext[0].value,5);
@@ -143,7 +155,8 @@ test('the lead curve has WeatherNext 3 aloft from its first scores, before any r
     guests:{weathernext:{from:'20261221',leads:{sums:{z500:{gfs:{12:cell(7)},weathernext:{12:cell(5)}}}}}}};
   const on=core.withGuest(summary,'weathernext');
   const curve=core.leadCurve(on.leads,'z500','rmse');
-  assert.deepEqual([curve.weathernext.map(p=>p.value),curve.gfs.map(p=>p.value)],[[5],[7]]);
+  // At a lead it has, every model is on the shared cases; the other leads stay as they were.
+  assert.deepEqual([curve.weathernext.map(p=>p.value),curve.gfs.map(p=>p.value)],[[5],[7,9]]);
   assert.equal(core.leadCurve(on.leads,'t850','rmse').gfs[0].value,1);
   // Ranks and period sums still wait.
   assert.deepEqual(on.days[1].sums.z500,{gfs:cell(9)});
@@ -154,19 +167,102 @@ test('the lead curve has WeatherNext 3 aloft from its first scores, before any r
   assert.equal(core.guestUpperStart(summary,'weathernext','z500'),null);
 });
 
-test('its first rank waits for its own first day, not for the other ranks',()=>{
-  const day=(date,found)=>({date,ranked:['t2m'],missing:[],sums:{},...(found?{guests:{weathernext:{ranked:[],sums:{},contingency:{}}}}:{})});
+test('without a ranked day of WeatherNext 3 the ranks of the other models stay',()=>{
+  const day=(date,found)=>({date,ranked:['t2m'],missing:[],sums:{t2m:{gfs:[1,1,1,1]}},contingency:{precip6_1:{gfs:[4,0,0,0]}},...(found?{guests:{weathernext:{ranked:[],sums:{},contingency:{}}}}:{})});
   const on=core.withGuest({models:['gfs'],days:[day('20261221'),day('20261222',true)],guests:{weathernext:{}}},'weathernext');
-  assert.equal(core.firstRankDate(on.days,7,'t2m'),'20261229');
+  assert.deepEqual(on.days.map(item=>[item.ranked,item.sums.t2m.gfs[0],item.contingency.precip6_1.gfs[0]]),[[['t2m'],1,4],[['t2m'],1,4]]);
+  assert.equal(on.models.length,2);
 });
 
-test('the sample has WeatherNext 3 aloft for fewer days',()=>{
+test('the sample has WeatherNext 3 on every day',()=>{
   const sample=core.buildSample(Date.UTC(2026,11,18));
-  assert.equal(core.guestRankedDays(sample,core.GUEST),20);
+  assert.equal(core.guestRankedDays(sample,core.GUEST),90);
   const on=core.withGuest(sample,core.GUEST);
-  core.METRICS.forEach(metric=>{
+  METRICS.forEach(metric=>{
     const history=core.rankHistory(on.days,metric,true);
-    assert.equal(history.length,core.isUpper(metric.v)?10:20,metric.id);
+    assert.ok(history.length>80,metric.id);
     assert.ok('weathernext' in history[0].ranks,metric.id);
   });
+  assert.equal(core.monthTrend(on.months,120).models.weathernext.length,core.monthTrend(on.months,120).months.length);
+});
+
+test('a station file takes the place of the national scores and keeps the rest',()=>{
+  const cell=value=>[1,value,value*value,Math.abs(value)];
+  const summary={models:['gfs'],rules:{x:1},days:[{date:'20261218',ranked:['t2m','z500'],sums:{t2m:{gfs:cell(9)}}}],leads:{sums:{t2m:{gfs:{24:cell(9)}}}},
+    guests:{weathernext:{from:'20261218',leads:{sums:{t2m:{gfs:{24:cell(8)}}}}}}};
+  const file={station:'47108',days:[{date:'20261218',ranked:['t2m'],sums:{t2m:{gfs:cell(2)}}}],leads:{sums:{t2m:{gfs:{24:cell(2)}}}}};
+  const one=core.withStation(summary,file);
+  assert.deepEqual([one.rules,one.models,one.station],[{x:1},['gfs'],'47108']);
+  assert.equal(core.leadCurve(one.leads,'t2m','rmse').gfs[0].value,2);
+  assert.deepEqual(one.guests.weathernext,{from:'20261218',leads:{sums:{},contingency:{}}}); // never the national curve
+  assert.equal(summary.leads.sums.t2m.gfs[24][1],9);
+  const {guests,...rest}=summary;
+  assert.ok(!('guests' in core.withStation(rest,{...file,guests:{weathernext:{leads:{}}}}))); // not signed in
+});
+
+test('one station is ranked on rain only when it rained there',()=>{
+  const metric=METRICS.find(item=>item.id==='precip6_ets1');
+  const day=(date,hits,misses)=>({date,ranked:['precip6'],contingency:{precip6_1:{gfs:[hits,2,misses,20],cmc:[0,1,hits+misses,21]}}});
+  const days=[day('20261218',0,0),day('20261219',2,0),day('20261220',2,1)];
+  assert.equal(core.rankHistory(days,metric,true).length,3);
+  assert.deepEqual(core.rankHistory(days,metric,true,core.STATION_MIN_EVENTS).map(item=>item.date),['20261220']);
+});
+
+test('the sample stations have surface scores that differ from each other',()=>{
+  const sample=core.buildSample(Date.UTC(2026,11,18));
+  const [a,b]=['47108','47184'].map(id=>core.withStation(sample,core.buildStationSample(sample,id)));
+  const metric=METRICS[0];
+  assert.equal(core.rankHistory(a.days,metric,true).length,sample.days.length);
+  assert.notDeepEqual(core.rankHistory(a.days,metric,true)[0].values,core.rankHistory(b.days,metric,true)[0].values);
+  assert.ok(!('z500' in a.leads.sums) && !a.days[0].ranked.includes('z500'));
+  assert.ok('weathernext' in core.withGuest(a,core.GUEST).leads.sums.t2m);
+});
+
+test('names join the number and its unit, and the rank chart has short model names',()=>{
+const names=Object.values(core.VARIABLES).map(info=>info.name);
+assert.ok(names.every(name=>!/\d (m|hPa|mm)\b/.test(name)),names.join());
+assert.deepEqual([core.VARIABLES.wind10.name,core.VARIABLES.wind850.name,core.VARIABLES.q700.name],['10m 바람','850hPa 바람','700hPa 비습']);
+assert.deepEqual(['kim','weathernext','ecmwf','new'].map(model=>core.modelLabel(model).short),['KIM','WN3','ECMWF','new']);
+// Only the 2 m temperature and dewpoint of WeatherNext 3 are its station head.
+assert.deepEqual(Object.keys(core.VARIABLES).filter(name=>core.modelLabel('weathernext',name).title==='WeatherNext3 Station Head').sort(),['t2m','t2m_raw','td2m']);
+assert.ok(Object.keys(core.VARIABLES).every(name=>core.modelLabel('weathernext',name).short==='WN3')); // 상자 글자는 하나로(12-26 사용자)
+assert.equal(core.modelLabel('weathernext','td2m').title,'WeatherNext3 Station Head');
+assert.equal(core.modelLabel('gfs','t2m').short,'GFS');
+assert.equal(core.MODEL_INFO.weathernext.name,'WN3');
+});
+
+test('the standing is by the score of the whole period, models without one last',()=>{
+const days=[{date:'20261218',ranked:['mslp','precip6'],sums:{mslp:{gfs:[2,0,8,4],cmc:[2,0,2,2]}},contingency:{precip6_1:{gfs:[5,0,5,9],cmc:[1,0,9,9]}}},
+{date:'20261219',ranked:[],sums:{mslp:{gfs:[2,0,0,0]}}}];
+const names=['cmc','gfs','weathernext'];
+assert.deepEqual(core.standing(days,{v:'mslp',stat:'rmse'},false,names),
+[{model:'cmc',value:1,rank:1},{model:'gfs',value:2,rank:2},{model:'weathernext',value:null,rank:0}]);
+assert.deepEqual(core.standing(days,{v:'precip6',stat:'csi',threshold:1},false,names).map(item=>item.model),['gfs','cmc','weathernext']);
+Object.values(core.MODEL_INFO).forEach(info=>assert.ok(info.title && info.org,info.name));
+});
+
+test('the page has ten elements',()=>{
+const names=Object.keys(core.VARIABLES).filter(name=>name!=='t2m_raw');
+assert.deepEqual(names,['t2m','td2m','wind10','mslp','precip6','z500','q700','t850','wind850','wind_top']);
+});
+
+test('the daily bias pools the leads of a day and leaves out a model\'s part of a day',()=>{
+const leads={sums:{t2m:{
+gfs:{6:[1,2,4,2],12:[1,0,0,0],18:[1,0,0,0],24:[1,2,4,2],30:[1,-1,1,1],36:[1,-1,1,1],42:[1,-1,1,1],48:[1,-1,1,1],54:[1,9,81,9]},
+icon:{6:[1,1,1,1],12:[1,1,1,1],18:[1,1,1,1],24:[1,1,1,1],30:[1,5,25,5]}}},
+contingency:{precip6_1:{gfs:{6:[4,2,0,10],12:[0,4,1,10],30:[1,9,1,10],36:[0,0,0,10]}}}};
+assert.deepEqual(core.dayBias(leads,'t2m',1),{gfs:[{day:1,value:1,n:4},{day:2,value:-1,n:4}],icon:[{day:1,value:1,n:4}]});
+assert.deepEqual(core.dayBias(leads,'precip6',1),{gfs:[{day:1,value:2,n:5}]}); // two events on day 2 are too few
+assert.deepEqual(core.dayBias({},'z500',1),{});
+});
+
+test('the monthly height error has a point per month and lead, and WeatherNext 3 only once it has the long leads',()=>{
+const cell=value=>[1,value,value*value,Math.abs(value)];
+const months={202701:{gfs:{72:cell(12)}},202612:{gfs:{72:cell(10),120:cell(20),168:cell(30)},cmc:{120:cell(22)}}};
+assert.deepEqual(core.monthTrend(months,120),{months:['202612'],models:{gfs:[{month:'202612',value:20,n:1}],cmc:[{month:'202612',value:22,n:1}]}});
+assert.deepEqual(core.monthTrend(months,72).months,['202612','202701']);
+assert.deepEqual(core.monthTrend(undefined,72),{months:[],models:{}});
+const own={202612:{gfs:{72:cell(1)},weathernext:{72:cell(1)}},202701:{gfs:{168:cell(2)},weathernext:{168:cell(3)}}};
+const on=core.withGuest({days:[],months,guests:{weathernext:{months:own,leads:{}}}},'weathernext');
+assert.deepEqual([on.months[202612],on.months[202701]],[months[202612],own[202701]]);
 });

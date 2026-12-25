@@ -533,3 +533,8 @@ test('value table: time, note and units in the head',()=>{
   assert.doesNotMatch(tip,/mg-lead-between/);
   assert.match(tip,/mg-tip-unit mg-ext-min">℃.*mg-tip-unit mg-ext-max">℃/);
 });
+
+test('station groups carry the office names and the list order',()=>{
+  const groups=core.stationGroups([{id:'47108',stn:108,name:'서울',group:'47108'},{id:'47098',stn:98,name:'동두천',group:'47108'},{id:'47184',stn:184,name:'제주',group:'47184'}]);
+  assert.deepEqual(groups,[{label:'수도권청',options:[{value:'47108',text:'108 서울'},{value:'47098',text:'098 동두천'}]},{label:'제주청',options:[{value:'47184',text:'184 제주'}]}]);
+});

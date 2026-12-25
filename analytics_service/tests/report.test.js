@@ -80,8 +80,8 @@ test('charts made per day match the leads the viewer accepts',()=>{
  assert.deepEqual(P.DAILY.ecmwf.hkor,[leads('ecmwf',[0,12]),leads('ecmwf',[6,18])+leads('ecmwf01',[6,18])]);
  // 하루 전체 장수(12월): 생산 저장소 정책의 21,680개에서 같은 그림을 가리키는 별칭 1,050개를 뺀 값.
  assert.equal(R.monthly(P,'2026-12-24')/30,20630);
- const names=Object.fromEntries([...viewer('verify-core.js').matchAll(/^(\w+):\{name:'([^']+)',color:'([^']+)'\}/gm)].map(match=>[match[2],match[3]]));
- for(const model of P.MODELS) assert.equal(names[model.name],model.color,model.name);
+ const names=Object.fromEntries([...viewer('verify-core.js').matchAll(/^(\w+):\{name:'([^']+)',.*?color:'([^']+)'\}/gm)].map(match=>[match[2],match[3]]));
+ for(const model of P.MODELS) assert.equal(names[model.id==='kim_gdps'?'KIM':model.name],model.color,model.name);
 });
 
 test('the lead column survives failed backfills and old databases keep collecting',async()=>{
