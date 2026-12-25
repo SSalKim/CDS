@@ -192,7 +192,7 @@ ui.notice,ui.status,
 ui.bumpPart=section('일별 순위',' ',[el('div',{className:'vf-board'},[
 el('div',{className:'vf-board-list'},[ui.standingHead=el('h3',{}),ui.standing]),
 el('div',{className:'vf-board-chart'},[ui.bumpHead=el('h3',{}),ui.bump])])]),
-ui.tablePart=section('기간 누적 점수','줄을 누르면 순위와 리드타임 그래프가 그 요소로 바뀝니다',[ui.table]),
+ui.tablePart=section('기간 누적 점수',' ',[ui.table]),
 ui.leadPart=section('리드타임별 점수',' ',[ui.lead]),
 ui.trendPart=section('500hPa 고도 장기 추이','월별 RMSE',[el('div',{className:'vf-picks'},[pick(ui.trendLead)]),ui.trend]),
 el('details',{className:'mg-help'},[el('summary',{text:'도움말 · 계산 방법'}),ui.footer]));
@@ -227,8 +227,10 @@ return el('label',{className:'mg-check mg-radio'},[input,el('span',{text:V.STAT_
 function render(){
 if(!state.summary) return;
 const label=metricLabel(metricFor(state.name));
-ui.bumpPart.querySelector('.vf-part-note').textContent=`${label}, 초기일마다 1~${rankDays()}일 예보를 합친 순위. 모델을 누르면 그 모델만 진하게 보입니다.`;
-ui.leadPart.querySelector('.vf-part-note').textContent=`${label}, 최근 30일`;
+ui.bumpPart.querySelector('.vf-part-note').textContent=`${label}, 예측기간 1~${rankDays()}일`;
+ui.tablePart.querySelector('.vf-part-note').textContent=`최근 ${state.days}일 ${V.STAT_NAMES[state.stat]}, 예측기간 1~${rankDays()}일`;
+const lead=metricFor(state.name);
+ui.leadPart.querySelector('.vf-part-note').textContent=`${varInfo(lead.v).name}, 최근 30일 ${metricLabel(lead).slice(varInfo(lead.v).name.length+1)}`;
 renderTable();
 fitRows();
 renderBump();
@@ -556,6 +558,7 @@ const rows=[
 ['순위',`초기일마다 1~${rankDays()}일 예보를 합쳐 매김. 모든 모델이 검증된 날만 매겨서 ${rankDays()}~${rankDays()+1}일 늦음.`],
 ['리드타임',`모든 모델을 같은 사례로 비교.${ends.length?` 먼저 끝나는 모델: ${ends.join(', ')}.`:''}`],
 ['장기 추이','초기일이 든 달마다 모든 모델의 같은 사례를 합친 RMSE. 겨울에는 어느 모델이나 커지므로 같은 달끼리 비교할 것.'],
+['누르기','순위의 모델을 누르면 순위와 리드타임 그래프에서 그 모델만 진해지고, 누적 점수의 줄을 누르면 두 그래프가 그 요소로 바뀜.'],
 ['누적 점수','순위와 같은 날만 합침. 칸에 마우스를 올리면 MAE와 표본 수(강수는 CSI, POD, FAR).'],
 ['WeatherNext3',state.guest?`순위와 누적 점수는 이 모델도 있는 날만 합침(지상은 ${dateLabel((state.source.guests[V.GUEST]||{}).from||'')} 초기부터, 고층은 2026.12.22. 12UTC 초기부터이며 순위와 누적 점수에는 ${rankDays()}일 예보까지 검증된 뒤부터 넣음). 2m 기온·이슬점은 관측소용 예보(WN3S, Station Head, 0.05°)라 고도 보정 없이 비교하고, 나머지는 격자 앙상블 평균(WN3). 앙상블 평균이라 약한 비는 넓고 강한 비는 약하게 나옴. 원자료 Google DeepMind(CC BY 4.0), 일부 날짜는 <a href="https://open-meteo.com/" target="_blank" rel="noopener">Weather data by Open-Meteo.com</a>, 점수는 CDS가 계산.`:''],
 ['갱신',updated?`${updated} KST`:'']
