@@ -224,13 +224,20 @@ return el('label',{className:'mg-check mg-radio'},[input,el('span',{text:V.STAT_
 
 /* ---------- 그리기 ---------- */
 
+/* 제목 옆 설명: 어디, 무엇, 예측기간, 집계 기간 순서(12-26 사용자, OWB와 같은 방식) */
+function renderNotes(){
+const place=ui.station.selectedIndex<0?'전국(전체)':ui.station.options[ui.station.selectedIndex].textContent;
+const label=metricLabel(metricFor(state.name)),leads=`예측기간 1~${rankDays()}일`;
+const corrected=shown=>state.corr && shown?'기온 고도 보정':'';
+const write=(part,items)=>{part.querySelector('.vf-part-note').textContent=[place,...items].filter(Boolean).join(', ');};
+write(ui.bumpPart,[label,corrected(state.name==='t2m'),leads,`최근 ${state.days}일`]);
+write(ui.tablePart,[V.STAT_NAMES[state.stat],corrected(true),leads,`최근 ${state.days}일`]);
+write(ui.leadPart,[label,corrected(state.name==='t2m'),'최근 30일']); // 리드 곡선은 늘 30일
+}
+
 function render(){
 if(!state.summary) return;
-const label=metricLabel(metricFor(state.name));
-ui.bumpPart.querySelector('.vf-part-note').textContent=`${label}, 예측기간 1~${rankDays()}일`;
-ui.tablePart.querySelector('.vf-part-note').textContent=`최근 ${state.days}일 ${V.STAT_NAMES[state.stat]}, 예측기간 1~${rankDays()}일`;
-const lead=metricFor(state.name);
-ui.leadPart.querySelector('.vf-part-note').textContent=`${varInfo(lead.v).name}, 최근 30일 ${metricLabel(lead).slice(varInfo(lead.v).name.length+1)}`;
+renderNotes();
 renderTable();
 fitRows();
 renderBump();
