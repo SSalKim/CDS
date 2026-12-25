@@ -176,7 +176,8 @@ watchFocus();
 ui.trendLead=el('select',{onchange:()=>{state.trendLead=Number(ui.trendLead.value);renderTrend();}},
 V.TREND_LEADS.map(lead=>el('option',{value:lead,text:`${lead/24}일 예보`,selected:lead===state.trendLead})));
 ui.trend=el('div',{className:'vf-chart'});
-ui.table.addEventListener('click',event=>{const row=event.target.closest('tr[data-v]');if(row){choose(row.dataset.v);ui.table.querySelector('.vf-on button').focus({preventScroll:true});}});
+ui.table.addEventListener('click',event=>{const row=event.target.closest('tr[data-v]');if(row){choose(row.dataset.v);ui.table.querySelector('.vf-on button').focus({preventScroll:true});
+ui.bumpPart.scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});}}); // 순위와 그래프는 표 위에 있다
 ui.footer=el('div',{className:'mg-footer'});
 const corrLabel=el('label',{className:'mg-check',title:'모델 격자 고도와 지점 고도의 차이만큼 0.65°C/100m로 2m 기온을 보정한 오차(WMO 표준)를 봅니다. 끄면 모델 값을 그대로 비교합니다.'},[ui.corr,el('span',{text:'기온 고도 보정'})]);
 root.replaceChildren(
@@ -186,11 +187,11 @@ el('div',{className:'mg-cell mg-title'},[el('h1',{text:'모델예측성능진단
 el('nav',{},[el('a',{className:'mg-link',href:'meteogram.html',text:'주간예보가이던스'}),el('a',{className:'mg-link',href:'./',text:'일기도'})])]),
 cell('지점',pick(ui.station),'vf-stn'),cell('요소',pick(ui.metric),'mg-stn'),cell('지표',ui.stat,'vf-stat'),cell('집계 기간',ui.period,'mg-days'),cell('기온',corrLabel,'vf-corr')])]),
 ui.notice,ui.status,
-section('기간 누적 점수','줄을 누르면 아래 두 그래프가 그 요소로 바뀝니다',[ui.table]),
 ui.bumpPart=section('일별 순위',' ',[el('div',{className:'vf-board'},[
 el('div',{className:'vf-board-list'},[ui.standingHead=el('h3',{}),ui.standing]),
 el('div',{className:'vf-board-chart'},[ui.bumpHead=el('h3',{}),ui.bump])]),ui.bumpNote=el('p',{className:'vf-note'})]),
 ui.leadPart=section('리드타임별 점수',' ',[ui.lead]),
+section('기간 누적 점수','줄을 누르면 위의 순위와 그래프가 그 요소로 바뀝니다',[ui.table]),
 ui.trendPart=section('500hPa 고도 장기 추이','월별 RMSE',[el('div',{className:'vf-picks'},[pick(ui.trendLead)]),ui.trend]),
 el('details',{className:'mg-help'},[el('summary',{text:'도움말 · 계산 방법'}),ui.footer]));
 let timer=null;
