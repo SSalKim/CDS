@@ -17,7 +17,7 @@ aigfs:{name:'AIGFS',title:'AIGFS',org:'NOAA NCEP',color:'#84cc16'},
 cmc:{name:'CMC',title:'GDPS (GEM)',org:'ECCC MSC',color:'#0891b2'},
 ukmo:{name:'UKUM',title:'UM',org:'UK Met Office',color:'#2563eb'},
 icon:{name:'ICON',title:'ICON',org:'DWD',color:'#9333ea'},
-kim:{name:'KIM_GDAPS',short:'KIM',title:'GDAPS (KIM)',org:'KMA',color:'#f97316'},
+kim:{name:'KIM',title:'GDAPS (KIM)',org:'KMA',color:'#f97316'},
 weathernext:{name:'WeatherNext3',short:'WN3',title:'WeatherNext3 Mean',org:'Google DeepMind',color:'#92400e'}
 };
 // 화면에 쓰는 이름(12-26 사용자: 숫자와 단위를 붙이고, 벡터 오차는 그냥 바람). 생산 쪽 scores.VARIABLES의 이름보다 먼저 쓴다.
@@ -420,7 +420,9 @@ Object.keys(leads.sums).forEach(v=>{
 guestLeads.sums[v]={...leads.sums[v],[GUEST]:Object.fromEntries(Object.entries(leads.sums[v].aifs).map(([lead,values])=>[lead,guestCell(values,0.95)]))};
 });
 Object.keys(leads.contingency).forEach(key=>{guestLeads.contingency[key]={...leads.contingency[key],[GUEST]:leads.contingency[key].aifs};});
-return {format:1,sample:true,guests:{[GUEST]:{from:days[0].date,leads:guestLeads}},updated_at:new Date(nowMs).toISOString(),models,upper_models:upperModels,
+const guestMonths=Object.fromEntries(Object.entries(months).map(([month,byModel])=>[month,{...byModel,
+[GUEST]:Object.fromEntries(Object.entries(byModel.aifs).map(([lead,values])=>[lead,guestCell(values,0.97)]))}]));
+return {format:1,sample:true,guests:{[GUEST]:{from:days[0].date,leads:guestLeads,months:guestMonths}},updated_at:new Date(nowMs).toISOString(),models,upper_models:upperModels,
 variables:null,thresholds:[0.1,1,5,10],rules:{lapse_rate_k_per_m:0.0065,max_dz_m:600,day_leads:[6,168],cycles:['00','12'],common_sample:true,max_leads:SAMPLE_MAX_LEAD},
 days,months,leads:{days:30,...leads}};
 }

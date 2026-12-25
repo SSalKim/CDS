@@ -183,6 +183,7 @@ test('the sample has WeatherNext 3 on every day',()=>{
     assert.ok(history.length>80,metric.id);
     assert.ok('weathernext' in history[0].ranks,metric.id);
   });
+  assert.equal(core.monthTrend(on.months,120).models.weathernext.length,core.monthTrend(on.months,120).months.length);
 });
 
 test('a station file takes the place of the national scores and keeps the rest',()=>{
