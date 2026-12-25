@@ -338,8 +338,13 @@ el('span',{className:'vf-medal',text:rank?MEDALS[rank-1]||'':''}),
 el('span',{className:'vf-badge',style:`--c:${color}`,text:label.short}),
 el('span',{className:'vf-who'},[el('b',{text:label.title}),el('small',{text:label.org})]),
 el('span',{className:'vf-score'},[el('b',{text:value===null?'–':`${fixed(value,digits(metric.v,metric.stat))}${unit?` ${unit}`:''}`}),
-el('small',{text:value===null?`${rankDays()}일 예보 검증 중`:`1위 ${wins[model]||0}/${history.length}일`})])]);
+el('small',{text:value===null?waiting(model,metric):`1위 ${wins[model]||0}/${history.length}일`})])]);
 }));
+}
+
+/* 점수가 비어 있는 까닭: 아직 하루도 다 검증되지 않았거나, 검증된 날이 고른 집계 기간을 못 채웠거나(12-26 사용자). */
+function waiting(model,metric){
+return model===V.GUEST && V.guestRankedDays(state.source,V.GUEST,metric.v)?'집계 기간 채우는 중':`${rankDays()}일 예보 검증 중`;
 }
 
 /* 한 모델만 진하게. 누른 모델은 순위와 리드타임 그래프에 함께, 마우스를 올린 모델은 그 자리의 그래프에만 적용한다. */
