@@ -299,8 +299,8 @@ chart.appendChild(group);
 ui.bump.appendChild(chart);
 }
 
-/* PC에서는 순위와 누적 점수 표가 스크롤 없이 한 화면에 들어오도록 순위 한 줄의 높이를 창 높이에 맞춘다(12-26 사용자). 줄이 낮으면 이름과
-   기관을 한 줄에 쓴다. 창이 아주 낮으면 다 들어오지 않는다. */
+/* PC에서는 순위와 누적 점수 표가 스크롤 없이 한 화면에 들어오도록 순위 한 줄의 높이를 창 높이에 맞춘다(12-26 사용자). 이름과
+   기관을 두 줄로 쓸 높이보다는 줄이지 않으므로 창이 낮으면 표 끝이 화면 밖으로 나간다. */
 const PHONE=matchMedia('(max-width:760px)');
 const RANK_EXTRA=84; // 일별 순위에서 줄을 뺀 높이: 제목 둘과 날짜 축
 function fitRows(){
@@ -309,8 +309,7 @@ root.classList.toggle('vf-tight',innerHeight<880);
 const count=(state.summary.models||V.MODEL_ORDER).length;
 const top=ui.bumpPart.getBoundingClientRect().top+scrollY;
 const room=innerHeight-top-RANK_EXTRA-ui.tablePart.offsetHeight-32;
-state.row=Math.max(24,Math.min(50,Math.floor(room/count)));
-root.classList.toggle('vf-single',!PHONE.matches && state.row<32);
+state.row=Math.max(30,Math.min(50,Math.floor(room/count)));
 root.classList.toggle('vf-low',!PHONE.matches && state.row<42);
 root.style.setProperty('--vf-row',`${state.row}px`);
 }
