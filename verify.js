@@ -1,7 +1,7 @@
 /* 모델예측성능진단 페이지: ASOS·레윈존데 기준 모델별 점수(일별 순위 범프 차트, 기간 누적 점수표, 리드타임 곡선).
-   자료는 R2 verify/summary.json 하나(생산 저장소 public_charts/verify). 계산 규칙은 verify-core.js,
+   자료는 R2 verify/summary.json(전국)과, 지점을 고르면 verify/station/{지점}.json(생산 저장소 public_charts/verify). 계산 규칙은 verify-core.js,
    축 눈금은 meteogram-core.js(niceScale)를 같이 쓴다.
-   주소 인자: metric=t2m_mae, days=7|30|90, corr=0(기온 고도 보정 끄기), lv=z500, ls=rmse, off=aifs,cmc,
+   주소 인자: stn=47108(지점, 없으면 전국), v=t2m(요소), s=mae, rs=csi(강수 지표), days=7|30|90, corr=1(기온 고도 보정),
    sample=1(샘플 자료), base=https://.../(자료 주소 바꾸기) */
 (function(){
 'use strict';
@@ -9,8 +9,9 @@
 const V=window.VerifyCore;
 const M=window.MeteogramCore;
 const R2_BASE='https://cds.uzo1o1.party/';
-const GUEST_STORE='cdsVerifyWn3';
 const SUMMARY_KEY='verify/summary.json';
+const STATION_KEY=id=>`verify/station/${id}.json`;
+const STATIONS_KEY='meteogram/stations.json'; // 가이던스의 지점 목록
 const PERIODS=[7,30,90];
 const SVG_NS='http://www.w3.org/2000/svg';
 const params=new URLSearchParams(location.search);
@@ -18,15 +19,19 @@ function defaultDays(){
 return window.matchMedia && window.matchMedia('(max-width:640px)').matches?7:30;
 }
 const state={
-summary:null, // 화면이 쓰는 요약(WeatherNext 3을 켜면 이 모델도 있는 사례만 합친 것)
-source:null, // 받은 그대로의 요약
+summary:null, // 화면이 쓰는 요약(WeatherNext 3도 있는 사례만 합친 것)
+source:null, // 받은 그대로의 요약(지점을 고르면 그 지점 것)
+national:null, // 전국 요약
+station:/^\d{5}$/.test(params.get('stn')||'')?params.get('stn'):'', // 고른 지점, 빈 값이면 전국
+stations:[],
+stationFiles:new Map(),
 guest:false,
-metric:V.METRICS.some(m=>m.id===params.get('metric'))?params.get('metric'):'t2m_mae',
+name:params.get('v')||(params.get('metric')||'').split('_')[0]||'t2m', // 고른 요소: 표의 줄, 순위, 리드 곡선이 함께 쓴다
+stat:params.get('s')==='mae'?'mae':'rmse',
+rainStat:params.get('rs')==='csi'?'csi':'ets',
 days:PERIODS.includes(Number(params.get('days')))?Number(params.get('days')):defaultDays(),
-corr:params.get('corr')!=='0',
-leadVar:params.get('lv')||'t2m',
-leadStat:params.get('ls')||'rmse',
-off:new Set((params.get('off')||'').split(',').filter(Boolean)),
+corr:params.get('corr')==='1',
+trendLead:V.TREND_LEADS[1],
 variables:V.VARIABLES
 };
 const ui={};
@@ -64,9 +69,9 @@ return node;
 
 /* 겉은 글자, 누르면 기기의 원래 선택창이 뜬다. 값을 코드로 바꾼 뒤에는 syncPicks()로 글자를 맞춘다. */
 const picks=[];
-function pick(select,format){
+function pick(select){
 const value=el('span',{className:'mg-pick-value'});
-const sync=()=>{const option=select.options[select.selectedIndex];value.textContent=option?(format?format(option):option.textContent):'';};
+const sync=()=>{const option=select.options[select.selectedIndex];value.textContent=option?option.textContent:'';};
 select.addEventListener('change',()=>setTimeout(sync));
 picks.push(sync);
 return el('label',{className:'mg-pick'},[value,select]);
@@ -84,23 +89,34 @@ function section(title,note,children,name){
 return el('section',{className:`vf-part ${name||''}`},[el('div',{className:'vf-part-head'},[el('h2',{text:title}),note?el('span',{className:'vf-part-note',text:note}):null]),...children]);
 }
 
-function metricOf(id){
-return V.METRICS.find(metric=>metric.id===id)||V.METRICS[0];
+function metricFor(name){
+return varInfo(name).precip?{v:name,stat:state.rainStat,threshold:1}:{v:name,stat:state.stat};
+}
+
+/* 요소를 고른다: 위쪽 선택창과 표의 줄이 같은 일을 한다. */
+function choose(name){
+state.name=name;
+fillMetrics();
+syncUrl();render();
 }
 
 function varInfo(name){
-const info=state.variables[name]||V.VARIABLES[name]||{name,unit:''};
-return {...info,name:info.name.replace(/(\d) hPa/,'$1hPa')};
+return V.VARIABLES[name]||state.variables[name]||{name,unit:''};
 }
 
 function metricLabel(metric){
 const info=varInfo(metric.v);
-const stat=metric.stat==='ets'?`ETS ${metric.threshold} mm`:V.STAT_NAMES[metric.stat];
+const stat=V.STAT_NAMES[metric.stat]+(metric.threshold?` ${metric.threshold}mm`:'');
 return `${info.name} ${stat}`;
 }
 
+function rainStat(name){
+return ['ets','csi','fbi'].includes(name);
+}
+
 function digits(name,statName){
-if(statName==='ets'||statName==='pod'||statName==='far'||statName==='fbi') return 3;
+if(statName==='fbi') return 2;
+if(rainStat(statName)) return 3;
 return name==='z500'?1:2;
 }
 
@@ -108,47 +124,30 @@ function fixed(value,count){
 return value===null||value===undefined||!Number.isFinite(value)?'–':value.toFixed(count);
 }
 
+function signed(value,count){
+return Number.isFinite(value)?`${value>=0?'+':'−'}${fixed(Math.abs(value),count)}`:'–';
+}
+
 function dateLabel(date){
 return `${Number(date.slice(4,6))}/${Number(date.slice(6,8))}`;
 }
 
-/* WeatherNext 3은 순위일이 며칠 모이기 전에는 꺼 둔다. 켜면 모든 모델을 그 며칠만으로 비교하게 되기 때문이다. */
-function guestDefault(){
-return V.guestRankedDays(state.source,V.GUEST)>=V.GUEST_DEFAULT_DAYS;
-}
-
-/* 이 브라우저에서 마지막으로 고른 켜짐·꺼짐. 주소에는 넣지 않는다(공유한 주소로 드러나지 않게). */
-function guestChoice(){
-try{return localStorage.getItem(GUEST_STORE);}
-catch(error){return null;}
-}
-
-/* WeatherNext 3은 로그인한 사람에게만 있다(12-23 사용자, private-access.js). 샘플 화면에서는 주소에 wn3=1을 넣어야 보인다. */
-async function guestAllowed(){
-if(params.get('sample')==='1') return params.get('wn3')==='1';
-if(!CDSPrivate.base()) return false;
-try{await CDSPrivate.request('index.json',{timeout:5000});return true;}
-catch(error){return false;}
-}
-
-function setGuest(on){
-state.guest=on && Boolean((state.source.guests||{})[V.GUEST]);
-state.summary=state.guest?V.withGuest(state.source,V.GUEST):state.source;
-}
-
-function activeModels(list){
-return V.orderModels(list).filter(model=>!state.off.has(model));
+/* 화면이 쓸 요약을 정한다. WeatherNext 3은 검증 페이지에서만 모두에게 보인다(12-26 사용자): 점수는 대상 시각이 지난 예보로만 만든다. */
+function setSource(source){
+state.source=source;
+state.guest=Boolean((source.guests||{})[V.GUEST]);
+state.summary=state.guest?V.withGuest(source,V.GUEST):source;
 }
 
 function syncUrl(){
 const next=new URLSearchParams();
-if(state.metric!=='t2m_mae') next.set('metric',state.metric);
+if(state.station) next.set('stn',state.station);
+if(state.name!=='t2m') next.set('v',state.name);
+if(state.stat!=='rmse') next.set('s',state.stat);
+if(state.rainStat!=='ets') next.set('rs',state.rainStat);
 if(state.days!==defaultDays()) next.set('days',String(state.days));
-if(!state.corr) next.set('corr','0');
-if(state.leadVar!=='t2m') next.set('lv',state.leadVar);
-if(state.leadStat!=='rmse') next.set('ls',state.leadStat);
-if(state.off.size) next.set('off',[...state.off].join(','));
-['sample','base',...(params.get('sample')==='1'?['wn3']:[])].forEach(key=>{if(params.has(key)) next.set(key,params.get(key));});
+if(state.corr) next.set('corr','1');
+['sample','base'].forEach(key=>{if(params.has(key)) next.set(key,params.get(key));});
 const query=next.toString();
 history.replaceState(null,'',location.pathname+(query?'?'+query:''));
 }
@@ -158,89 +157,80 @@ history.replaceState(null,'',location.pathname+(query?'?'+query:''));
 function buildShell(){
 const root=document.getElementById('verifyApp');
 ui.notice=el('div',{className:'mg-notice',hidden:true});
-ui.metric=el('select',{onchange:()=>{state.metric=ui.metric.value;syncUrl();render();}},
-V.METRICS.map(metric=>el('option',{value:metric.id,text:metricLabel(metric),selected:metric.id===state.metric})));
+ui.station=el('select',{'aria-label':'지점',onchange:()=>setStation(ui.station.value)});
+ui.metric=el('select',{'aria-label':'요소',onchange:()=>choose(ui.metric.value)});
+ui.stat=el('div',{className:'mg-radios',role:'radiogroup','aria-label':'지표'});
+fillStations();
+fillMetrics();
 ui.period=el('div',{className:'mg-radios',role:'radiogroup','aria-label':'집계 기간'},PERIODS.map(days=>{
 const input=el('input',{type:'radio',name:'vfDays',value:days,checked:days===state.days,onchange:()=>{if(input.checked){state.days=days;syncUrl();render();}}});
 return el('label',{className:'mg-check mg-radio'},[input,el('span',{text:`${days}일`})]);
 }));
 ui.corr=el('input',{type:'checkbox',checked:state.corr,onchange:()=>{state.corr=ui.corr.checked;syncUrl();render();}});
-ui.models=el('div',{className:'mg-models'});
 ui.status=el('div',{className:'mg-status'});
-ui.first=el('b',{className:'vf-first'});
 ui.bump=el('div',{className:'vf-chart'});
-ui.bumpSide=el('div',{className:'vf-side mg-xscroll'});
-ui.streak=el('div',{className:'vf-streak'});
+ui.standing=el('ol',{className:'vf-standing'});
 ui.table=el('div',{className:'vf-table'});
-ui.leadVar=el('select',{onchange:()=>{state.leadVar=ui.leadVar.value;fixLeadStat();syncUrl();renderLead();}});
-ui.leadStat=el('select',{onchange:()=>{state.leadStat=ui.leadStat.value;syncUrl();renderLead();}});
 ui.lead=el('div',{className:'vf-chart'});
+watchFocus();
+ui.trendLead=el('select',{onchange:()=>{state.trendLead=Number(ui.trendLead.value);renderTrend();}},
+V.TREND_LEADS.map(lead=>el('option',{value:lead,text:`${lead/24}일 예보`,selected:lead===state.trendLead})));
+ui.trend=el('div',{className:'vf-chart'});
+ui.table.addEventListener('click',event=>{const row=event.target.closest('tr[data-v]');if(row){choose(row.dataset.v);ui.table.querySelector('.vf-on button').focus({preventScroll:true});}});
 ui.footer=el('div',{className:'mg-footer'});
-const corrLabel=el('label',{className:'mg-check',title:'모델 격자 고도와 지점 고도의 차이만큼 0.65 °C/100 m로 2 m 기온을 보정한 오차(WMO 표준). 끄면 보정 전 오차를 봅니다.'},[ui.corr,el('span',{text:'기온 고도 보정'})]);
+const corrLabel=el('label',{className:'mg-check',title:'모델 격자 고도와 지점 고도의 차이만큼 0.65°C/100m로 2m 기온을 보정한 오차(WMO 표준)를 봅니다. 끄면 모델 값을 그대로 비교합니다.'},[ui.corr,el('span',{text:'기온 고도 보정'})]);
 root.replaceChildren(
 el('div',{className:'mg-sheet'},[
 el('div',{className:'mg-head'},[
 el('div',{className:'mg-cell mg-title'},[el('h1',{text:'모델예측성능진단'}),
 el('nav',{},[el('a',{className:'mg-link',href:'meteogram.html',text:'주간예보가이던스'}),el('a',{className:'mg-link',href:'./',text:'일기도'})])]),
-cell('순위 기준',pick(ui.metric,option=>option.textContent.replace('(고도 보정)','').replace(' 벡터 오차',' 벡터')),'mg-stn'),cell('집계 기간',ui.period,'mg-days'),cell('기온',corrLabel,'vf-corr'),cell('1위',ui.first,'vf-first-cell')]),
-el('div',{className:'mg-opts'},[el('div',{className:'mg-group'},[el('span',{className:'mg-group-name',text:'모델'}),ui.models])])]),
+cell('지점',pick(ui.station),'vf-stn'),cell('요소',pick(ui.metric),'mg-stn'),cell('지표',ui.stat,'vf-stat'),cell('집계 기간',ui.period,'mg-days'),cell('기온',corrLabel,'vf-corr')])]),
 ui.notice,ui.status,
-el('div',{className:'vf-two'},[
-section('일별 순위','',[ui.bump,ui.bumpSide,ui.streak]),
-section('리드타임별 점수','최근 30일',[el('div',{className:'vf-picks'},[pick(ui.leadVar),pick(ui.leadStat)]),ui.lead])]),
-section('기간 누적 점수','',[ui.table]),
+section('기간 누적 점수','줄을 누르면 아래 두 그래프가 그 요소로 바뀝니다',[ui.table]),
+ui.bumpPart=section('일별 순위',' ',[el('div',{className:'vf-board'},[
+el('div',{className:'vf-board-list'},[ui.standingHead=el('h3',{}),ui.standing]),
+el('div',{className:'vf-board-chart'},[ui.bumpHead=el('h3',{}),ui.bump])]),ui.bumpNote=el('p',{className:'vf-note'})]),
+ui.leadPart=section('리드타임별 점수',' ',[ui.lead]),
+ui.trendPart=section('500hPa 고도 장기 추이','월별 RMSE',[el('div',{className:'vf-picks'},[pick(ui.trendLead)]),ui.trend]),
 el('details',{className:'mg-help'},[el('summary',{text:'도움말 · 계산 방법'}),ui.footer]));
 let timer=null;
 window.addEventListener('resize',()=>{clearTimeout(timer);timer=setTimeout(render,150);});
 }
 
-function fillModels(){
-const guest=(state.source.guests||{})[V.GUEST]?[V.GUEST]:[];
-const models=V.orderModels([...(state.source.models||V.MODEL_ORDER),...guest]);
-ui.models.replaceChildren(...models.map(model=>{
-const info=V.MODEL_INFO[model]||{name:model,color:'#64748b'};
-const isOn=()=>model===V.GUEST?state.guest:!state.off.has(model);
-const chip=el('button',{type:'button',className:'mg-model','aria-pressed':String(isOn()),
-title:model===V.GUEST?'켜면 지상 점수를 이 모델도 있는 날만으로 비교합니다.':null,onclick:()=>{
-if(model===V.GUEST){
-setGuest(!state.guest);
-try{localStorage.setItem(GUEST_STORE,state.guest?'1':'0');}
-catch(error){}
+function fillStations(){
+const chosen=option=>({...option,selected:option.value===state.station});
+ui.station.replaceChildren(el('option',{value:'',text:'전국(전체)',selected:!state.station}),
+...M.stationGroups(state.stations).map(({label,options})=>el('optgroup',{label},options.map(option=>el('option',chosen(option))))));
 }
-else if(state.off.has(model)) state.off.delete(model); else state.off.add(model);
-chip.setAttribute('aria-pressed',String(isOn()));
-syncUrl();render();
-}},[el('i',{style:`background:${info.color}`}),el('span',{className:'mg-full',text:info.name}),el('span',{className:'mg-brief',text:info.name.replace('_GDAPS','')})]);
-return chip;
+
+/* 고층은 존데 지점이 따로라 전국에만 있다. */
+function shownVariables(){
+return Object.keys(V.VARIABLES).filter(name=>name!=='t2m_raw' && !(state.station && V.isUpper(name)));
+}
+
+function fillMetrics(){
+const names=shownVariables();
+if(!names.includes(state.name)) state.name=names[0];
+ui.metric.replaceChildren(...names.map(name=>el('option',{value:name,text:varInfo(name).name,selected:name===state.name})));
+const rain=Boolean(varInfo(state.name).precip),key=rain?'rainStat':'stat';
+ui.stat.replaceChildren(...(rain?['ets','csi']:['rmse','mae']).map(stat=>{
+const input=el('input',{type:'radio',name:'vfStat',value:stat,checked:state[key]===stat,onchange:()=>{if(input.checked){state[key]=stat;syncUrl();render();}}});
+return el('label',{className:'mg-check mg-radio'},[input,el('span',{text:V.STAT_NAMES[stat]})]);
 }));
-}
-
-function fillLeadControls(){
-const names=Object.keys(V.VARIABLES).filter(name=>name!=='t2m_raw');
-ui.leadVar.replaceChildren(...names.map(name=>el('option',{value:name,text:varInfo(name).name,selected:name===state.leadVar})));
-fixLeadStat();
-}
-
-function leadStats(name){
-const info=varInfo(name);
-if(info.precip) return ['ets','pod','far','fbi','mae'];
-if(info.vector) return ['rmse','mae'];
-return ['rmse','bias','mae'];
-}
-
-function fixLeadStat(){
-const stats=leadStats(state.leadVar);
-if(!stats.includes(state.leadStat)) state.leadStat=stats[0];
-ui.leadStat.replaceChildren(...stats.map(name=>el('option',{value:name,text:name==='ets'||name==='pod'||name==='far'||name==='fbi'?`${V.STAT_NAMES[name]} (1 mm)`:V.STAT_NAMES[name],selected:name===state.leadStat})));
 }
 
 /* ---------- 그리기 ---------- */
 
 function render(){
 if(!state.summary) return;
+const label=metricLabel(metricFor(state.name));
+ui.bumpPart.querySelector('.vf-part-note').textContent=label;
+ui.leadPart.querySelector('.vf-part-note').textContent=`${label}, 최근 30일`;
 renderBump();
 renderTable();
 renderLead();
+renderTrend();
+focusModel();
 renderFooter();
 syncPicks();
 }
@@ -249,140 +239,154 @@ function periodDays(){
 return V.filterDays(state.summary.days,state.days);
 }
 
+/* 일별 순위: 왼쪽은 기간 전체 점수 순 목록, 오른쪽은 초기일마다의 순위. */
 function renderBump(){
-const metric=metricOf(state.metric);
-const history=V.rankHistory(periodDays(),metric,state.corr).map(item=>{
-// 끈 모델은 빼고 다시 순위를 매긴다.
-const values={};
-Object.entries(item.values).forEach(([model,value])=>{if(!state.off.has(model)) values[model]=value;});
-return {date:item.date,values,ranks:V.rankValues(values,V.higherIsBetter(metric))};
-});
+const metric=metricFor(state.name);
+const history=V.rankHistory(periodDays(),metric,state.corr,state.station?V.STATION_MIN_EVENTS:0);
 ui.bump.replaceChildren();
-ui.bumpSide.replaceChildren();
-ui.first.textContent='';
-ui.streak.textContent='';
+ui.standing.replaceChildren();
+[ui.standingHead,ui.bumpHead,ui.bumpNote].forEach(node=>{node.textContent='';});
 if(!history.length){
-const first=V.firstRankDate(state.summary.days,rankDays(),state.guest?V.variableOf(metric.v,state.corr):'');
-ui.first.textContent=first?`첫 순위는 ${Number(first.slice(4,6))}월 ${Number(first.slice(6,8))}일 낮에 나옵니다`:'아직 순위를 매길 날이 없습니다';
+const first=V.firstRankDate(state.summary.days,rankDays(),V.variableOf(metric.v,state.corr));
+const due=first && first>new Date(Date.now()+9*36e5).toISOString().slice(0,10).replace(/-/g,''); // 나중에 받기 시작한 요소는 지난 날짜가 나온다
+const dry=!first && state.station && Boolean(metric.threshold);
 ui.bump.appendChild(el('div',{className:'mg-empty',text:first
-?`자료를 모으는 중입니다. 첫 순위는 ${Number(first.slice(4,6))}월 ${Number(first.slice(6,8))}일 낮부터 나옵니다. 모든 모델의 Day 1~${rankDays()} 예보를 관측과 비교한 뒤에 매깁니다.`
+?`자료를 모으는 중입니다. ${due?`첫 순위는 ${Number(first.slice(4,6))}월 ${Number(first.slice(6,8))}일 낮부터 나옵니다. `:''}모든 모델의 Day 1~${rankDays()} 예보를 관측과 비교한 뒤에 순위를 매깁니다.`
+:dry?'이 지점에는 이 기간에 순위를 매길 만큼 비가 온 날이 없습니다.'
 :'이 기간에 모든 모델이 검증된 초기일이 아직 없습니다. 최신 순위일은 실시간보다 7~8일 늦습니다.'}));
 return;
 }
-const models=activeModels([...new Set(history.flatMap(item=>Object.keys(item.ranks)))]);
-const width=Math.max(320,ui.bump.clientWidth||900);
-// Room for the longest name at the end of its line: WeatherNext 3 is wider than KIM_GDAPS.
-const left=40,right=models.includes(V.GUEST)?104:86,top=16,row=24;
-const height=top+row*Math.max(models.length,1)+22;
+ui.standingHead.textContent=`최근 ${state.days}일 전체 순위`;
+ui.bumpHead.textContent='날짜별 순위';
+renderStanding(metric,history);
+const models=V.orderModels([...new Set(history.flatMap(item=>Object.keys(item.ranks)))]);
+const width=Math.max(300,ui.bump.clientWidth||900);
+// Right: room for the longest short name (ECMWF) at the end of its line. The rows are as high as the list's.
+const left=40,right=60,row=width<560?32:STANDING_ROW;
+const height=row*models.length+24;
 const step=history.length>1?(width-left-right)/(history.length-1):0;
 const x=k=>left+(history.length>1?k*step:(width-left-right)/2);
-const y=rank=>top+(rank-1)*row+row/2;
+const y=rank=>(rank-0.5)*row;
 const chart=svg('svg',{width,height,class:'vf-svg',role:'img','aria-label':`${metricLabel(metric)} 일별 순위`});
 for(let rank=1;rank<=models.length;rank++){
 chart.appendChild(svg('line',{x1:left,x2:width-right,y1:y(rank),y2:y(rank),class:'mg-grid'}));
 chart.appendChild(svg('text',{x:left-14,y:y(rank)+4,class:'mg-ytick','text-anchor':'end'},`${rank}위`));
 }
 const every=Math.max(1,Math.ceil(history.length/Math.max(2,Math.floor((width-left-right)/46))));
+const last=history.length-1;
 history.forEach((item,k)=>{
-if(k%every===0 || k===history.length-1) chart.appendChild(svg('text',{x:x(k),y:height-6,class:'mg-hour','text-anchor':'middle'},dateLabel(item.date)));
+if(k===last || k%every===0 && (last-k)*step>=36) chart.appendChild(svg('text',{x:x(k),y:height-6,class:'mg-hour','text-anchor':'middle'},dateLabel(item.date)));
 });
-const dots=step>=14;
 models.forEach(model=>{
 const info=V.MODEL_INFO[model]||{name:model,color:'#64748b'};
-const points=history.map((item,k)=>item.ranks[model]?[x(k),y(item.ranks[model]),item,k]:null);
+const points=history.map((item,k)=>item.ranks[model]?[x(k),y(item.ranks[model]),item]:null);
 let path='';
 points.forEach((point,k)=>{
-if(!point) return;
-path+=(k&&points[k-1]?'L':'M')+point[0].toFixed(1)+','+point[1].toFixed(1);
+if(point) path+=(k&&points[k-1]?'L':'M')+point[0].toFixed(1)+','+point[1].toFixed(1);
 });
 const group=svg('g',{class:'vf-line','data-model':model});
-group.appendChild(svg('path',{d:path,fill:'none',stroke:info.color,'stroke-width':dots?2.4:2,'stroke-linejoin':'round'}));
-points.forEach(point=>{
-if(!point) return;
-const [px,py,item]=point;
-const value=item.values[model];
-const label=`${info.name} ${dateLabel(item.date)} 초기: ${item.ranks[model]}위, ${metricLabel(metric)} ${fixed(value,digits(metric.v,metric.stat))}`;
-if(dots){
-const dot=svg('g',{});
-dot.appendChild(svg('circle',{cx:px,cy:py,r:8,fill:info.color}));
-dot.appendChild(svg('text',{x:px,y:py+3.5,class:'vf-dot-text','text-anchor':'middle'},String(item.ranks[model])));
-group.appendChild(titled(dot,label));
-}
-else group.appendChild(titled(svg('circle',{cx:px,cy:py,r:3,fill:info.color}),label));
-});
-const last=points.filter(Boolean).pop();
-if(last) group.appendChild(svg('text',{x:last[0]+(dots?11:6),y:last[1]+4,class:'vf-end',fill:info.color},info.name));
+group.appendChild(titled(svg('path',{d:path,class:'vf-hit'}),info.name));
+group.appendChild(svg('path',{d:path,fill:'none',stroke:info.color,'stroke-width':2.2,'stroke-linejoin':'round'}));
+points.filter(Boolean).forEach(([px,py,item])=>group.appendChild(titled(svg('circle',{cx:px,cy:py,r:step && step<8?1.6:3.4,fill:info.color}),
+`${info.name} ${dateLabel(item.date)} 초기: ${item.ranks[model]}위, ${metricLabel(metric)} ${fixed(item.values[model],digits(metric.v,metric.stat))}`)));
+const end=points.filter(Boolean).pop();
+if(end) group.appendChild(svg('text',{x:end[0]+9,y:end[1]+4,class:'vf-end',fill:info.color},V.modelLabel(model,metric.v).short));
 chart.appendChild(group);
 });
 ui.bump.appendChild(chart);
+ui.bumpNote.textContent=`점 하나가 초기일 하루이고 1~${rankDays()}일 예보를 합친 순위입니다. 왼쪽은 이 기간 ${history.length}일 전체 점수 순입니다. 모델을 누르면 그 모델만 진하게 보입니다.`;
+}
+
+const STANDING_ROW=50; // verify.css .vf-standing li의 높이
+const MEDALS=['🥇','🥈','🥉'];
+
+function renderStanding(metric,history){
 const wins=V.winCounts(history);
-const mean={};
-models.forEach(model=>{
-const ranks=history.map(item=>item.ranks[model]).filter(Boolean);
-mean[model]=ranks.length?ranks.reduce((a,b)=>a+b,0)/ranks.length:null;
+const unit=metric.threshold?'':varInfo(metric.v).unit;
+const rows=V.standing(periodDays(),metric,state.corr,state.summary.models||V.MODEL_ORDER);
+ui.standing.replaceChildren(...rows.map(({model,value,rank})=>{
+const {color}=V.MODEL_INFO[model]||{color:'#64748b'},label=V.modelLabel(model,metric.v);
+return el('li',{'data-model':model},[
+el('span',{className:'vf-place',text:rank||'–'}),
+el('span',{className:'vf-medal',text:rank?MEDALS[rank-1]||'':''}),
+el('span',{className:'vf-badge',style:`--c:${color}`,text:label.short}),
+el('span',{className:'vf-who'},[el('b',{text:label.title}),el('small',{text:label.org})]),
+el('span',{className:'vf-score'},[el('b',{text:value===null?'–':`${fixed(value,digits(metric.v,metric.stat))}${unit?` ${unit}`:''}`}),
+el('small',{text:value===null?`${rankDays()}일 예보 검증 중`:`1위 ${wins[model]||0}/${history.length}일`})])]);
+}));
+}
+
+/* 한 모델만 진하게: 가리키는 모델, 없으면 누른 모델. 순위와 리드타임 그래프에 함께 적용한다. */
+function focusModel(pointed){
+const one=pointed||state.focus;
+const groups=[ui.bump,ui.lead].flatMap(box=>[...box.querySelectorAll('.vf-line')]);
+const strong=groups.some(group=>group.dataset.model===one)?one:'';
+groups.forEach(group=>group.classList.toggle('vf-dim',Boolean(strong) && group.dataset.model!==strong));
+if(!pointed && strong) groups.filter(group=>group.dataset.model===strong).forEach(group=>group.parentNode.appendChild(group));
+ui.standing.querySelectorAll('li').forEach(row=>row.classList.toggle('vf-on',row.dataset.model===state.focus));
+}
+
+function watchFocus(){
+const modelAt=event=>{const node=event.target.closest('[data-model]');return node?node.dataset.model:'';};
+[ui.standing,ui.bump,ui.lead].forEach(box=>{
+box.addEventListener('mouseover',event=>focusModel(modelAt(event)));
+box.addEventListener('mouseleave',()=>focusModel());
+box.addEventListener('click',event=>{const model=modelAt(event);state.focus=model===state.focus?'':model;focusModel();});
 });
-const order=[...models].sort((a,b)=>(mean[a]??99)-(mean[b]??99));
-const nameOf=model=>(V.MODEL_INFO[model]||{name:model}).name;
-const line=(title,value)=>`<tr><th>${title}</th>${order.map(model=>`<td>${value(model)}</td>`).join('')}</tr>`;
-ui.bumpSide.innerHTML=`<table>${line('모델',model=>nameOf(model).replace('_GDAPS',''))}${line('1위 한 날',model=>wins[model]||0)}${line('평균 순위',model=>fixed(mean[model],1))}</table>`;
-const top1=[...models].sort((a,b)=>(wins[b]||0)-(wins[a]||0) || (mean[a]??99)-(mean[b]??99))[0];
-if(top1) ui.first.replaceChildren(el('span',{className:'mg-brief',text:'1위 '}),`${nameOf(top1)}, ${history.length}일 중 ${wins[top1]||0}일`);
-const streak=V.currentStreak(history);
-if(streak) ui.streak.textContent=`가장 최근 순위일(${dateLabel(history[history.length-1].date)} 초기) 1위는 ${nameOf(streak.model)}${streak.days>1?`, ${streak.days}일 연속`:''}입니다.`;
 }
 
 function renderTable(){
-const names=Object.keys(V.VARIABLES).filter(name=>name!=='t2m_raw');
+const names=shownVariables();
 const table=V.periodTable(periodDays(),names,state.corr);
-const models=activeModels(state.summary.models||V.MODEL_ORDER);
+const models=V.orderModels(state.summary.models||V.MODEL_ORDER);
 const columns=names.map(name=>{
 const info=varInfo(name);
-if(info.precip) return {name,stat:'ets',threshold:1};
-return {name,stat:'rmse',bias:!info.vector};
+return {name,...metricFor(name)};
 });
 const values=columns.map(column=>{
 const entry=table[column.name];
 const out={};
 models.forEach(model=>{
-if(column.stat==='ets'){
+if(column.threshold){
 const t=(entry.tables[V.tableKey(entry.variable,column.threshold)]||{})[model];
-out[model]={value:V.categorical(t,'ets'),pod:V.categorical(t,'pod'),far:V.categorical(t,'far'),fbi:V.categorical(t,'fbi'),n:t?t[0]+t[1]+t[2]+t[3]:0};
+const few=state.station && t && t[0]+t[2]<V.STATION_MIN_EVENTS;
+out[model]={value:few?null:V.categorical(t,column.stat),ets:V.categorical(t,'ets'),csi:V.categorical(t,'csi'),pod:V.categorical(t,'pod'),far:V.categorical(t,'far'),fbi:V.categorical(t,'fbi'),n:t?t[0]+t[1]+t[2]+t[3]:0};
 }
 else{
 const cell=entry.sums[model];
-out[model]={value:V.stat(cell,'rmse'),bias:V.stat(cell,'bias'),mae:V.stat(cell,'mae'),n:cell?cell[0]:0};
+out[model]={value:V.stat(cell,column.stat),rmse:V.stat(cell,'rmse'),bias:V.stat(cell,'bias'),mae:V.stat(cell,'mae'),n:cell?cell[0]:0};
 }
 });
 const ranked=models.map(model=>out[model].value).filter(Number.isFinite);
-const best=ranked.length?(column.stat==='ets'?Math.max(...ranked):Math.min(...ranked)):null;
+const best=ranked.length?(column.threshold?Math.max(...ranked):Math.min(...ranked)):null;
 return {out,best};
 });
 const any=values.some(item=>item.best!==null);
 if(!any){ui.table.innerHTML=`<p class="vf-note">모든 모델이 Day 1~${rankDays()}을 다 검증한 날이 생기면 점수가 채워집니다.</p>`;return;}
-const head=`<tr><th>변수</th>${models.map(model=>`<th><i style="background:${(V.MODEL_INFO[model]||{}).color}"></i>${(V.MODEL_INFO[model]||{name:model}).name.replace('_GDAPS','')}</th>`).join('')}</tr>`;
+const head=`<tr><th>변수</th>${models.map(model=>`<th><i style="background:${(V.MODEL_INFO[model]||{}).color}"></i>${V.modelLabel(model).short}</th>`).join('')}</tr>`;
 const rowOf=(column,k)=>{
 const info=varInfo(column.name);
 const cells=models.map(model=>{
 const item=values[k].out[model];
 if(!item || !Number.isFinite(item.value)) return '<td class="vf-na">–</td>';
 const d=digits(column.name,column.stat);
-const tip=column.stat==='ets'?`POD ${fixed(item.pod,3)}, FAR ${fixed(item.far,3)}, FBI ${fixed(item.fbi,2)}, 표본 ${item.n}`
-:`RMSE ${fixed(item.value,d)}, BIAS ${fixed(item.bias,d)}, MAE ${fixed(item.mae,d)}, 표본 ${item.n}`;
+const tip=column.threshold?`ETS ${fixed(item.ets,d)}, CSI ${fixed(item.csi,d)}, POD ${fixed(item.pod,3)}, FAR ${fixed(item.far,3)}, 치우침(FBI) ${fixed(item.fbi,2)}, 표본 ${item.n}`
+:`RMSE ${fixed(item.rmse,d)}, BIAS ${fixed(item.bias,d)}, MAE ${fixed(item.mae,d)}, 표본 ${item.n}`;
 const best=values[k].best!==null && Math.abs(item.value-values[k].best)<1e-12;
-return `<td class="${best?'vf-best':''}" title="${tip}"><b>${fixed(item.value,d)}</b>${column.bias?`<small>${item.bias>=0?'+':'−'}${fixed(Math.abs(item.bias),d)}</small>`:'<small></small>'}</td>`;
+return `<td class="${best?'vf-best':''}" title="${tip}"><b>${fixed(item.value,d)}</b><small>${column.threshold?`×${fixed(item.fbi,2)}`:signed(item.bias,d)}</small></td>`;
 }).join('');
-return `<tr><th>${info.name.replace(' 벡터 오차',' 벡터').replace('(T−Td)','').replace('(고도 보정)','')}<small>${info.precip?'ETS, 1 mm':info.unit}</small></th>${cells}</tr>`;
+return `<tr class="vf-row${column.name===state.name?' vf-on':''}" data-v="${column.name}"><th><button type="button" aria-pressed="${column.name===state.name}">${info.name}<small>${info.precip?`${V.STAT_NAMES[column.stat]}, 1mm`:info.unit}</small></button></th>${cells}</tr>`;
 };
 const band=(title,group)=>`<tr class="vf-band"><th colspan="${models.length+1}">${title}</th></tr>`+columns.map((column,k)=>(varInfo(column.name).group==='upper')===(group==='upper')?rowOf(column,k):'').join('');
-ui.table.innerHTML=`<div class="mg-xscroll"><table><thead>${head}</thead><tbody>${band('지상','surface')}${band('고층','upper')}</tbody></table></div><p class="vf-note">큰 숫자는 RMSE(강수는 ETS), 작은 숫자는 BIAS. 굵은 숫자가 가장 좋은 모델.</p>`;
+ui.table.innerHTML=`<div class="mg-xscroll"><table><thead>${head}</thead><tbody>${band('지상','surface')}${state.station?'':band('고층','upper')}</tbody></table></div><p class="vf-note">큰 숫자는 ${V.STAT_NAMES[state.stat]}(강수는 ${V.STAT_NAMES[state.rainStat]}), 작은 숫자는 BIAS(강수는 치우침: ×1보다 크면 비를 실제보다 자주, 작으면 드물게 예보). 굵은 숫자가 가장 좋은 모델.${models.includes(V.GUEST)?' WN3의 2m 기온과 이슬점은 관측소용 예보(WN3S)입니다.':''}</p>`;
 }
 
 function renderLead(){
-const leads=state.summary.leads||{};
-const name=V.variableOf(state.leadVar,state.corr);
-const info=varInfo(state.leadVar);
-const curves=V.leadCurve(leads,name,state.leadStat,1);
-const models=activeModels(Object.keys(curves));
+const leads=state.summary.leads||{},leadStat=metricFor(state.name).stat;
+const name=V.variableOf(state.name,state.corr);
+const info=varInfo(state.name);
+const curves=V.leadCurve(leads,name,leadStat,1);
+const models=V.orderModels(Object.keys(curves));
 ui.lead.replaceChildren();
 const all=models.flatMap(model=>curves[model].map(point=>point.value));
 if(!all.length){
@@ -390,16 +394,16 @@ ui.lead.appendChild(el('div',{className:'mg-empty',text:'아직 리드타임별 
 return;
 }
 const width=Math.max(320,ui.lead.clientWidth||900);
-const left=48,right=14,top=14,height=260,bottom=28;
-const categoricalStat=['ets','pod','far','fbi'].includes(state.leadStat);
-const scale=M.niceScale(Math.min(...all),Math.max(...all),5,{zero:!categoricalStat&&state.leadStat!=='bias',minSpan:categoricalStat?0.1:0.5});
+const left=48,right=18,top=14,height=300,bottom=28;
+const categoricalStat=rainStat(leadStat);
+const scale=M.niceScale(Math.min(...all),Math.max(...all),5,{zero:!categoricalStat&&leadStat!=='bias',minSpan:categoricalStat?0.1:0.5});
 const maxLead=Math.max(24,Math.ceil(Math.max(...models.flatMap(model=>curves[model].map(point=>point.lead)))/24)*24);
 const dayStep=maxLead/24>10 && width<700?2:1;
 const x=lead=>left+(width-left-right)*lead/maxLead;
 const y=value=>top+(height-top-bottom)*(1-(value-scale.min)/(scale.max-scale.min||1));
-const chart=svg('svg',{width,height,class:'vf-svg',role:'img','aria-label':`${info.name} 리드타임별 ${V.STAT_NAMES[state.leadStat]}`});
+const chart=svg('svg',{width,height,class:'vf-svg',role:'img','aria-label':`${info.name} 리드타임별 ${V.STAT_NAMES[leadStat]}`});
 scale.ticks.forEach(value=>{
-chart.appendChild(svg('line',{x1:left,x2:width-right,y1:y(value),y2:y(value),class:value===0?'mg-grid mg-zero':'mg-grid'}));
+chart.appendChild(svg('line',{x1:left,x2:width-right,y1:y(value),y2:y(value),class:value===(leadStat==='fbi'?1:0)?'mg-grid mg-zero':'mg-grid'}));
 chart.appendChild(svg('text',{x:left-6,y:y(value)+3.5,class:'mg-ytick','text-anchor':'end'},String(Number(value.toFixed(3)))));
 });
 for(let day=0;day<=maxLead/24;day++){
@@ -411,17 +415,93 @@ models.forEach(model=>{
 const color=(V.MODEL_INFO[model]||{color:'#64748b'}).color;
 const points=curves[model];
 const path=points.map((point,k)=>(k?'L':'M')+x(point.lead).toFixed(1)+','+y(point.value).toFixed(1)).join('');
-const group=svg('g',{'data-model':model});
+const group=svg('g',{class:'vf-line','data-model':model});
+group.appendChild(titled(svg('path',{d:path,class:'vf-hit'}),(V.MODEL_INFO[model]||{name:model}).name));
 group.appendChild(svg('path',{d:path,fill:'none',stroke:color,'stroke-width':2}));
 points.forEach(point=>group.appendChild(titled(svg('circle',{cx:x(point.lead),cy:y(point.value),r:2.6,fill:color}),
-`${(V.MODEL_INFO[model]||{name:model}).name} +${point.lead}h: ${fixed(point.value,digits(state.leadVar,state.leadStat))} (표본 ${point.n})`)));
+`${(V.MODEL_INFO[model]||{name:model}).name} +${point.lead}h: ${fixed(point.value,digits(state.name,leadStat))} (표본 ${point.n})`)));
 chart.appendChild(group);
 });
-chart.appendChild(svg('text',{x:left,y:10,class:'mg-unit'},categoricalStat?`${V.STAT_NAMES[state.leadStat]} (1 mm)`:`${V.STAT_NAMES[state.leadStat]} (${info.unit})`));
+chart.appendChild(svg('text',{x:left,y:10,class:'mg-unit'},categoricalStat?`${V.STAT_NAMES[leadStat]} (1mm)`:`${V.STAT_NAMES[leadStat]} (${info.unit})`));
 ui.lead.appendChild(chart);
-ui.lead.appendChild(el('div',{className:'vf-key'},models.map(model=>el('span',{},[el('i',{style:`background:${(V.MODEL_INFO[model]||{}).color}`}),(V.MODEL_INFO[model]||{name:model}).name]))));
+renderDayBias(V.dayBias(leads,name,1),models,info,{width,left,right,maxLead,x});
+ui.lead.appendChild(modelKey(models));
 const since=state.guest?V.guestUpperStart(state.source,V.GUEST,name):null;
-if(since) ui.lead.appendChild(el('p',{className:'vf-note',text:`WeatherNext 3의 고층 자료가 ${dateLabel(since)} 초기부터라 모든 모델을 그 뒤 사례만으로 비교했습니다. 아직 표본이 적습니다.`}));
+if(since) ui.lead.appendChild(el('p',{className:'vf-note',text:`WeatherNext3의 고층 자료는 ${dateLabel(since)} 초기부터 있습니다. 이 모델이 있는 리드타임은 모든 모델을 그 뒤 사례만으로 비교해 아직 표본이 적습니다.`}));
+}
+
+function modelKey(models){
+return el('div',{className:'vf-key'},models.map(model=>el('span',{'data-model':model},[el('i',{style:`background:${(V.MODEL_INFO[model]||{}).color}`}),(V.MODEL_INFO[model]||{name:model}).name])));
+}
+
+/* 리드 곡선 아래, 같은 가로축에 하루씩 묶은 치우침 막대. 기준선은 0, 강수는 1. */
+function renderDayBias(bars,models,info,{width,left,right,maxLead,x}){
+const shown=models.filter(model=>(bars[model]||[]).length);
+if(!shown.length) return;
+const rain=Boolean(info.precip),zero=rain?1:0,name=rain?V.STAT_NAMES.fbi:'BIAS';
+const values=shown.flatMap(model=>bars[model].map(bar=>bar.value));
+const top=22,height=160,bottom=8;
+const scale=M.niceScale(Math.min(zero,...values),Math.max(zero,...values),4,{minSpan:rain?0.4:0.2});
+const y=value=>top+(height-top-bottom)*(1-(value-scale.min)/(scale.max-scale.min||1));
+const chart=svg('svg',{width,height,class:'vf-svg',role:'img','aria-label':`${info.name} 하루별 ${name}`});
+scale.ticks.forEach(value=>{
+chart.appendChild(svg('line',{x1:left,x2:width-right,y1:y(value),y2:y(value),class:Math.abs(value-zero)<1e-9?'mg-grid mg-zero':'mg-grid'}));
+chart.appendChild(svg('text',{x:left-6,y:y(value)+3.5,class:'mg-ytick','text-anchor':'end'},String(Number(value.toFixed(3)))));
+});
+for(let day=0;day<=maxLead/24;day++) chart.appendChild(svg('line',{x1:x(day*24),x2:x(day*24),y1:top,y2:height-bottom,class:'mg-grid-day'}));
+const slot=(x(24)-x(0))*0.84/shown.length;
+shown.forEach((model,k)=>{
+const {name:full,color}=V.MODEL_INFO[model]||{name:model,color:'#64748b'};
+const group=svg('g',{class:'vf-line','data-model':model});
+bars[model].forEach(bar=>{
+const at=x((bar.day-0.5)*24)+(k-shown.length/2)*slot,from=y(zero),to=y(bar.value);
+group.appendChild(titled(svg('rect',{x:at.toFixed(1),y:Math.min(from,to).toFixed(1),width:Math.max(1,slot*0.82).toFixed(1),height:Math.max(1,Math.abs(from-to)).toFixed(1),fill:color}),
+`${full} ${bar.day}일째: ${rain?`${fixed(bar.value,2)} (관측 ${bar.n}번)`:`${signed(bar.value,digits(state.name,'bias'))} ${info.unit} (표본 ${bar.n})`}`));
+});
+chart.appendChild(group);
+});
+chart.appendChild(svg('text',{x:left,y:12,class:'mg-unit'},rain?`${name} (1mm, 1보다 크면 잦게 예보)`:`${info.vector?'풍속 BIAS':'BIAS'} (${info.unit}, 하루씩 묶음)`));
+ui.lead.appendChild(chart);
+}
+
+/* 달마다 하나씩 쌓이는 500hPa 고도 RMSE. 고층이라 지점을 고르면 없다. */
+function renderTrend(){
+ui.trend.replaceChildren();
+const {months,models:found}=V.monthTrend(state.summary.months,state.trendLead);
+ui.trendPart.hidden=Boolean(state.station) || !Object.keys(state.summary.months||{}).length;
+if(ui.trendPart.hidden) return;
+const models=V.orderModels(Object.keys(found));
+const all=models.flatMap(model=>found[model].map(point=>point.value));
+if(!all.length){
+ui.trend.appendChild(el('div',{className:'mg-empty',text:`${state.trendLead/24}일 예보를 검증한 자료가 아직 없습니다.`}));
+return;
+}
+const width=Math.max(320,ui.trend.clientWidth||900);
+const left=48,right=14,top=18,height=250,bottom=28;
+const slots=Math.max(6,months.length);
+const x=k=>left+(width-left-right)*(k+0.5)/slots;
+const scale=M.niceScale(Math.min(...all),Math.max(...all),5,{minSpan:4});
+const y=value=>top+(height-top-bottom)*(1-(value-scale.min)/(scale.max-scale.min||1));
+const monthName=(month,k)=>`${k===0||month.endsWith('01')?`${month.slice(0,4)}년 `:''}${Number(month.slice(4))}월`;
+const chart=svg('svg',{width,height,class:'vf-svg',role:'img','aria-label':`500hPa 고도 ${state.trendLead/24}일 예보 월별 RMSE`});
+scale.ticks.forEach(value=>{
+chart.appendChild(svg('line',{x1:left,x2:width-right,y1:y(value),y2:y(value),class:'mg-grid'}));
+chart.appendChild(svg('text',{x:left-6,y:y(value)+3.5,class:'mg-ytick','text-anchor':'end'},String(Number(value.toFixed(1)))));
+});
+const every=Math.max(1,Math.ceil(64*slots/(width-left-right)));
+months.forEach((month,k)=>{if(k%every===0) chart.appendChild(svg('text',{x:x(k),y:height-10,class:'mg-hour','text-anchor':'middle'},monthName(month,k)));});
+models.forEach(model=>{
+const {name,color}=V.MODEL_INFO[model]||{name:model,color:'#64748b'};
+const group=svg('g',{'data-model':model});
+const points=found[model].map(point=>({...point,k:months.indexOf(point.month)}));
+group.appendChild(svg('path',{d:points.map((point,k)=>(k && points[k-1].k===point.k-1?'L':'M')+x(point.k).toFixed(1)+','+y(point.value).toFixed(1)).join(''),fill:'none',stroke:color,'stroke-width':2}));
+points.forEach(point=>group.appendChild(titled(svg('circle',{cx:x(point.k),cy:y(point.value),r:3,fill:color}),
+`${name} ${point.month.slice(0,4)}년 ${Number(point.month.slice(4))}월 초기: ${fixed(point.value,1)}gpm (표본 ${point.n})`)));
+chart.appendChild(group);
+});
+chart.appendChild(svg('text',{x:left,y:12,class:'mg-unit'},'RMSE (gpm)'));
+ui.trend.append(chart,modelKey(models));
+if(months.length<3) ui.trend.appendChild(el('p',{className:'vf-note',text:'달마다 점이 하나씩 쌓입니다. 이번 달 점은 매일 바뀝니다.'}));
 }
 
 function rankDays(){
@@ -435,17 +515,62 @@ const updated=state.summary.updated_at?new Date(state.summary.updated_at).toLoca
 const ends=V.earlyEnds(rules.max_leads).map(item=>`${(V.MODEL_INFO[item.model]||{name:item.model}).name} ${Number((item.lead/24).toFixed(1))}일`);
 const rows=[
 ['비교','지상은 ASOS 매시 관측, 고층은 국내 레윈존데 00·12 UTC 관측.'],
-['기온 보정',`격자와 지점의 고도차 100 m마다 ${(rules.lapse_rate_k_per_m||0.0065)*100}°C. 고도차가 ${rules.max_dz_m||300} m를 넘는 지점은 뺌.`],
+['지점','전국(전체)은 ASOS 전체를 합친 점수. 지점은 주간예보가이던스와 같은 목록이고 지상 요소만 있음. 한 지점의 하루는 최대 56사례라 일별 순위가 크게 흔들리니 기간 누적 점수를 함께 볼 것. 관측이 20% 넘게 빠진 날은 순위에서 빼고, 강수는 1mm 이상 관측이 3번 이상일 때만 점수를 냄.'],
+['바람','RMSE와 MAE는 풍향까지 본 벡터 오차, BIAS는 풍속 오차(+면 실제보다 강하게 예보). 최상층은 일기도처럼 11~4월 초기는 300hPa, 5~10월은 200hPa.'],
+['강수 점수','CSI는 1mm 이상 예보했거나 관측된 경우 중 맞힌 비율, ETS는 거기서 우연히 맞은 몫을 뺀 값. 둘 다 클수록 좋음.'],
+['강수 치우침','1mm 이상 예보한 횟수를 관측된 횟수로 나눈 값(FBI). 1이면 횟수가 같고, 2면 두 배 자주 예보.'],
+['기온 보정',`기본은 모델 값을 그대로 비교. 켜면 격자와 지점의 고도차 100m마다 ${(rules.lapse_rate_k_per_m||0.0065)*100}°C. 고도차가 ${rules.max_dz_m||300}m를 넘는 지점은 뺌.`],
 ['순위',`초기일마다 1~${rankDays()}일 예보를 합쳐 매김. 모든 모델이 검증된 날만 매겨서 ${rankDays()}~${rankDays()+1}일 늦음.`],
 ['리드타임',`모든 모델을 같은 사례로 비교.${ends.length?` 먼저 끝나는 모델: ${ends.join(', ')}.`:''}`],
-['누적 점수','순위와 같은 날만 합침. 칸에 마우스를 올리면 MAE와 표본 수(강수는 POD, FAR, FBI).'],
-['WeatherNext 3',state.guest?`점수는 이 모델도 있는 날만 합침(지상은 ${dateLabel((state.source.guests[V.GUEST]||{}).from||'')} 초기부터, 고층은 2026.12.22. 12UTC 초기부터이며 순위와 누적 점수에는 ${rankDays()}일 예보까지 검증된 뒤부터 넣음). 기온·이슬점은 지상 관측소용 예보(0.05°)라 고도 보정 없이 비교. 앙상블 평균이라 약한 비는 넓고 강한 비는 약하게 나옴. 원자료 Google DeepMind(CC BY 4.0), 일부 날짜는 <a href="https://open-meteo.com/" target="_blank" rel="noopener">Weather data by Open-Meteo.com</a>, 점수는 CDS가 계산.`:''],
+['장기 추이','초기일이 든 달마다 모든 모델의 같은 사례를 합친 RMSE. 겨울에는 어느 모델이나 커지므로 같은 달끼리 비교할 것.'],
+['누적 점수','순위와 같은 날만 합침. 칸에 마우스를 올리면 MAE와 표본 수(강수는 CSI, POD, FAR).'],
+['WeatherNext3',state.guest?`순위와 누적 점수는 이 모델도 있는 날만 합침(지상은 ${dateLabel((state.source.guests[V.GUEST]||{}).from||'')} 초기부터, 고층은 2026.12.22. 12UTC 초기부터이며 순위와 누적 점수에는 ${rankDays()}일 예보까지 검증된 뒤부터 넣음). 2m 기온·이슬점은 관측소용 예보(WN3S, Station Head, 0.05°)라 고도 보정 없이 비교하고, 나머지는 격자 앙상블 평균(WN3). 앙상블 평균이라 약한 비는 넓고 강한 비는 약하게 나옴. 원자료 Google DeepMind(CC BY 4.0), 일부 날짜는 <a href="https://open-meteo.com/" target="_blank" rel="noopener">Weather data by Open-Meteo.com</a>, 점수는 CDS가 계산.`:''],
 ['갱신',updated?`${updated} KST`:'']
 ];
 ui.footer.innerHTML='<dl>'+rows.filter(row=>row[1]).map(([name,text])=>`<dt>${name}</dt><dd>${text}</dd>`).join('')+'</dl>';
 }
 
 /* ---------- 시작 ---------- */
+
+async function loadStations(){
+if(params.get('sample')==='1') return M.SAMPLE_STATIONS;
+try{
+const response=await fetch(dataBase()+STATIONS_KEY,{cache:'no-cache'});
+return response.ok?((await response.json()).stations||[]).filter(station=>station.panel!==false):[];
+}
+catch(error){return [];}
+}
+
+async function loadStation(id){
+if(params.get('sample')==='1') return V.buildStationSample(state.national,id);
+const response=await fetch(dataBase()+STATION_KEY(id),{cache:'no-cache'});
+if(response.status===404 || response.status===403) return null;
+if(!response.ok) throw new Error(`HTTP ${response.status}`);
+return response.json();
+}
+
+/* 지점을 바꾼다. 읽지 못하면 까닭을 적고 전국으로 돌아간다. */
+async function setStation(id){
+state.station=id;
+let problem='';
+if(id && !state.stationFiles.has(id)){
+ui.status.textContent='지점 점수를 읽는 중…';
+let file=null;
+try{file=await loadStation(id);}
+catch(error){problem=`지점 점수를 읽지 못했습니다: ${error.message}`;}
+if(file) state.stationFiles.set(id,file);
+else problem=problem||'이 지점의 점수가 아직 없습니다. 다음 검증 뒤에 나옵니다.';
+if(state.station!==id) return; // 읽는 동안 다른 지점을 골랐다
+}
+if(problem) state.station='';
+ui.status.textContent=problem;
+ui.status.classList.toggle('error',Boolean(problem));
+setSource(state.station?V.withStation(state.national,state.stationFiles.get(state.station)):state.national);
+fillStations();
+fillMetrics();
+syncUrl();
+render();
+}
 
 async function loadSummary(){
 if(params.get('sample')==='1') return V.buildSample(Date.now());
@@ -459,7 +584,7 @@ async function init(){
 buildShell();
 ui.status.textContent='검증 결과를 읽는 중…';
 let summary=null;
-const allowed=guestAllowed();
+const stations=loadStations();
 try{
 summary=await loadSummary();
 }
@@ -477,14 +602,12 @@ if(summary.sample){
 ui.notice.hidden=false;
 ui.notice.innerHTML='<b>샘플 자료</b> 화면 확인용으로 만든 가짜 점수입니다. 실제 결과는 <a href="verify.html">여기</a>.';
 }
-state.source=summary;
-if(!await allowed) delete summary.guests;
-setGuest(guestChoice()?guestChoice()==='1':guestDefault());
+state.national=summary;
+setSource(summary);
 if(summary.variables) state.variables={...V.VARIABLES,...summary.variables};
 ui.status.textContent='';
-fillModels();
-fillLeadControls();
-render();
+state.stations=await stations;
+await setStation(state.stations.some(station=>station.id===state.station)?state.station:'');
 }
 
 document.addEventListener('DOMContentLoaded',init);

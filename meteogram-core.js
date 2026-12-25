@@ -994,10 +994,25 @@ objects.set('verify/stations.json',sampleStationFit(now));
 return objects;
 }
 
+// 지점 목록의 묶음 이름은 지방청으로 적는다(12-22 사용자).
+const OFFICES={'서울':'수도권청','북강릉':'강원청','청주':'청주지청','대전':'대전청','전주':'전주지청','광주':'광주청','대구':'대구청','부산':'부산청','제주':'제주청'};
+
+/* 지점 선택 목록 [{label, options:[{value,text}]}] (주간예보가이던스와 검증 페이지가 같이 쓴다) */
+function stationGroups(stations){
+const names=new Map(stations.map(station=>[station.id,station.name]));
+const groups=new Map();
+stations.forEach(station=>{
+const key=station.group||station.id;
+if(!groups.has(key)) groups.set(key,[]);
+groups.get(key).push({value:station.id,text:`${String(station.stn).padStart(3,'0')} ${station.name}`});
+});
+return [...groups].map(([key,options])=>({label:names.has(key)?OFFICES[names.get(key)]||names.get(key):key,options}));
+}
+
 const api={GRID_MAGIC,DEM_MAGIC,BOX,FIELDS,DEFAULT_TIE_M,HOUR_MS,relativeHumidity,zoomWindow,panWindow,barsFrom,normalizeOrder,moveInOrder,
 parseGridHeader,parseDemHeader,bisectRight,distanceKm,insideGrid,selectPoint,pointRange,decodePoint,stationHeadPoint,
 demOffset,readInt16,insideBox,windSpeed,windDirection,cycleTime,cycleKey,previousLeads,precipBars,extremeWindows,PERIODS,periodExtremes,ensembleExtremes,leadsAround,mix,leadLabel,LAPSE_RATE,heightCorrection,correctedPair,shiftPeriods,chooseCycle,previousCycles,fromHourZero,
-niceScale,rangeTicks,zoomRange,obsSeries,obsPrecipBins,obsSnowBins,wetBulb,stationPressure,snowWindows,snowDepth,kmaSnowWindow,KMA_SNOW_WINDOW_CUTOVER,accumulate,stationFit,fitWithGuest,encodeGrid,buildSample,SAMPLE_STATIONS};
+niceScale,rangeTicks,zoomRange,obsSeries,obsPrecipBins,obsSnowBins,wetBulb,stationPressure,snowWindows,snowDepth,kmaSnowWindow,KMA_SNOW_WINDOW_CUTOVER,accumulate,stationFit,fitWithGuest,encodeGrid,buildSample,SAMPLE_STATIONS,stationGroups};
 
 if(typeof module!=='undefined' && module.exports) module.exports=api;
 else global.MeteogramCore=api;

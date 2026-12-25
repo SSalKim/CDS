@@ -128,11 +128,13 @@ test('a private server that fails does not touch the public charts',async()=>{
 });
 
 test('every page loads the access check before it is used',()=>{
-  for(const [page,user] of [['index.html','public-charts.js'],['meteogram.html','meteogram.js'],['verify.html','verify.js']]){
+  for(const [page,user] of [['index.html','public-charts.js'],['meteogram.html','meteogram.js']]){
     const html=fs.readFileSync(path.join(root,page),'utf8');
     const own=html.indexOf('private-access.js');
     assert(own>0 && own<html.indexOf(`src="${user}`),page);
   }
+  // Verification shows only the scores of past forecasts, to everyone (12-26, user).
+  assert.ok(!fs.readFileSync(path.join(root,'verify.html'),'utf8').includes('private-access.js'));
   // The line on the chart page is hidden until a WeatherNext 3 chart is chosen.
   assert.match(fs.readFileSync(path.join(root,'index.html'),'utf8'),/id="weatherNextNotice"[^>]* hidden>/);
 });
