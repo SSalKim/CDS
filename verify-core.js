@@ -18,7 +18,7 @@ cmc:{name:'CMC',title:'GDPS (GEM)',org:'ECCC MSC',color:'#0891b2'},
 ukmo:{name:'UKUM',title:'UM',org:'UK Met Office',color:'#2563eb'},
 icon:{name:'ICON',title:'ICON',org:'DWD',color:'#9333ea'},
 kim:{name:'KIM',title:'GDAPS (KIM)',org:'KMA',color:'#f97316'},
-weathernext:{name:'WeatherNext3',short:'WN3',title:'WeatherNext3 Mean',org:'Google DeepMind',color:'#92400e'}
+weathernext:{name:'WN3',title:'WeatherNext3 Mean',org:'Google DeepMind',color:'#92400e'}
 };
 // 화면에 쓰는 이름(12-26 사용자: 숫자와 단위를 붙이고, 벡터 오차는 그냥 바람). 생산 쪽 scores.VARIABLES의 이름보다 먼저 쓴다.
 const VARIABLES={
@@ -54,7 +54,7 @@ const STATION_HEAD=['t2m','t2m_raw','td2m'];
 function modelLabel(model,name){
 const info=MODEL_INFO[model]||{name:model};
 const label={short:info.short||info.name,title:info.title||info.name,org:info.org||''};
-return model===GUEST && STATION_HEAD.includes(name)?{...label,short:'WN3S',title:'WeatherNext3 Station Head'}:label;
+return model===GUEST && STATION_HEAD.includes(name)?{...label,title:'WeatherNext3 Station Head'}:label;
 }
 
 function orderModels(list){

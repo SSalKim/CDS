@@ -224,10 +224,11 @@ assert.ok(names.every(name=>!/\d (m|hPa|mm)\b/.test(name)),names.join());
 assert.deepEqual([core.VARIABLES.wind10.name,core.VARIABLES.wind850.name,core.VARIABLES.q700.name],['10m 바람','850hPa 바람','700hPa 비습']);
 assert.deepEqual(['kim','weathernext','ecmwf','new'].map(model=>core.modelLabel(model).short),['KIM','WN3','ECMWF','new']);
 // Only the 2 m temperature and dewpoint of WeatherNext 3 are its station head.
-assert.deepEqual(Object.keys(core.VARIABLES).filter(name=>core.modelLabel('weathernext',name).short==='WN3S').sort(),['t2m','t2m_raw','td2m']);
+assert.deepEqual(Object.keys(core.VARIABLES).filter(name=>core.modelLabel('weathernext',name).title==='WeatherNext3 Station Head').sort(),['t2m','t2m_raw','td2m']);
+assert.ok(Object.keys(core.VARIABLES).every(name=>core.modelLabel('weathernext',name).short==='WN3')); // 상자 글자는 하나로(12-26 사용자)
 assert.equal(core.modelLabel('weathernext','td2m').title,'WeatherNext3 Station Head');
 assert.equal(core.modelLabel('gfs','t2m').short,'GFS');
-assert.equal(core.MODEL_INFO.weathernext.name,'WeatherNext3');
+assert.equal(core.MODEL_INFO.weathernext.name,'WN3');
 });
 
 test('the standing is by the score of the whole period, models without one last',()=>{
