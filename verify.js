@@ -231,7 +231,7 @@ const label=metricLabel(metricFor(state.name)),leads=`예측기간 1~${rankDays(
 const corrected=shown=>state.corr && shown?'기온 고도 보정':'';
 const write=(part,items)=>{part.querySelector('.vf-part-note').textContent=[place,...items].filter(Boolean).join(', ');};
 write(ui.bumpPart,[label,corrected(state.name==='t2m'),leads,`최근 ${state.days}일`]);
-write(ui.tablePart,[V.STAT_NAMES[state.stat],corrected(true),leads,`최근 ${state.days}일`]);
+write(ui.tablePart,[`${V.STAT_NAMES[state.stat]} 및 BIAS`,corrected(true),leads,`최근 ${state.days}일`]);
 write(ui.leadPart,[label,corrected(state.name==='t2m'),'최근 30일']); // 리드 곡선은 늘 30일
 }
 
@@ -318,7 +318,7 @@ const root=ui.bumpPart.parentNode;
 root.classList.toggle('vf-tight',innerHeight<840);
 const count=(state.summary.models||V.MODEL_ORDER).length;
 const top=ui.bumpPart.getBoundingClientRect().top+scrollY;
-const room=innerHeight-top-RANK_EXTRA-ui.tablePart.offsetHeight-20;
+const room=innerHeight-top-RANK_EXTRA-ui.tablePart.offsetHeight-4;
 state.row=Math.max(30,Math.min(50,Math.floor(room/count)));
 root.classList.toggle('vf-low',!PHONE.matches && state.row<42);
 root.style.setProperty('--vf-row',`${state.row}px`);
@@ -420,7 +420,10 @@ return `<td class="${best?'vf-best':''}" title="${tip}"><b>${fixed(item.value,d)
 return `<tr class="vf-row${column.name===state.name?' vf-on':''}" data-v="${column.name}"><th><button type="button" aria-pressed="${column.name===state.name}">${info.name}<small>${info.precip?`${V.STAT_NAMES[column.stat]}, 1mm`:info.unit}</small></button></th>${cells}</tr>`;
 };
 const band=(title,group)=>`<tr class="vf-band"><th colspan="${models.length+1}">${title}</th></tr>`+columns.map((column,k)=>(varInfo(column.name).group==='upper')===(group==='upper')?rowOf(column,k):'').join('');
-ui.table.innerHTML=`<div class="mg-xscroll"><table><thead>${head}</thead><tbody>${band('지상','surface')}${state.station?'':band('고층','upper')}</tbody></table></div><p class="vf-note">큰 숫자는 ${V.STAT_NAMES[state.stat]}(강수는 ${V.STAT_NAMES[state.rainStat]}), 작은 숫자는 BIAS(강수는 치우침: ×1보다 크면 비를 실제보다 자주, 작으면 드물게 예보). 굵은 숫자가 가장 좋은 모델.${models.includes(V.GUEST)?' WN3의 2m 기온과 이슬점은 관측소용 예보(Station Head)입니다.':''}</p>`;
+const notes=[`큰 숫자는 ${V.STAT_NAMES[state.stat]}(강수는 ${V.STAT_NAMES[state.rainStat]}), 작은 숫자는 BIAS(+일 경우 모델이 과대 모의), 강수는 BIAS 대신 치우침(×1보다 크면 강수를 실제보다 자주 예보)`,
+'굵은 숫자는 예측성능이 가장 높은 모델'];
+if(models.includes(V.GUEST)) notes.push('WeatherNext3의 2m 기온과 이슬점은 관측소 전용 예보(Station Head, 0.05°) 자료');
+ui.table.innerHTML=`<div class="mg-xscroll"><table><thead>${head}</thead><tbody>${band('지상','surface')}${state.station?'':band('고층','upper')}</tbody></table></div><ul class="vf-note vf-notes">${notes.map(text=>`<li>${text}</li>`).join('')}</ul>`;
 }
 
 function renderLead(){
@@ -567,7 +570,7 @@ const rows=[
 ['장기 추이','초기일이 든 달마다 모든 모델의 같은 사례를 합친 RMSE. 겨울에는 어느 모델이나 커지므로 같은 달끼리 비교할 것.'],
 ['누르기','순위의 모델을 누르면 순위와 리드타임 그래프에서 그 모델만 진해지고, 누적 점수의 줄을 누르면 두 그래프가 그 요소로 바뀜.'],
 ['누적 점수','순위와 같은 날만 합침. 칸에 마우스를 올리면 MAE와 표본 수(강수는 CSI, POD, FAR).'],
-['WeatherNext3',state.guest?`순위와 누적 점수는 이 모델도 있는 날만 합침(지상은 ${dateLabel((state.source.guests[V.GUEST]||{}).from||'')} 초기부터, 고층은 2026.12.22. 12UTC 초기부터이며 순위와 누적 점수에는 ${rankDays()}일 예보까지 검증된 뒤부터 넣음). 2m 기온·이슬점은 관측소용 예보(Station Head, 0.05°)라 고도 보정 없이 비교하고, 나머지는 격자 앙상블 평균(WN3). 앙상블 평균이라 약한 비는 넓고 강한 비는 약하게 나옴. 원자료 Google DeepMind(CC BY 4.0), 일부 날짜는 <a href="https://open-meteo.com/" target="_blank" rel="noopener">Weather data by Open-Meteo.com</a>, 점수는 CDS가 계산.`:''],
+['WeatherNext3',state.guest?`순위와 누적 점수는 이 모델도 있는 날만 합침(지상은 ${dateLabel((state.source.guests[V.GUEST]||{}).from||'')} 초기부터, 고층은 2026.12.22. 12UTC 초기부터이며 순위와 누적 점수에는 ${rankDays()}일 예보까지 검증된 뒤부터 넣음). 2m 기온·이슬점은 관측소 전용 예보(Station Head, 0.05°)라 고도 보정 없이 비교하고, 나머지는 격자 앙상블 평균(WN3). 앙상블 평균이라 약한 비는 넓고 강한 비는 약하게 나옴. 원자료 Google DeepMind(CC BY 4.0), 일부 날짜는 <a href="https://open-meteo.com/" target="_blank" rel="noopener">Weather data by Open-Meteo.com</a>, 점수는 CDS가 계산.`:''],
 ['갱신',updated?`${updated} KST`:'']
 ];
 ui.footer.innerHTML='<dl>'+rows.filter(row=>row[1]).map(([name,text])=>`<dt>${name}</dt><dd>${text}</dd>`).join('')+'</dl>';
