@@ -137,7 +137,7 @@ return `${Number(date.slice(4,6))}/${Number(date.slice(6,8))}`;
 function setSource(source){
 state.source=source;
 state.guest=Boolean((source.guests||{})[V.GUEST]);
-state.summary=state.guest?V.withGuest(source,V.GUEST):source;
+state.summary=state.guest?V.withGuest(source,V.GUEST,state.days):source;
 }
 
 function syncUrl(){
@@ -164,7 +164,7 @@ ui.stat=el('div',{className:'mg-radios',role:'radiogroup','aria-label':'지표'}
 fillStations();
 fillMetrics();
 ui.period=el('div',{className:'mg-radios',role:'radiogroup','aria-label':'집계 기간'},PERIODS.map(days=>{
-const input=el('input',{type:'radio',name:'vfDays',value:days,checked:days===state.days,onchange:()=>{if(input.checked){state.days=days;syncUrl();render();}}});
+const input=el('input',{type:'radio',name:'vfDays',value:days,checked:days===state.days,onchange:()=>{if(input.checked){state.days=days;setSource(state.source);syncUrl();render();}}});
 return el('label',{className:'mg-check mg-radio'},[input,el('span',{text:`${days}일`})]);
 }));
 ui.corr=el('input',{type:'checkbox',checked:state.corr,onchange:()=>{state.corr=ui.corr.checked;syncUrl();render();}});
@@ -338,8 +338,13 @@ el('span',{className:'vf-medal',text:rank?MEDALS[rank-1]||'':''}),
 el('span',{className:'vf-badge',style:`--c:${color}`,text:label.short}),
 el('span',{className:'vf-who'},[el('b',{text:label.title}),el('small',{text:label.org})]),
 el('span',{className:'vf-score'},[el('b',{text:value===null?'–':`${fixed(value,digits(metric.v,metric.stat))}${unit?` ${unit}`:''}`}),
-el('small',{text:value===null?`${rankDays()}일 예보 검증 중`:`1위 ${wins[model]||0}/${history.length}일`})])]);
+el('small',{text:value===null?waiting(model,metric):`1위 ${wins[model]||0}/${history.length}일`})])]);
 }));
+}
+
+/* 점수가 비어 있는 까닭: 아직 하루도 다 검증되지 않았거나, 검증된 날이 고른 집계 기간을 못 채웠거나(12-26 사용자). */
+function waiting(model,metric){
+return model===V.GUEST && V.guestRankedDays(state.source,V.GUEST,metric.v)?'집계 기간 채우는 중':`${rankDays()}일 예보 검증 중`;
 }
 
 /* 한 모델만 진하게. 누른 모델은 순위와 리드타임 그래프에 함께, 마우스를 올린 모델은 그 자리의 그래프에만 적용한다. */
@@ -471,7 +476,7 @@ chart.appendChild(svg('text',{x:left,y:10,class:'mg-unit'},categoricalStat?`${V.
 ui.lead.appendChild(chart);
 renderDayBias(V.dayBias(leads,name,1),models,info,{width,left,right,maxLead,x});
 ui.lead.appendChild(modelKey(models));
-const since=state.guest?V.guestUpperStart(state.source,V.GUEST,name):null;
+const since=state.guest?V.guestUpperStart(state.source,V.GUEST,name,(state.source.leads||{}).days||30):null;
 if(since) ui.lead.appendChild(el('p',{className:'vf-note',text:`WeatherNext3의 고층 자료는 ${dateLabel(since)} 초기부터 있습니다. 이 모델이 있는 리드타임은 모든 모델을 그 뒤 사례만으로 비교해 아직 표본이 적습니다.`}));
 }
 
@@ -559,8 +564,9 @@ const rules=state.summary.rules||{};
 const updated=state.summary.updated_at?new Date(state.summary.updated_at).toLocaleString('ko-KR',{timeZone:'Asia/Seoul'}):'';
 const ends=V.earlyEnds(rules.max_leads).map(item=>`${(V.MODEL_INFO[item.model]||{name:item.model}).name} ${Number((item.lead/24).toFixed(1))}일`);
 const rows=[
-['비교','지상은 ASOS 매시 관측, 고층은 국내 레윈존데 00·12 UTC 관측.'],
-['지점','전국(전체)은 ASOS 전체를 합친 점수. 지점은 주간예보가이던스와 같은 목록이고 지상 요소만 있음. 한 지점의 하루는 최대 56사례라 일별 순위가 크게 흔들리니 기간 누적 점수를 함께 볼 것. 관측이 20% 넘게 빠진 날은 순위에서 빼고, 강수는 1mm 이상 관측이 3번 이상일 때만 점수를 냄.'],
+// 지점 수는 지점 목록에서 센다(12-26 사용자: 관측 장비 이름인 ASOS 대신 지상(SFC) 자료로 적는다).
+['비교',`국내 지상(SFC) 관측지점 ${state.stationCount?`${state.stationCount}개소 `:''}시간자료, 정규 고층(TEMP) 관측지점 9개소 00·12 UTC 자료. 차량 고층관측이 있는 날은 함께 씀.`],
+['지점','전국(전체)은 지상(SFC) 전체를 합친 점수. 지점은 주간예보가이던스와 같은 목록이고 지상 요소만 있음. 한 지점의 하루는 최대 56사례라 일별 순위가 크게 흔들리니 기간 누적 점수를 함께 볼 것. 관측이 20% 넘게 빠진 날은 순위에서 빼고, 강수는 1mm 이상 관측이 3번 이상일 때만 점수를 냄.'],
 ['바람','RMSE와 MAE는 풍향까지 본 벡터 오차, BIAS는 풍속 오차(+면 실제보다 강하게 예보). 최상층은 일기도처럼 11~4월 초기는 300hPa, 5~10월은 200hPa.'],
 ['강수 점수','CSI는 1mm 이상 예보했거나 관측된 경우 중 맞힌 비율, ETS는 거기서 우연히 맞은 몫을 뺀 값. 둘 다 클수록 좋음.'],
 ['강수 치우침','1mm 이상 예보한 횟수를 관측된 횟수로 나눈 값(FBI). 1이면 횟수가 같고, 2면 두 배 자주 예보.'],
@@ -570,7 +576,7 @@ const rows=[
 ['장기 추이','초기일이 든 달마다 모든 모델의 같은 사례를 합친 RMSE. 겨울에는 어느 모델이나 커지므로 같은 달끼리 비교할 것.'],
 ['누르기','순위의 모델을 누르면 순위와 리드타임 그래프에서 그 모델만 진해지고, 누적 점수의 줄을 누르면 두 그래프가 그 요소로 바뀜.'],
 ['누적 점수','순위와 같은 날만 합침. 칸에 마우스를 올리면 MAE와 표본 수(강수는 CSI, POD, FAR).'],
-['WeatherNext3',state.guest?`순위와 누적 점수는 이 모델도 있는 날만 합침(지상은 ${dateLabel((state.source.guests[V.GUEST]||{}).from||'')} 초기부터, 고층은 2026.12.22. 12UTC 초기부터이며 순위와 누적 점수에는 ${rankDays()}일 예보까지 검증된 뒤부터 넣음). 2m 기온·이슬점은 관측소 전용 예보(Station Head, 0.05°)라 고도 보정 없이 비교하고, 나머지는 격자 앙상블 평균(WN3). 앙상블 평균이라 약한 비는 넓고 강한 비는 약하게 나옴. 원자료 Google DeepMind(CC BY 4.0), 일부 날짜는 <a href="https://open-meteo.com/" target="_blank" rel="noopener">Weather data by Open-Meteo.com</a>, 점수는 CDS가 계산.`:''],
+['WeatherNext3',state.guest?`순위와 누적 점수는 이 모델도 있는 날만 합침(지상은 ${dateLabel((state.source.guests[V.GUEST]||{}).from||'')} 초기부터, 고층은 2026.12.22. 12UTC 초기부터이며 순위와 누적 점수에는 고른 집계 기간을 채운 뒤부터 넣음). 2m 기온·이슬점은 관측소 전용 예보(Station Head, 0.05°)라 고도 보정 없이 비교하고, 나머지는 격자 앙상블 평균(WN3). 앙상블 평균이라 약한 비는 넓고 강한 비는 약하게 나옴. 원자료 Google DeepMind(CC BY 4.0), 일부 날짜는 <a href="https://open-meteo.com/" target="_blank" rel="noopener">Weather data by Open-Meteo.com</a>, 점수는 CDS가 계산.`:''],
 ['갱신',updated?`${updated} KST`:'']
 ];
 ui.footer.innerHTML='<dl>'+rows.filter(row=>row[1]).map(([name,text])=>`<dt>${name}</dt><dd>${text}</dd>`).join('')+'</dl>';
@@ -579,10 +585,15 @@ ui.footer.innerHTML='<dl>'+rows.filter(row=>row[1]).map(([name,text])=>`<dt>${na
 /* ---------- 시작 ---------- */
 
 async function loadStations(){
-if(params.get('sample')==='1') return M.SAMPLE_STATIONS;
+if(params.get('sample')==='1'){
+state.stationCount=M.SAMPLE_STATIONS.length;
+return M.SAMPLE_STATIONS;
+}
 try{
 const response=await fetch(dataBase()+STATIONS_KEY,{cache:'no-cache'});
-return response.ok?((await response.json()).stations||[]).filter(station=>station.panel!==false):[];
+const all=response.ok?((await response.json()).stations||[]):[];
+state.stationCount=all.length;
+return all.filter(station=>station.panel!==false);
 }
 catch(error){return [];}
 }

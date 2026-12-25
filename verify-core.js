@@ -261,13 +261,13 @@ return (VARIABLES[name]||{}).group==='upper';
 const pick=(values,keep)=>Object.fromEntries(Object.entries(values||{}).filter(([key])=>keep(key)));
 
 /* 손님을 넣은 요약: 손님도 있는 사례만 합친 값이고, 손님이 없는 날은 순위가 없다. 고층은 12-23 자료부터 받으므로(지난 자료는 요금이 들어
-   받지 않음) 순위와 누적 점수는 요소마다 손님까지 순위가 나온 날이 없으면 손님 없는 원래 값을 쓴다. 리드 곡선은 리드마다 손님
+   받지 않음) 순위와 누적 점수는 요소마다 손님이 집계 기간(count일)을 채우기 전까지 손님 없는 원래 값을 쓴다(guestJoins). 리드 곡선은 리드마다 손님
    점수가 있으면 손님이 있는 사례로, 아직 없는 리드는 원래 사례로 그린다(한 리드 안에서는 모든 모델이 같은 사례다). */
-function withGuest(summary,guest){
+function withGuest(summary,guest,count){
 const own=(summary.guests||{})[guest];
 if(!own) return summary;
 const leads=summary.leads||{},ownLeads=own.leads||{};
-const shared=name=>guestRankedDays(summary,guest,name)>0;
+const joins={},shared=name=>name in joins?joins[name]:joins[name]=guestJoins(summary,guest,name,count);
 const mixed=(base,found)=>({...pick(base,name=>!shared(name)),...pick(found,shared)});
 const byLead=(base,found)=>{
 const out={...base};
@@ -293,9 +293,20 @@ function guestRankedDays(summary,guest,name){
 return (summary.days||[]).filter(day=>(((day.guests||{})[guest]||{}).ranked||[]).includes(name||'t2m')).length;
 }
 
-/* 고층 리드 곡선이 손님 때문에 짧은 기간만 담고 있으면 손님의 첫 초기일, 아니면 null (순위일이 생기면 null) */
-function guestUpperStart(summary,guest,name){
-if(!isUpper(name) || guestRankedDays(summary,guest,name)>0) return null;
+/* 손님을 순위에 넣을지. 고층은 과거 30일을 다른 모델만으로 채워 두었으므로(12-26 사용자), 손님이 하루 나왔다고 그날들을 버리지 않게
+   집계 기간의 첫 순위일부터 손님도 순위가 있을 때 넣는다. count가 없으면 하루만 있어도 넣는다. */
+function guestJoins(summary,guest,name,count){
+if(!guestRankedDays(summary,guest,name)) return false;
+if(!isUpper(name) || !count) return true;
+const first=days=>days.map(day=>day.date).sort()[0];
+const own=(summary.days||[]).filter(day=>(((day.guests||{})[guest]||{}).ranked||[]).includes(name));
+const period=rankedPeriod(summary.days,count).filter(day=>(day.ranked||[]).includes(name));
+return period.length>0 && first(own)<=first(period);
+}
+
+/* 고층 리드 곡선이 손님 때문에 짧은 기간만 담고 있으면 손님의 첫 초기일, 아니면 null (손님이 count일을 채우면 null) */
+function guestUpperStart(summary,guest,name,count){
+if(!isUpper(name) || guestJoins(summary,guest,name,count)) return null;
 return (summary.days||[]).filter(day=>guest in ((((day.guests||{})[guest]||{}).sums||{})[name]||{})).map(day=>day.date).sort()[0]||null;
 }
 
@@ -444,7 +455,7 @@ days:summary.days.map(day=>({date:day.date,missing:day.missing,...part({sums:day
 guests:summary.guests?{[GUEST]:{leads:part(summary.guests[GUEST].leads)}}:{}};
 }
 
-const api={standing,TREND_LEADS,dayBias,monthTrend,GUEST,STATION_MIN_EVENTS,withStation,buildStationSample,isUpper,withGuest,guestRankedDays,guestUpperStart,MODEL_ORDER,MODEL_INFO,VARIABLES,STAT_NAMES,modelLabel,orderModels,variableOf,addCells,stat,categorical,higherIsBetter,
+const api={standing,TREND_LEADS,dayBias,monthTrend,GUEST,STATION_MIN_EVENTS,withStation,buildStationSample,isUpper,withGuest,guestJoins,guestRankedDays,guestUpperStart,MODEL_ORDER,MODEL_INFO,VARIABLES,STAT_NAMES,modelLabel,orderModels,variableOf,addCells,stat,categorical,higherIsBetter,
 tableKey,dayValues,isRanked,rankValues,rankHistory,winCounts,periodTable,leadCurve,firstRankDate,earlyEnds,filterDays,rankedPeriod,buildSample};
 
 if(typeof module!=='undefined' && module.exports) module.exports=api;

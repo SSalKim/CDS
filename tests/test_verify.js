@@ -167,6 +167,29 @@ test('the lead curve has WeatherNext 3 aloft from its first scores, before any r
   assert.equal(core.guestUpperStart(summary,'weathernext','z500'),null);
 });
 
+test('aloft WeatherNext 3 joins a period once its ranked days fill it, and the earlier days stay until then',()=>{
+  const cell=value=>[1,value,value*value,Math.abs(value)];
+  const date=n=>new Date(Date.UTC(2026,10,18+n)).toISOString().slice(0,10).replace(/-/g,'');
+  const summary=guestDays=>({models:['gfs'],guests:{weathernext:{leads:{}}},days:Array.from({length:40+guestDays},(_,n)=>({date:date(n),
+    ranked:['z500','t2m'],sums:{z500:{gfs:cell(9)},t2m:{gfs:cell(1)}},...(n>=40?{guests:{weathernext:{ranked:['z500','t2m'],contingency:{},
+      sums:{z500:{gfs:cell(7),weathernext:cell(5)},t2m:{gfs:cell(1),weathernext:cell(1)}}}}}:{})}))});
+  const shown=(days,count,name)=>core.rankedPeriod(core.withGuest(summary(days),'weathernext',count).days,count).filter(day=>day.ranked.includes(name));
+  assert.equal(shown(1,30,'z500').length,30);
+  assert.equal('weathernext' in shown(1,30,'z500')[29].sums.z500,false);
+  assert.equal(shown(6,7,'z500').length,7);
+  assert.equal(core.guestJoins(summary(6),'weathernext','z500',7),false);
+  assert.equal(core.guestJoins(summary(7),'weathernext','z500',7),true);
+  assert.equal(core.guestJoins(summary(7),'weathernext','z500',30),false);
+  assert.equal(core.guestJoins(summary(30),'weathernext','z500',30),true);
+  assert.equal(shown(7,7,'z500').length,7);
+  assert.equal('weathernext' in shown(7,7,'z500')[0].sums.z500,true);
+  // The surface is ranked with it from its first day, as before.
+  assert.equal(core.guestJoins(summary(1),'weathernext','t2m',30),true);
+  // The note under the lead time chart stays while the chart holds fewer days than the others have.
+  assert.equal(core.guestUpperStart(summary(7),'weathernext','z500',30),date(40));
+  assert.equal(core.guestUpperStart(summary(30),'weathernext','z500',30),null);
+});
+
 test('without a ranked day of WeatherNext 3 the ranks of the other models stay',()=>{
   const day=(date,found)=>({date,ranked:['t2m'],missing:[],sums:{t2m:{gfs:[1,1,1,1]}},contingency:{precip6_1:{gfs:[4,0,0,0]}},...(found?{guests:{weathernext:{ranked:[],sums:{},contingency:{}}}}:{})});
   const on=core.withGuest({models:['gfs'],days:[day('20261221'),day('20261222',true)],guests:{weathernext:{}}},'weathernext');
