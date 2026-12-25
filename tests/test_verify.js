@@ -67,6 +67,14 @@ test('filterDays keeps the last N calendar days',()=>{
   assert.deepEqual(core.filterDays(days,7).map(day=>day.date),['20261205','20261207','20261208']);
 });
 
+test('the period counts back from the last ranked day, not from days still being verified',()=>{
+  const days=Array.from({length:50},(_,k)=>({date:new Date(Date.UTC(2027,0,1+k)).toISOString().slice(0,10).replace(/-/g,''),ranked:k<42?['t2m']:[]}));
+  const period=core.rankedPeriod(days,30);
+  assert.deepEqual([period.length,period[0].date,period[29].date],[30,'20270113','20270211']);
+  assert.ok(period.every(day=>day.ranked.length));
+  assert.equal(core.rankedPeriod(days.slice(42),7).length,7);
+});
+
 test('sample summary has every metric ranked and leads to each model\'s last lead',()=>{
   const sample=core.buildSample(Date.UTC(2026,11,18));
   assert.equal(sample.days.length,90);
@@ -166,13 +174,13 @@ test('without a ranked day of WeatherNext 3 the ranks of the other models stay',
   assert.equal(on.models.length,2);
 });
 
-test('the sample has WeatherNext 3 aloft for fewer days',()=>{
+test('the sample has WeatherNext 3 on every day',()=>{
   const sample=core.buildSample(Date.UTC(2026,11,18));
-  assert.equal(core.guestRankedDays(sample,core.GUEST),20);
+  assert.equal(core.guestRankedDays(sample,core.GUEST),90);
   const on=core.withGuest(sample,core.GUEST);
   METRICS.forEach(metric=>{
     const history=core.rankHistory(on.days,metric,true);
-    assert.equal(history.length,core.isUpper(metric.v)?10:20,metric.id);
+    assert.ok(history.length>80,metric.id);
     assert.ok('weathernext' in history[0].ranks,metric.id);
   });
 });

@@ -306,6 +306,12 @@ const last=Math.max(0,...entries.map(([,lead])=>lead));
 return entries.filter(([,lead])=>lead<last).map(([model,lead])=>({model,lead})).sort((a,b)=>a.lead-b.lead);
 }
 
+/* 집계 기간: 순위가 나온 가장 최근 날에서 거꾸로 count일. 최근 7~8일은 아직 순위가 없으므로 세지 않는다(12-26 사용자: 30일이면 점도 30개). */
+function rankedPeriod(days,count){
+const last=(days||[]).filter(day=>(day.ranked||[]).length).map(day=>day.date).sort().pop();
+return filterDays(days,count,last);
+}
+
 function filterDays(days,count,endDate){
 const sorted=[...(days||[])].sort((a,b)=>a.date<b.date?-1:1);
 if(!sorted.length) return [];
@@ -401,12 +407,12 @@ const season=1+0.25*Math.cos(d.getUTCMonth()/6*Math.PI);
 months[d.toISOString().slice(0,7).replace('-','')]=Object.fromEntries(upperModels.map(model=>[model,Object.fromEntries(TREND_LEADS.map(lead=>
 [String(lead),cell(base.z500*skill[model]*lead/60*season*(0.95+0.1*random()),bias.z500,900)]))]));
 }
-// 손님은 최근 20일치만 있고, 고층은 그중 최근 10일치만 있다. 값은 첫 모델의 점수를 조금 바꾼 것이다.
+// 손님의 값은 AIFS의 점수를 조금 바꾼 것이다.
 const guestCell=(values,factor)=>{const [n,b,r,m]=values;return [n,b*factor,r*factor*factor,m*factor];};
 const addGuest=(byKey,keep,table)=>Object.fromEntries(Object.entries(pick(byKey,keep)).map(([key,byModel])=>[key,{...byModel,
 [GUEST]:table?byModel.aifs:guestCell(byModel.aifs,0.9+0.2*random())}]));
-days.slice(-20).forEach((day,k)=>{
-const keep=v=>k>=10 || !isUpper(v);
+const keep=()=>true;
+days.forEach(day=>{
 day.guests={[GUEST]:{sums:addGuest(day.sums,keep),contingency:addGuest(day.contingency,keep,true),ranked:day.ranked.filter(keep)}};
 });
 const guestLeads={sums:{},contingency:{}};
@@ -414,7 +420,7 @@ Object.keys(leads.sums).forEach(v=>{
 guestLeads.sums[v]={...leads.sums[v],[GUEST]:Object.fromEntries(Object.entries(leads.sums[v].aifs).map(([lead,values])=>[lead,guestCell(values,0.95)]))};
 });
 Object.keys(leads.contingency).forEach(key=>{guestLeads.contingency[key]={...leads.contingency[key],[GUEST]:leads.contingency[key].aifs};});
-return {format:1,sample:true,guests:{[GUEST]:{from:days[days.length-20].date,leads:guestLeads}},updated_at:new Date(nowMs).toISOString(),models,upper_models:upperModels,
+return {format:1,sample:true,guests:{[GUEST]:{from:days[0].date,leads:guestLeads}},updated_at:new Date(nowMs).toISOString(),models,upper_models:upperModels,
 variables:null,thresholds:[0.1,1,5,10],rules:{lapse_rate_k_per_m:0.0065,max_dz_m:600,day_leads:[6,168],cycles:['00','12'],common_sample:true,max_leads:SAMPLE_MAX_LEAD},
 days,months,leads:{days:30,...leads}};
 }
@@ -437,7 +443,7 @@ guests:summary.guests?{[GUEST]:{leads:part(summary.guests[GUEST].leads)}}:{}};
 }
 
 const api={standing,TREND_LEADS,dayBias,monthTrend,GUEST,STATION_MIN_EVENTS,withStation,buildStationSample,isUpper,withGuest,guestRankedDays,guestUpperStart,MODEL_ORDER,MODEL_INFO,VARIABLES,STAT_NAMES,modelLabel,orderModels,variableOf,addCells,stat,categorical,higherIsBetter,
-tableKey,dayValues,isRanked,rankValues,rankHistory,winCounts,periodTable,leadCurve,firstRankDate,earlyEnds,filterDays,buildSample};
+tableKey,dayValues,isRanked,rankValues,rankHistory,winCounts,periodTable,leadCurve,firstRankDate,earlyEnds,filterDays,rankedPeriod,buildSample};
 
 if(typeof module!=='undefined' && module.exports) module.exports=api;
 else global.VerifyCore=api;
