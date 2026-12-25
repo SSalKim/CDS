@@ -25,6 +25,7 @@ national:null, // 전국 요약
 station:/^\d{5}$/.test(params.get('stn')||'')?params.get('stn'):'', // 고른 지점, 빈 값이면 전국
 stations:[],
 stationFiles:new Map(),
+row:50, // 순위 한 줄의 높이(fitRows)
 guest:false,
 name:params.get('v')||(params.get('metric')||'').split('_')[0]||'t2m', // 고른 요소: 표의 줄, 순위, 리드 곡선이 함께 쓴다
 stat:params.get('s')==='mae'?'mae':'rmse',
@@ -177,7 +178,7 @@ ui.trendLead=el('select',{onchange:()=>{state.trendLead=Number(ui.trendLead.valu
 V.TREND_LEADS.map(lead=>el('option',{value:lead,text:`${lead/24}일 예보`,selected:lead===state.trendLead})));
 ui.trend=el('div',{className:'vf-chart'});
 ui.table.addEventListener('click',event=>{const row=event.target.closest('tr[data-v]');if(row){choose(row.dataset.v);ui.table.querySelector('.vf-on button').focus({preventScroll:true});
-ui.bumpPart.scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});}}); // 순위와 그래프는 표 위에 있다
+ui.bumpPart.scrollIntoView({block:'nearest',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});}}); // 순위는 표 위에 있다
 ui.footer=el('div',{className:'mg-footer'});
 const corrLabel=el('label',{className:'mg-check',title:'모델 격자 고도와 지점 고도의 차이만큼 0.65°C/100m로 2m 기온을 보정한 오차(WMO 표준)를 봅니다. 끄면 모델 값을 그대로 비교합니다.'},[ui.corr,el('span',{text:'기온 고도 보정'})]);
 root.replaceChildren(
@@ -189,9 +190,9 @@ cell('지점',pick(ui.station),'vf-stn'),cell('요소',pick(ui.metric),'mg-stn')
 ui.notice,ui.status,
 ui.bumpPart=section('일별 순위',' ',[el('div',{className:'vf-board'},[
 el('div',{className:'vf-board-list'},[ui.standingHead=el('h3',{}),ui.standing]),
-el('div',{className:'vf-board-chart'},[ui.bumpHead=el('h3',{}),ui.bump])]),ui.bumpNote=el('p',{className:'vf-note'})]),
+el('div',{className:'vf-board-chart'},[ui.bumpHead=el('h3',{}),ui.bump])])]),
+ui.tablePart=section('기간 누적 점수','줄을 누르면 순위와 리드타임 그래프가 그 요소로 바뀝니다',[ui.table]),
 ui.leadPart=section('리드타임별 점수',' ',[ui.lead]),
-section('기간 누적 점수','줄을 누르면 위의 순위와 그래프가 그 요소로 바뀝니다',[ui.table]),
 ui.trendPart=section('500hPa 고도 장기 추이','월별 RMSE',[el('div',{className:'vf-picks'},[pick(ui.trendLead)]),ui.trend]),
 el('details',{className:'mg-help'},[el('summary',{text:'도움말 · 계산 방법'}),ui.footer]));
 let timer=null;
@@ -225,10 +226,11 @@ return el('label',{className:'mg-check mg-radio'},[input,el('span',{text:V.STAT_
 function render(){
 if(!state.summary) return;
 const label=metricLabel(metricFor(state.name));
-ui.bumpPart.querySelector('.vf-part-note').textContent=label;
+ui.bumpPart.querySelector('.vf-part-note').textContent=`${label}, 초기일마다 1~${rankDays()}일 예보를 합친 순위. 모델을 누르면 그 모델만 진하게 보입니다.`;
 ui.leadPart.querySelector('.vf-part-note').textContent=`${label}, 최근 30일`;
-renderBump();
 renderTable();
+fitRows();
+renderBump();
 renderLead();
 renderTrend();
 focusModel();
@@ -246,7 +248,7 @@ const metric=metricFor(state.name);
 const history=V.rankHistory(periodDays(),metric,state.corr,state.station?V.STATION_MIN_EVENTS:0);
 ui.bump.replaceChildren();
 ui.standing.replaceChildren();
-[ui.standingHead,ui.bumpHead,ui.bumpNote].forEach(node=>{node.textContent='';});
+[ui.standingHead,ui.bumpHead].forEach(node=>{node.textContent='';});
 if(!history.length){
 const first=V.firstRankDate(state.summary.days,rankDays(),V.variableOf(metric.v,state.corr));
 const due=first && first>new Date(Date.now()+9*36e5).toISOString().slice(0,10).replace(/-/g,''); // 나중에 받기 시작한 요소는 지난 날짜가 나온다
@@ -263,8 +265,8 @@ renderStanding(metric,history);
 const models=V.orderModels([...new Set(history.flatMap(item=>Object.keys(item.ranks)))]);
 const width=Math.max(300,ui.bump.clientWidth||900);
 // Right: room for the longest short name (ECMWF) at the end of its line. The rows are as high as the list's.
-const left=40,right=60,row=width<560?32:STANDING_ROW;
-const height=row*models.length+24;
+const left=40,right=60,row=PHONE.matches?32:state.row;
+const height=row*models.length+22;
 const step=history.length>1?(width-left-right)/(history.length-1):0;
 const x=k=>left+(history.length>1?k*step:(width-left-right)/2);
 const y=rank=>(rank-0.5)*row;
@@ -295,10 +297,24 @@ if(end) group.appendChild(svg('text',{x:end[0]+9,y:end[1]+4,class:'vf-end',fill:
 chart.appendChild(group);
 });
 ui.bump.appendChild(chart);
-ui.bumpNote.textContent=`점 하나가 초기일 하루이고 1~${rankDays()}일 예보를 합친 순위입니다. 왼쪽은 이 기간 ${history.length}일 전체 점수 순입니다. 모델을 누르면 그 모델만 진하게 보입니다.`;
 }
 
-const STANDING_ROW=50; // verify.css .vf-standing li의 높이
+/* PC에서는 순위와 누적 점수 표가 스크롤 없이 한 화면에 들어오도록 순위 한 줄의 높이를 창 높이에 맞춘다(12-26 사용자). 줄이 낮으면 이름과
+   기관을 한 줄에 쓴다. 창이 아주 낮으면 다 들어오지 않는다. */
+const PHONE=matchMedia('(max-width:760px)');
+const RANK_EXTRA=84; // 일별 순위에서 줄을 뺀 높이: 제목 둘과 날짜 축
+function fitRows(){
+const root=ui.bumpPart.parentNode;
+root.classList.toggle('vf-tight',innerHeight<880);
+const count=(state.summary.models||V.MODEL_ORDER).length;
+const top=ui.bumpPart.getBoundingClientRect().top+scrollY;
+const room=innerHeight-top-RANK_EXTRA-ui.tablePart.offsetHeight-32;
+state.row=Math.max(24,Math.min(50,Math.floor(room/count)));
+root.classList.toggle('vf-single',!PHONE.matches && state.row<32);
+root.classList.toggle('vf-low',!PHONE.matches && state.row<42);
+root.style.setProperty('--vf-row',`${state.row}px`);
+}
+
 const MEDALS=['🥇','🥈','🥉'];
 
 function renderStanding(metric,history){
@@ -317,22 +333,38 @@ el('small',{text:value===null?`${rankDays()}일 예보 검증 중`:`1위 ${wins[
 }));
 }
 
-/* 한 모델만 진하게: 가리키는 모델, 없으면 누른 모델. 순위와 리드타임 그래프에 함께 적용한다. */
-function focusModel(pointed){
-const one=pointed||state.focus;
-const groups=[ui.bump,ui.lead].flatMap(box=>[...box.querySelectorAll('.vf-line')]);
+/* 한 모델만 진하게. 누른 모델은 순위와 리드타임 그래프에 함께, 마우스를 올린 모델은 그 자리의 그래프에만 적용한다. */
+function focusModel(){
+[['rank',ui.bump],['lead',ui.lead]].forEach(([area,box])=>{
+const one=hover.area===area && hover.model || state.focus;
+const groups=[...box.querySelectorAll('.vf-line')];
 const strong=groups.some(group=>group.dataset.model===one)?one:'';
 groups.forEach(group=>group.classList.toggle('vf-dim',Boolean(strong) && group.dataset.model!==strong));
-if(!pointed && strong) groups.filter(group=>group.dataset.model===strong).forEach(group=>group.parentNode.appendChild(group));
+});
 ui.standing.querySelectorAll('li').forEach(row=>row.classList.toggle('vf-on',row.dataset.model===state.focus));
 }
 
+const HOVER_DELAY=180; // 마우스가 이만큼 머물러야 바뀐다. 지나가기만 하면 그대로다.
+const hover={area:'',model:'',timer:null};
 function watchFocus(){
 const modelAt=event=>{const node=event.target.closest('[data-model]');return node?node.dataset.model:'';};
-[ui.standing,ui.bump,ui.lead].forEach(box=>{
-box.addEventListener('mouseover',event=>focusModel(modelAt(event)));
-box.addEventListener('mouseleave',()=>focusModel());
-box.addEventListener('click',event=>{const model=modelAt(event);state.focus=model===state.focus?'':model;focusModel();});
+const point=(area,model)=>{
+clearTimeout(hover.timer);
+if(area===hover.area && model===hover.model) return;
+hover.timer=setTimeout(()=>{hover.area=area;hover.model=model;focusModel();},HOVER_DELAY);
+};
+[[ui.standing,'rank'],[ui.bump,'rank'],[ui.lead,'lead']].forEach(([box,area])=>{
+if(matchMedia('(hover: hover)').matches){
+box.addEventListener('mouseover',event=>point(area,modelAt(event)));
+box.addEventListener('mouseleave',()=>point('',''));
+}
+box.addEventListener('click',event=>{
+const model=modelAt(event);
+clearTimeout(hover.timer);
+hover.area=hover.model='';
+state.focus=model===state.focus?'':model;
+focusModel();
+});
 });
 }
 
