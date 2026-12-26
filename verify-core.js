@@ -427,6 +427,19 @@ const last=Math.max(0,...entries.map(([,lead])=>lead));
 return entries.filter(([,lead])=>lead<last).map(([model,lead])=>({model,lead})).sort((a,b)=>a.lead-b.lead);
 }
 
+/* 줄 끝에 쓰는 모델 이름의 높이. ends=[{model,y}](위에서 아래로), 같은 높이(동점)면 점을 가운데 두고 gap씩 띄우고, 위로는 top과
+   앞 이름을 넘지 않게 내린다. {model:y} */
+function spreadNames(ends,gap,top){
+const out={};
+let before=-Infinity;
+[...new Set(ends.map(end=>end.y))].sort((a,b)=>a-b).forEach(y=>{
+const tied=ends.filter(end=>end.y===y);
+const start=Math.max(y-(tied.length-1)*gap/2,tied.length>1?top:-Infinity,before+gap);
+tied.forEach((end,k)=>{ out[end.model]=before=start+k*gap; });
+});
+return out;
+}
+
 /* 집계 기간: 순위가 나온 가장 최근 날에서 거꾸로 count일. 최근 7~8일은 아직 순위가 없으므로 세지 않는다(12-26 사용자: 30일이면 점도 30개). */
 function rankedPeriod(days,count){
 const last=(days||[]).filter(day=>(day.ranked||[]).length).map(day=>day.date).sort().pop();
@@ -567,7 +580,7 @@ guests:summary.guests?{[GUEST]:{leads:part(summary.guests[GUEST].leads)}}:{}};
 }
 
 const api={partsOf,composite,compositeOf,compositeCurve,SONDES,joinStation,standing,TREND_LEADS,dayBias,monthTrend,GUEST,STATION_MIN_EVENTS,withStation,buildStationSample,isUpper,withGuest,guestJoins,guestRankedDays,guestUpperStart,MODEL_ORDER,MODEL_INFO,VARIABLES,STAT_NAMES,modelLabel,orderModels,variableOf,addCells,stat,categorical,higherIsBetter,
-tableKey,dayValues,isRanked,rankValues,rankHistory,winCounts,periodTable,leadCurve,firstRankDate,earlyEnds,filterDays,rankedPeriod,buildSample};
+tableKey,dayValues,isRanked,rankValues,rankHistory,winCounts,periodTable,leadCurve,firstRankDate,earlyEnds,filterDays,rankedPeriod,spreadNames,buildSample};
 
 if(typeof module!=='undefined' && module.exports) module.exports=api;
 else global.VerifyCore=api;
