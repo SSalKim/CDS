@@ -280,6 +280,25 @@ renderTrend();
 focusModel();
 renderFooter();
 syncPicks();
+trackView();
+}
+
+/* 이용 통계(통계 페이지의 「수치모델종합검증」): 구분(지상/고층)이나 지점이 바뀔 때 한 번. 요소·지표·집계 기간은 세지 않는다. */
+function trackView(){
+if(state.summary.sample || dataBase()!==R2_BASE || !window.CDSAnalytics) return;
+if(state.station && !state.stationFiles.has(state.station)) return; // 아직 읽는 중
+const date=periodDays().map(day=>day.date).sort().pop();
+if(!date) return;
+const picked=state.station && ui.station.selectedOptions[0];
+try{
+window.CDSAnalytics.trackVerifyView({
+group:groupOf(state.name),
+station_id:state.station||'',
+station_label:picked?picked.textContent:'',
+run_utc:`${date.slice(0,4)}-${date.slice(4,6)}-${date.slice(6,8)}T00:00:00.000Z`
+});
+}
+catch(error){}
 }
 
 function periodDays(){

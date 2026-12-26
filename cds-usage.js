@@ -146,7 +146,7 @@ const match=/^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})?$/.exec(String(value || ''));
 return match ? `${match[1]}-${match[2]}-${match[3]}T${match[4]}:${match[5] || '00'}:00.000Z` : '';
 }
 
-// 일기도 조회는 그대로, 레이더·태풍 모델예측·주간예보가이던스는 일기도와 같은 모양의 기록으로 바꾼다. 그 밖의 이벤트는 세지 않는다.
+// 일기도 조회는 그대로, 레이더·태풍 모델예측·주간예보가이던스·수치모델종합검증은 일기도와 같은 모양의 기록으로 바꾼다. 그 밖의 이벤트는 세지 않는다.
 function usageView(name,params){
 if(name==='cds_product_view') return ['view',params];
 if(name==='cds_product_missing') return ['missing',params];
@@ -169,6 +169,12 @@ const station=Boolean(params.station_id);
 return ['view',{menu:'guidance',category:station ? 'station' : 'point',product_id:'meteogram',product_label:'Forecast Meteogram',
 model_id:'guidance',model_name:'가이던스',run_utc:params.run_utc,valid_utc:params.run_utc,
 detail_token:station ? slug(params.station_id) : '',detail_label:station ? params.station_label : '',image_source:'r2_data'}];
+}
+// 종합검증은 구분(지상/고층)과 지점이 한 장이고, 초기시각 자리에는 순위가 나온 가장 최근 초기일이 들어간다.
+if(name==='verify_view'){
+return ['view',{menu:'verify',category:params.group==='upper' ? 'upper' : 'surface',product_id:'verification',product_label:'Forecast Verification',
+model_id:'verify',model_name:'종합검증',run_utc:params.run_utc,valid_utc:params.run_utc,
+detail_token:slug(params.station_id),detail_label:params.station_id ? params.station_label : '',image_source:'r2_data'}];
 }
 return null;
 }

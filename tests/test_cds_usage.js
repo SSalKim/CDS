@@ -78,6 +78,8 @@ const params={menu:'forecast',category:'asia',model_id:'gfs',model_name:'GFS',pr
  const guidance={station_id:'47108',station_label:'108 서울',run_utc:'2026-12-22T00:00:00.000Z',page_location:'not sent'};
  other.context.CDSUsage.record('guidance_view',guidance);
  other.context.CDSUsage.record('guidance_view',{run_utc:guidance.run_utc,lat:37.12345,lon:127.54321});
+ other.context.CDSUsage.record('verify_view',{group:'surface',station_id:'',station_label:'',run_utc:'2026-12-18T00:00:00.000Z'});
+ other.context.CDSUsage.record('verify_view',{group:'upper',station_id:'47186',station_label:'47186 태풍센터',run_utc:'2026-12-18T00:00:00.000Z'});
  other.context.CDSUsage.record('some_other_event',params);
  await other.context.CDSUsage.flush();
  const sent=other.calls[0].body.events;
@@ -86,10 +88,12 @@ const params={menu:'forecast',category:'asia',model_id:'gfs',model_name:'GFS',pr
   ['view','typhoon','TYP','vtg','2026_TYP_26_NOKAEN','26호 노카엔','120','2026-12-17T00:00:00.000Z'],
   ['missing','typhoon','TYP','vtg','2026_TYP_26_NOKAEN','26호 노카엔','120','2026-12-17T06:00:00.000Z'],
   ['view','guidance','station','guidance','meteogram','Forecast Meteogram','47108','2026-12-22T00:00:00.000Z'],
-  ['view','guidance','point','guidance','meteogram','Forecast Meteogram','','2026-12-22T00:00:00.000Z']]);
- assert.equal(sent.at(-2).detail_label,'108 서울');assert.equal(sent.at(-2).load_ms,null);
+  ['view','guidance','point','guidance','meteogram','Forecast Meteogram','','2026-12-22T00:00:00.000Z'],
+  ['view','verify','surface','verify','verification','Forecast Verification','','2026-12-18T00:00:00.000Z'],
+  ['view','verify','upper','verify','verification','Forecast Verification','47186','2026-12-18T00:00:00.000Z']]);
+ assert.equal(sent.at(-4).detail_label,'108 서울');assert.equal(sent.at(-4).load_ms,null);assert.equal(sent.at(-1).detail_label,'47186 태풍센터');
  assert.doesNotMatch(JSON.stringify(sent),/37\.12|127\.54|not sent/,'typed coordinates never leave the browser');
  const {cleanEvent}=await import('../analytics_service/src/data.js');
  for(const event of sent) cleanEvent(event);
- console.log('Usage collector: metadata allowlist, batching, opt-out, GPC, hidden pages, anonymous ids, retries, radar, typhoon and guidance passed');
+ console.log('Usage collector: metadata allowlist, batching, opt-out, GPC, hidden pages, anonymous ids, retries, radar, typhoon, guidance and verification passed');
 })().catch(error=>{console.error(error);process.exitCode=1;});

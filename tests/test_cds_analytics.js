@@ -86,4 +86,13 @@ function setup(){
   assert.equal(events[0].event,'guidance_view');assert.equal(events[0].params.page_location,'https://cds3.uzo1o1.party/meteogram.html');
   assert.doesNotMatch(JSON.stringify([events,recorded]),/37\.12|127\.54|invite|lat=/);
 }
+{
+  // 수치모델종합검증: 구분이나 지점이 바뀔 때만 센다.
+  const {context,events}=setup();
+  const view={group:'surface',station_id:'',station_label:'',run_utc:'2026-12-18T00:00:00.000Z'};
+  context.CDSAnalytics.trackVerifyView(view);context.CDSAnalytics.trackVerifyView(view);
+  context.CDSAnalytics.trackVerifyView({...view,group:'upper'});
+  context.CDSAnalytics.trackVerifyView({...view,group:'upper',station_id:'47186',station_label:'47186 태풍센터'});
+  assert.deepEqual(events.map(item=>[item.event,item.params.product_label]),[['verify_view','지상 전체'],['verify_view','고층 전체'],['verify_view','고층 47186 태풍센터']]);
+}
 console.log('CDS analytics: forecast leads, cycles, comparison models, refresh suppression, background tabs and opt-out passed');

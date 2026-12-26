@@ -213,8 +213,8 @@ test('grouped history merges rows that differ only by aux selection and lists th
 test('main menu and first-dropdown category names match the viewer catalogs',()=>{
  const read=file=>readFileSync(new URL('../../'+file,import.meta.url),'utf8');
  const menus=[...read('index.html').matchAll(/data-menu="([a-z]+)">([^<]+)</g)].map(match=>[match[1],match[2]]);
- // 레이더, 태풍 모델예측, 주간예보가이던스는 대분류 버튼이 아닌 별도 화면이다.
- assert.deepEqual(Object.entries(MENU_LABELS),[...menus,['radar','레이더'],['typhoon','태풍 모델예측'],['guidance','주간예보가이던스']]);
+ // 레이더, 태풍 모델예측, 주간예보가이던스, 수치모델종합검증은 대분류 버튼이 아닌 별도 화면이다.
+ assert.deepEqual(Object.entries(MENU_LABELS),[...menus,['radar','레이더'],['typhoon','태풍 모델예측'],['guidance','주간예보가이던스'],['verify','수치모델종합검증']]);
  const radar=read('radar-analysis.js'),catalog=radar.slice(radar.indexOf('const RADAR_PRODUCT_CATALOG=['));
  assert.deepEqual(Object.entries(CATEGORY_LABELS.radar),
   [...catalog.slice(0,catalog.indexOf('\n];')).matchAll(/^\{\s*id:'([^']+)',\s*label:'([^']+)'/gm)].map(match=>[match[1],match[2]]));
@@ -365,6 +365,18 @@ test('weekly guidance is its own menu and leaves every chart number as it was',a
  assert.deepEqual(R.selections(guided).map(row=>[row.region,row.options.map(option=>[option.label,option.views])]),[['station',[['108 서울',2],['159 부산',1]]]]);
  const rows=(await groupedHistory(db,scope,null,20)).rows.filter(row=>row.menu==='guidance');
  assert.deepEqual(rows.map(row=>[row.category_label,row.run_utc.slice(0,13),row.view_count]),[['사용자 지점','2026-11-17T00',1],['지점','2026-11-16T12',1],['지점','2026-11-17T00',3]]);
+});
+test('the verification page counts once per group, station and newest ranked day',async()=>{
+ const db=database(),scope=filters(new URL('https://test/?start=2026-11-17&end=2026-11-17'),now);
+ let index=0;
+ const add=extra=>{const item=event({occurred_at:now+index++,menu:'verify',region:'surface',model_id:'verify',model_label:'종합검증',product_id:'verification',
+  product_label:'Forecast Verification',run_utc:'2026-11-09T00:00:00Z',valid_utc:'2026-11-09T00:00:00Z',forecast_hour:null,load_ms:null,...extra});
+  return insert(db,{...item,visitor_key:'a'.repeat(64),session_key:'s',series_key:[item.menu,item.region,item.model_id,item.product_id,item.run_utc,item.detail_token].join('|')}).run();};
+ await add();await add();await add({region:'upper'});await add({region:'upper',detail_token:'47186',detail_label:'47186 태풍센터'});
+ const looks=(await report(db,scope)).looks.filter(look=>look.menu==='verify');
+ assert.equal(looks.length,3);
+ const rows=(await groupedHistory(db,scope,null,20)).rows;
+ assert.deepEqual([...new Set(rows.map(row=>[row.menu_label,row.category_label].join(' ')))].sort(),['수치모델종합검증 고층','수치모델종합검증 지상']);
 });
 test('slider menus and trend mode count once per KST day, not once per date range',async()=>{
  const DAY=86400000,now=Date.parse('2026-12-17T03:00:00Z'),key='a'.repeat(64);

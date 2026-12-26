@@ -28,6 +28,8 @@ const MODELS=[['kim_gdps','KIM_GDAPS',20,288],['ukmo','UKUM',11,168],['ecmwf','E
 const CHARTS=[['asia','gph500','500 고도,기온,풍속',22],['asia','surfce','해면기압, 누적강수량',15],['asia','ept850','850 고도,상당온위',10],['asia','wnd850','850 유선,풍속',6],['asia','gph700','700 고도,상당온위',3],['asia','gph200','200/300 고도,기온,풍속',1],
  ['hkor','acptot','시간별 누적강수량',24],['hkor','acrain','총누적강수량',14],['hkor','gph500','500 고도,기온,풍속',12],['hkor','ept850','850 고도,상당온위',9],['hkor','wnd850','850 유선,풍속',8],['hkor','ept925','925 고도,상당온위',5],['hkor','wnd925','925 유선,풍속',2],['hkor','anlsfc','지상 습수(T-Td)',1]];
 const OTHERS=[{menu:'guidance',region:'station',model_id:'guidance',model_label:'가이던스',product_id:'meteogram',product_label:'Forecast Meteogram',detail_token:'108',detail_label:'108 서울'},
+ {menu:'verify',region:'surface',model_id:'verify',model_label:'종합검증',product_id:'verification',product_label:'Forecast Verification'},
+ {menu:'verify',region:'upper',model_id:'verify',model_label:'종합검증',product_id:'verification',product_label:'Forecast Verification',detail_token:'47186',detail_label:'47186 태풍센터'},
  {menu:'analysis',region:'asia',model_id:'kim_anal',model_label:'KIM_ANAL',product_id:'surf',product_label:'지상'},
  {menu:'forecast',region:'city',model_id:'kim_gdps',model_label:'KIM_GDAPS',product_id:'city',product_label:'연직시계열',detail_token:'47108',detail_label:'지점 108 서울',forecast_hour:0},
  {menu:'radar',region:'HSP',model_id:'kma_radar',model_label:'레이더',product_id:'HSP',product_label:'HSR(최적)'}];
