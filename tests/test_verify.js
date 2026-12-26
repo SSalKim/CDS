@@ -235,7 +235,7 @@ test('the surface and the upper-air file of a station become one, day by day',()
   assert.deepEqual([Object.keys(one.leads.sums),one.leads.days,Object.keys(one.guests.weathernext.leads.sums)],[['t2m','z500'],30,['t2m','z500']]);
   assert.deepEqual([core.joinStation(null,sonde),core.joinStation(surface,null),core.joinStation(null,null)],[sonde,surface,null]);
   assert.equal(surface.days[0].ranked.length,1); // the files stay as they were read
-  assert.ok(core.SONDES.length===9 && core.SONDES.every(({id,stn})=>id===`47${stn}`));
+  assert.ok(core.SONDES.length===9 && core.SONDES.every(({id})=>/^47\d{3}$/.test(id)));
 });
 
 test('one station is ranked on rain only when it rained there',()=>{

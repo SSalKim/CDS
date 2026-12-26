@@ -42,7 +42,7 @@ const TREND_LEADS=[72,120,168];
 
 /* 정규 고층관측(TEMP) 지점: 한 지점 점수는 verify/sonde/{지점}.json (생산 저장소 sonde_check.STATIONS) */
 const SONDES=[['47102','백령도'],['47104','북강릉'],['47135','추풍령'],['47138','포항'],['47155','창원'],['47169','흑산도'],['47186','태풍센터'],['47230','덕적북리'],['47269','안마도']]
-.map(([id,name])=>({id,stn:Number(id.slice(2)),name}));
+.map(([id,name])=>({id,name}));
 
 /* 한 지점의 지상 파일과 고층 파일을 날짜끼리 맞춰 하나로 합친다. 없는 파일은 null, 둘 다 없으면 null. */
 function joinStation(surface,sonde){
