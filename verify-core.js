@@ -22,12 +22,14 @@ weathernext:{name:'WN3',title:'WeatherNext3 Mean',org:'Google DeepMind',color:'#
 };
 // 화면에 쓰는 이름(12-26 사용자: 숫자와 단위를 붙이고, 벡터 오차는 그냥 바람). 생산 쪽 scores.VARIABLES의 이름보다 먼저 쓴다.
 const VARIABLES={
+all_surface:{name:'종합',unit:'',group:'surface',parts:['t2m','td2m','wind10','mslp','precip6']},
 t2m:{name:'2m 기온',unit:'°C',group:'surface'},
 t2m_raw:{name:'2m 기온(보정 전)',unit:'°C',group:'surface'},
 td2m:{name:'2m 이슬점',unit:'°C',group:'surface'},
 wind10:{name:'10m 바람',unit:'m/s',group:'surface',vector:true},
 mslp:{name:'해면기압',unit:'hPa',group:'surface'},
 precip6:{name:'6시간 누적강수량',unit:'mm',group:'surface',precip:6},
+all_upper:{name:'종합',unit:'',group:'upper',parts:['z500','q700','t850','wind850','wind_top']},
 z500:{name:'500hPa 고도',unit:'gpm',group:'upper'},
 q700:{name:'700hPa 비습',unit:'g/kg',group:'upper'},
 t850:{name:'850hPa 기온',unit:'°C',group:'upper'},
@@ -87,6 +89,53 @@ function variableOf(name,corrected){
 return name==='t2m' && !corrected?'t2m_raw':name;
 }
 
+/* 종합 지표(12-26 사용자, 지상과 고층 따로): 요소마다 모델의 오차(RMSE 또는 MAE)를 모든 모델의 기하평균으로 나누고, 그 비율을 요소끼리
+   다시 기하평균한 값. 1이 모델 평균이고 RMSE처럼 낮을수록 좋다(0.87이면 오차가 평균보다 13% 작음). 기하평균이라 어느 모델을 기준으로 삼아도 순서가 같다.
+   30일 자료에서 요소를 하나씩 빼거나 기간을 나눠도 큰 순서는 그대로였고, 차이가 몇 % 안쪽인 이웃은 자주 바뀌었다(CLOSE). */
+const CLOSE=0.03; // 이만큼 안이면 바로 위 모델과 비슷함
+function partsOf(name){
+return (VARIABLES[name]||{}).parts||null;
+}
+
+function elementsOf(name,corrected){
+return (partsOf(name)||[name]).map(part=>variableOf(part,corrected));
+}
+
+/* {요소:{모델:오차}} → {values:{모델:비율}, parts:{모델:{요소:비율}}}, 비율=오차÷모델 평균(1이 평균, 낮을수록 좋음: 12-26 사용자). 모든 요소가 있는 모델만 쓰고, 오차가 0인 요소(비가 없던 지점의 강수)는 뺀다. */
+function composite(errors){
+const names=Object.keys(errors);
+const models=names.length?Object.keys(errors[names[0]]).filter(model=>names.every(name=>Number.isFinite(errors[name][model]))):[];
+const used=names.filter(name=>models.every(model=>errors[name][model]>0));
+const out={values:{},parts:{}};
+if(models.length<2 || !used.length) return out;
+const mean=list=>list.reduce((sum,value)=>sum+value,0)/list.length;
+const logs=Object.fromEntries(used.map(name=>{
+const own=models.map(model=>Math.log(errors[name][model])),base=mean(own);
+return [name,Object.fromEntries(models.map((model,k)=>[model,own[k]-base]))];
+}));
+models.forEach(model=>{
+out.values[model]=Math.exp(mean(used.map(name=>logs[name][model])));
+out.parts[model]=Object.fromEntries(used.map(name=>[name,Math.exp(logs[name][model])]));
+});
+return out;
+}
+
+/* 여러 날을 합친 종합 지표. 요소가 하나까지 빠진 날도 나머지로 쓴다(isRanked): 요소마다 모든 모델이 같은 사례라 비율은 그대로 견줄 수 있다. minEvents: 관측된 비가 이보다 적으면 강수를 뺀다. */
+function compositeOf(days,metric,corrected,minEvents){
+const used=days.filter(day=>isRanked(day,metric,corrected)),errors={};
+elementsOf(metric.v,corrected).forEach(v=>{
+const cells={};
+let rain=null;
+used.filter(day=>day.ranked.includes(v)).forEach(day=>{
+Object.entries((day.sums||{})[v]||{}).forEach(([model,cell])=>{cells[model]=addCells(cells[model],cell);});
+rain=addCells(rain,Object.values((day.contingency||{})[tableKey(v,1)]||{})[0]);
+});
+if(!Object.keys(cells).length || (VARIABLES[v]||{}).precip && minEvents && !(rain && rain[0]+rain[2]>=minEvents)) return;
+errors[v]=Object.fromEntries(Object.entries(cells).map(([model,cell])=>[model,stat(cell,metric.stat)]));
+});
+return composite(errors);
+}
+
 function addCells(target,cell){
 if(!cell) return target;
 const out=target?target.slice():new Array(cell.length).fill(0);
@@ -130,6 +179,7 @@ return `${v}_${Number(threshold)}`;
 
 // 하루(초기일) 기록에서 지표 값 {모델: 값}. minEvents: 관측된 강수가 이보다 적으면 비운다.
 function dayValues(day,metric,corrected,minEvents){
+if(partsOf(metric.v)) return compositeOf([day],metric,corrected,minEvents).values;
 const v=variableOf(metric.v,corrected);
 const out={};
 if(metric.threshold){
@@ -149,7 +199,8 @@ return out;
 }
 
 function isRanked(day,metric,corrected){
-return (day.ranked||[]).includes(variableOf(metric.v,corrected));
+const names=elementsOf(metric.v,corrected),found=names.filter(v=>(day.ranked||[]).includes(v)).length;
+return found>=Math.max(1,names.length-1);
 }
 
 // 같은 값은 같은 순위(1,1,3...)
@@ -201,8 +252,10 @@ out[name]={variable:v,sums,tables};
 return out;
 }
 
-/* 기간 전체 점수 순위 [{model,value,rank}]: 좋은 순, 점수가 아직 없는 모델은 rank 없이 끝에 */
-function standing(days,metric,corrected,models){
+/* 기간 전체 점수 순위 [{model,value,rank}]: 좋은 순, 점수가 아직 없는 모델은 rank 없이 끝에. 종합은 바로 위 모델과 차이가 작으면 close. */
+function standing(days,metric,corrected,models,minEvents){
+if(partsOf(metric.v)) return placed(compositeOf(days,metric,corrected,minEvents).values,metric,models)
+.map((row,k,rows)=>k && row.rank && row.value-rows[k-1].value<=CLOSE?{...row,close:true}:row);
 const entry=periodTable(days,[metric.v],corrected)[metric.v];
 const cells=metric.threshold?entry.tables[tableKey(entry.variable,metric.threshold)]||{}:entry.sums;
 const values={};
@@ -210,6 +263,10 @@ models.forEach(model=>{
 const value=metric.threshold?categorical(cells[model],metric.stat):stat(cells[model],metric.stat);
 if(value!==null) values[model]=value;
 });
+return placed(values,metric,models);
+}
+
+function placed(values,metric,models){
 const ranks=rankValues(values,higherIsBetter(metric));
 return orderModels(models).map(model=>({model,value:values[model]??null,rank:ranks[model]||0})).sort((a,b)=>(a.rank||99)-(b.rank||99));
 }
@@ -236,6 +293,27 @@ const cell=leads[String(lead)];
 const value=rain?categorical(cell,statName):stat(cell,statName);
 return {lead,value,n:cell[0]};
 }).filter(point=>point.value!==null);
+});
+return out;
+}
+
+/* 종합 지표의 리드 곡선. 모든 모델에 모든 요소가 있는 리드만 그리고, 강수는 어느 리드에서나 쓸 수 있을 때만 넣는다: 리드마다 견주는
+   모델이나 요소가 다르면 평균이 달라져 선이 꺾인다. */
+function compositeCurve(leads,metric,corrected,minEvents){
+const cells=Object.fromEntries(elementsOf(metric.v,corrected).map(v=>[v,leadCells(leads,v,null,false)]));
+const names=Object.keys(cells);
+const models=Object.keys(cells[names[0]]).filter(model=>names.every(v=>Object.keys(cells[v][model]||{}).length));
+if(models.length<2) return {};
+const shown=Object.keys(cells[names[0]][models[0]]).filter(lead=>names.every(v=>models.every(model=>cells[v][model][lead]))).sort((a,b)=>a-b);
+const rained=(v,lead)=>{
+const table=Object.values((leads.contingency||{})[tableKey(v,1)]||{})[0];
+return Boolean(table && table[lead] && table[lead][0]+table[lead][2]>=minEvents);
+};
+const used=names.filter(v=>shown.every(lead=>models.every(model=>cells[v][model][lead][2]>0) && (!(VARIABLES[v]||{}).precip || !minEvents || rained(v,lead))));
+const out=Object.fromEntries(models.map(model=>[model,[]]));
+shown.forEach(lead=>{
+const {values}=composite(Object.fromEntries(used.map(v=>[v,Object.fromEntries(models.map(model=>[model,stat(cells[v][model][lead],metric.stat)]))])));
+models.forEach(model=>{if(model in values) out[model].push({lead:Number(lead),value:values[model],n:Math.min(...used.map(v=>cells[v][model][lead][0]))});});
 });
 return out;
 }
@@ -278,7 +356,7 @@ return {months:list,models};
 /* 첫 순위가 나올 날(KST): 모든 모델이 들어온 첫 초기일의 00 UTC 사이클이 rankDays일 뒤까지 검증되는 날.
    이미 순위가 있거나(name을 주면 그 변수의 순위) 그런 날이 없으면 null. */
 function firstRankDate(days,rankDays,name){
-if((days||[]).some(day=>name?(day.ranked||[]).includes(name):(day.ranked||[]).length)) return null;
+if((days||[]).some(day=>name?isRanked(day,{v:name},true):(day.ranked||[]).length)) return null;
 const first=[...(days||[])].sort((a,b)=>a.date<b.date?-1:1).find(day=>!(day.missing||[]).length);
 if(!first) return null;
 return new Date(Date.UTC(+first.date.slice(0,4),+first.date.slice(4,6)-1,+first.date.slice(6,8)+rankDays)).toISOString().slice(0,10).replace(/-/g,'');
@@ -323,7 +401,7 @@ leads:{...leads,sums:byLead(leads.sums,ownLeads.sums),contingency:byLead(leads.c
 }
 
 function guestRankedDays(summary,guest,name){
-return (summary.days||[]).filter(day=>(((day.guests||{})[guest]||{}).ranked||[]).includes(name||'t2m')).length;
+return (summary.days||[]).filter(day=>elementsOf(name||'t2m',true).every(v=>(((day.guests||{})[guest]||{}).ranked||[]).includes(v))).length;
 }
 
 /* 손님을 순위에 넣을지. 고층은 과거 30일을 다른 모델만으로 채워 두었으므로(12-26 사용자), 손님이 하루 나왔다고 그날들을 버리지 않게
@@ -339,6 +417,7 @@ return period.length>0 && first(own)<=first(period);
 
 /* 고층 리드 곡선이 손님 때문에 짧은 기간만 담고 있으면 손님의 첫 초기일, 아니면 null (손님이 count일을 채우면 null) */
 function guestUpperStart(summary,guest,name,count){
+if(partsOf(name)) return partsOf(name).map(part=>guestUpperStart(summary,guest,part,count)).filter(Boolean).sort().pop()||null;
 if(!isUpper(name) || guestJoins(summary,guest,name,count)) return null;
 return (summary.days||[]).filter(day=>guest in ((((day.guests||{})[guest]||{}).sums||{})[name]||{})).map(day=>day.date).sort()[0]||null;
 }
@@ -489,7 +568,7 @@ days:summary.days.map(day=>({date:day.date,missing:day.missing,...part({sums:day
 guests:summary.guests?{[GUEST]:{leads:part(summary.guests[GUEST].leads)}}:{}};
 }
 
-const api={SONDES,joinStation,standing,TREND_LEADS,dayBias,monthTrend,GUEST,STATION_MIN_EVENTS,withStation,buildStationSample,isUpper,withGuest,guestJoins,guestRankedDays,guestUpperStart,MODEL_ORDER,MODEL_INFO,VARIABLES,STAT_NAMES,modelLabel,orderModels,variableOf,addCells,stat,categorical,higherIsBetter,
+const api={CLOSE,partsOf,composite,compositeOf,compositeCurve,SONDES,joinStation,standing,TREND_LEADS,dayBias,monthTrend,GUEST,STATION_MIN_EVENTS,withStation,buildStationSample,isUpper,withGuest,guestJoins,guestRankedDays,guestUpperStart,MODEL_ORDER,MODEL_INFO,VARIABLES,STAT_NAMES,modelLabel,orderModels,variableOf,addCells,stat,categorical,higherIsBetter,
 tableKey,dayValues,isRanked,rankValues,rankHistory,winCounts,periodTable,leadCurve,firstRankDate,earlyEnds,filterDays,rankedPeriod,buildSample};
 
 if(typeof module!=='undefined' && module.exports) module.exports=api;
