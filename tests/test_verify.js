@@ -238,6 +238,18 @@ test('the surface and the upper-air file of a station become one, day by day',()
   assert.ok(core.SONDES.length===9 && core.SONDES.every(({id})=>/^47\d{3}$/.test(id)));
 });
 
+test('the lead curve leaves out leads and a guest with too few cases',()=>{
+  const cell=(n,value)=>[n,n*value,n*value*value,n*Math.abs(value)];
+  const base={gfs:{24:cell(30,1),48:cell(24,1),180:cell(7,9)}};
+  const summary=n=>({models:['gfs'],days:[],leads:{sums:{z500:base},contingency:{precip6_1:{gfs:{24:[1,1,1,27],180:[9,0,0,0]}}}},
+    guests:{weathernext:{leads:{sums:{z500:{gfs:{24:cell(n,2)},weathernext:{24:cell(n,3)}}}}}}});
+  const curve=n=>core.leadCurve(core.withGuest(summary(n),'weathernext').leads,'z500','rmse');
+  assert.deepEqual([curve(23).gfs.map(p=>[p.lead,p.value]),curve(23).weathernext],[[[24,1],[48,1]],undefined]);
+  assert.deepEqual([curve(24).gfs.map(p=>[p.lead,p.value]),curve(24).weathernext.map(p=>p.value)],[[[24,2],[48,1]],[3]]);
+  assert.deepEqual(core.leadCurve(summary(1).leads,'precip6','csi',1).gfs.map(p=>p.lead),[24]);
+  assert.deepEqual(core.dayBias({sums:{z500:base}},'z500').gfs.map(bar=>bar.day),[1,2]);
+});
+
 test('one station is ranked on rain only when it rained there',()=>{
   const metric=METRICS.find(item=>item.id==='precip6_ets1');
   const day=(date,hits,misses)=>({date,ranked:['precip6'],contingency:{precip6_1:{gfs:[hits,2,misses,20],cmc:[0,1,hits+misses,21]}}});

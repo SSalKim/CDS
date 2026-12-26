@@ -502,7 +502,7 @@ ui.lead.appendChild(chart);
 renderDayBias(V.dayBias(leads,name,1),models,info,{width,left,right,maxLead,x});
 ui.lead.appendChild(modelKey(models));
 const since=state.guest?V.guestUpperStart(state.source,V.GUEST,name,(state.source.leads||{}).days||30):null;
-if(since) ui.lead.appendChild(el('p',{className:'vf-note',text:`WeatherNext3의 고층 자료는 ${dateLabel(since)} 초기부터 있습니다. 이 모델이 있는 리드타임은 모든 모델을 그 뒤 사례만으로 비교해 아직 표본이 적습니다.`}));
+if(since) ui.lead.appendChild(el('p',{className:'vf-note',text:`WeatherNext3의 고층 자료는 ${dateLabel(since)} 초기부터 있어 사례가 충분히 모인 리드타임부터 그립니다.`}));
 }
 
 function modelKey(models){

@@ -214,14 +214,23 @@ const ranks=rankValues(values,higherIsBetter(metric));
 return orderModels(models).map(model=>({model,value:values[model]??null,rank:ranks[model]||0})).sort((a,b)=>(a.rank||99)-(b.rank||99));
 }
 
+/* 한 요소의 리드별 합계 {모델:{리드:칸}}. 사례가 가장 많은 리드의 1/3이 안 되는 리드는 뺀다: 며칠치 사례뿐인 점이 30일치 점과
+   한 선으로 이어지면 그날의 날씨가 모델의 실력처럼 튄다(12-26: 소급은 7일까지라 7.5일부터 8사례, 앞은 400~500사례). */
+const LEAD_SHARE=1/3;
+const cases=(cell,rain)=>rain?cell.reduce((sum,value)=>sum+value,0):cell[0];
+function leadCells(leadSums,v,threshold,rain){
+const source=(rain?(leadSums.contingency||{})[tableKey(v,threshold)]:(leadSums.sums||{})[v])||{};
+const most={};
+Object.values(source).forEach(leads=>Object.entries(leads).forEach(([lead,cell])=>{most[lead]=Math.max(most[lead]||0,cases(cell,rain));}));
+const least=Math.max(0,...Object.values(most))*LEAD_SHARE;
+return Object.fromEntries(Object.entries(source).map(([model,leads])=>[model,pick(leads,lead=>most[lead]>=least)]));
+}
+
 function leadCurve(leadSums,v,statName,threshold){
 // leadSums: summary.leads.sums 또는 .contingency
 const out={};
 const rain=['ets','csi','pod','far','fbi'].includes(statName);
-const source=rain
-?(leadSums.contingency||{})[tableKey(v,threshold)]
-:(leadSums.sums||{})[v];
-Object.entries(source||{}).forEach(([model,leads])=>{
+Object.entries(leadCells(leadSums,v,threshold,rain)).forEach(([model,leads])=>{
 out[model]=Object.keys(leads).map(Number).sort((a,b)=>a-b).map(lead=>{
 const cell=leads[String(lead)];
 const value=rain?categorical(cell,statName):stat(cell,statName);
@@ -235,7 +244,7 @@ return out;
    리드가 덜 찬 날(ICON 8일째, 아직 검증 중인 날)은 하루 평균이 아니므로 뺀다. */
 function dayBias(leadSums,v,threshold){
 const rain=Boolean((VARIABLES[v]||{}).precip);
-const source=(rain?(leadSums.contingency||{})[tableKey(v,threshold)]:(leadSums.sums||{})[v])||{};
+const source=leadCells(leadSums,v,threshold,rain);
 const days={};
 Object.entries(source).forEach(([model,leads])=>{
 days[model]={};
@@ -283,17 +292,20 @@ const pick=(values,keep)=>Object.fromEntries(Object.entries(values||{}).filter((
 
 /* 손님을 넣은 요약: 손님도 있는 사례만 합친 값이고, 손님이 없는 날은 순위가 없다. 고층은 12-23 자료부터 받으므로(지난 자료는 요금이 들어
    받지 않음) 순위와 누적 점수는 요소마다 손님이 집계 기간(count일)을 채우기 전까지 손님 없는 원래 값을 쓴다(guestJoins). 리드 곡선은 리드마다 손님
-   점수가 있으면 손님이 있는 사례로, 아직 없는 리드는 원래 사례로 그린다(한 리드 안에서는 모든 모델이 같은 사례다). */
+   사례가 원래 사례의 80% 이상이면 손님이 있는 사례로, 그 전에는 손님 없이 원래 사례로 그린다(한 리드 안에서는 모든 모델이 같은 사례다). */
+const GUEST_SHARE=0.8;
 function withGuest(summary,guest,count){
 const own=(summary.guests||{})[guest];
 if(!own) return summary;
 const leads=summary.leads||{},ownLeads=own.leads||{};
 const joins={},shared=name=>name in joins?joins[name]:joins[name]=guestJoins(summary,guest,name,count);
 const mixed=(base,found)=>({...pick(base,name=>!shared(name)),...pick(found,shared)});
-const byLead=(base,found)=>{
+const byLead=(base,found,rain)=>{
 const out={...base};
 Object.entries(found||{}).forEach(([name,models])=>{
-const has=models[guest]||{};
+const most=lead=>Math.max(0,...Object.values((base||{})[name]||{}).map(own=>own[lead]?cases(own[lead],rain):0));
+const has=pick(models[guest],lead=>cases(models[guest][lead],rain)>=most(lead)*GUEST_SHARE);
+if(!Object.keys(has).length) return;
 out[name]=Object.fromEntries([...new Set([...Object.keys(out[name]||{}),...Object.keys(models)])].map(model=>[model,
 {...pick((out[name]||{})[model],lead=>!(lead in has)),...pick(models[model],lead=>lead in has)}]));
 });
@@ -307,7 +319,7 @@ ranked:[...(day.ranked||[]).filter(name=>!shared(name)),...((found||{}).ranked||
 sums:mixed(day.sums,(found||{}).sums),contingency:shared('precip6')?(found||{}).contingency||{}:day.contingency};
 }),
 months:{...summary.months,...Object.fromEntries(Object.entries(own.months||{}).filter(([,models])=>((models[guest]||{})[TREND_LEADS[TREND_LEADS.length-1]])))},
-leads:{...leads,sums:byLead(leads.sums,ownLeads.sums),contingency:byLead(leads.contingency,ownLeads.contingency)}};
+leads:{...leads,sums:byLead(leads.sums,ownLeads.sums),contingency:byLead(leads.contingency,ownLeads.contingency,true)}};
 }
 
 function guestRankedDays(summary,guest,name){
