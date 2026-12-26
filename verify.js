@@ -340,8 +340,8 @@ chart.appendChild(svg('text',{x:left-14,y:y(rank)+4,class:'mg-ytick','text-ancho
 }
 const every=Math.max(1,Math.ceil(history.length/Math.max(2,Math.floor((width-left-right)/46))));
 const last=history.length-1;
-history.forEach((item,k)=>{
-if(k===last || k%every===0 && (last-k)*step>=36) chart.appendChild(svg('text',{x:x(k),y:height-6,class:'mg-hour','text-anchor':'middle'},dateLabel(item.date)));
+history.forEach((item,k)=>{ // 마지막 날부터 거꾸로 같은 간격으로 적는다(12-26 사용자)
+if((last-k)%every===0) chart.appendChild(svg('text',{x:x(k),y:height-6,class:'mg-hour','text-anchor':'middle'},dateLabel(item.date)));
 });
 models.forEach(model=>{
 const info=V.MODEL_INFO[model]||{name:model,color:'#64748b'};
