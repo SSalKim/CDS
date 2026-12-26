@@ -1,7 +1,7 @@
 /* 수치모델종합검증 페이지: ASOS·레윈존데 기준 모델별 점수(일별 순위 범프 차트, 기간 누적 점수표, 리드타임 곡선).
    자료는 R2 verify/summary.json(전국)과, 지점을 고르면 verify/station/{지점}.json(지상)과 verify/sonde/{지점}.json(고층)(생산 저장소 public_charts/verify). 계산 규칙은 verify-core.js,
    축 눈금은 meteogram-core.js(niceScale)를 같이 쓴다.
-   주소 인자: stn=47108(지점, 없으면 전국), v=t2m(요소, 지상인지 고층인지도 정한다), s=mae, rs=csi(강수 지표), days=7|30|90, corr=1(기온 고도 보정),
+   주소 인자: stn=47108(지점, 없으면 전국), v=t2m(요소, 지상인지 고층인지도 정한다, 없으면 지상 종합), s=mae, rs=csi(강수 지표), days=7|30|90, corr=1(기온 고도 보정),
    sample=1(샘플 자료), base=https://.../(자료 주소 바꾸기) */
 (function(){
 'use strict';
@@ -20,6 +20,7 @@ const params=new URLSearchParams(location.search);
 function defaultDays(){
 return window.matchMedia && window.matchMedia('(max-width:640px)').matches?7:30;
 }
+const DEFAULTS={surface:'all_surface',upper:'all_upper'}; // 처음에는 종합을 보인다(12-26 사용자)
 const state={
 summary:null, // 화면이 쓰는 요약(WeatherNext 3도 있는 사례만 합친 것)
 source:null, // 받은 그대로의 요약(지점을 고르면 그 지점 것)
@@ -29,7 +30,7 @@ stations:[],
 stationFiles:new Map(),
 row:50, // 순위 한 줄의 높이(fitRows)
 guest:false,
-name:params.get('v')||(params.get('metric')||'').split('_')[0]||'t2m', // 고른 요소: 표의 줄, 순위, 리드 곡선이 함께 쓴다
+name:params.get('v')||(params.get('metric')||'').split('_')[0]||DEFAULTS.surface, // 고른 요소: 표의 줄, 순위, 리드 곡선이 함께 쓴다
 stat:params.get('s')==='mae'?'mae':'rmse',
 rainStat:params.get('rs')==='csi'?'csi':'ets',
 days:PERIODS.includes(Number(params.get('days')))?Number(params.get('days')):defaultDays(),
@@ -110,7 +111,7 @@ return V.isUpper(name)?'upper':'surface';
 }
 
 /* 구분을 바꾸면 그 구분에서 마지막에 본 요소로 간다. 지점은 그 구분에도 있으면 그대로, 없으면 전체. */
-const lastOf={surface:'t2m',upper:'z500'};
+const lastOf={...DEFAULTS};
 function chooseGroup(group){
 state.name=lastOf[group];
 if(state.station && !hasStation(state.station,group)) setStation('');
@@ -169,7 +170,7 @@ state.summary=state.guest?V.withGuest(source,V.GUEST,state.days):source;
 function syncUrl(){
 const next=new URLSearchParams();
 if(state.station) next.set('stn',state.station);
-if(state.name!=='t2m') next.set('v',state.name);
+if(state.name!==DEFAULTS.surface) next.set('v',state.name);
 if(state.stat!=='rmse') next.set('s',state.stat);
 if(state.rainStat!=='ets') next.set('rs',state.rainStat);
 if(state.days!==defaultDays()) next.set('days',String(state.days));
@@ -182,7 +183,7 @@ history.replaceState(null,'',location.pathname+(query?'?'+query:''));
 /* ---------- 화면 골격 ---------- */
 
 function buildShell(){
-if(!V.VARIABLES[state.name] || state.name==='t2m_raw') state.name='t2m'; // 주소로 받은 이름
+if(!V.VARIABLES[state.name] || state.name==='t2m_raw') state.name=state.name==='t2m_raw'?'t2m':DEFAULTS.surface; // 주소로 받은 이름
 const root=document.getElementById('verifyApp');
 ui.notice=el('div',{className:'mg-notice',hidden:true});
 ui.group=el('select',{'aria-label':'구분',onchange:()=>chooseGroup(ui.group.value)},Object.entries(GROUPS).map(([value,text])=>el('option',{value,text})));
