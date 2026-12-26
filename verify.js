@@ -137,7 +137,7 @@ return ['ets','csi','fbi'].includes(name);
 }
 
 function digits(name,statName){
-if(varInfo(name).parts) return 0;
+if(varInfo(name).parts) return 2;
 if(statName==='fbi') return 2;
 if(rainStat(statName)) return 3;
 return name==='z500'?1:2;
@@ -147,9 +147,9 @@ function fixed(value,count){
 return value===null||value===undefined||!Number.isFinite(value)?'–':value.toFixed(count);
 }
 
-/* 종합은 부호 대신 모델 평균을 100점으로 적는다(12-26 사용자): 오차가 평균보다 13% 작으면 113점 */
+/* 종합은 부호 대신 모델 평균을 1.00으로 적는다(12-26 사용자): 오차가 평균보다 13% 작으면 1.13 */
 function toPoints(percent){
-return Math.max(0,100+percent);
+return Math.max(0,1+percent/100);
 }
 
 function shown(value,metric){
@@ -374,7 +374,7 @@ el('span',{className:'vf-place',text:rank||'–'}),
 el('span',{className:'vf-medal',text:rank?MEDALS[rank-1]||'':''}),
 el('span',{className:'vf-badge',style:`--c:${color}`,text:label.short}),
 el('span',{className:'vf-who'},[el('b',{text:label.title}),el('small',{text:label.org})]),
-el('span',{className:'vf-score'},[el('b',{text:value===null?'–':`${shown(value,metric)}${unit?`${unit==='점'?'':' '}${unit}`:''}`}),
+el('span',{className:'vf-score'},[el('b',{text:value===null?'–':`${shown(value,metric)}${unit?` ${unit}`:''}`}),
 el('small',{text:value===null?waiting(model,metric):`${close?'위와 비슷함 · ':''}1위 ${wins[model]||0}/${history.length}일`})])]);
 }));
 }
@@ -458,18 +458,18 @@ const cells=models.map(model=>{
 const item=values[k].out[model];
 if(!item || !Number.isFinite(item.value)) return '<td class="vf-na">–</td>';
 const d=digits(column.name,column.stat);
-if(info.parts) return `<td class="${item.value===values[k].best?'vf-best':''}" title="${Object.entries(item.parts).map(([part,value])=>`${varInfo(part).name.replace('(보정 전)','')} ${fixed(toPoints(value),0)}점`).join(', ')}"><b>${shown(item.value,column)}</b></td>`;
+if(info.parts) return `<td class="${item.value===values[k].best?'vf-best':''}" title="${Object.entries(item.parts).map(([part,value])=>`${varInfo(part).name.replace('(보정 전)','')} ${fixed(toPoints(value),2)}`).join(', ')}"><b>${shown(item.value,column)}</b></td>`;
 const tip=column.threshold?`ETS ${fixed(item.ets,d)}, CSI ${fixed(item.csi,d)}, POD ${fixed(item.pod,3)}, FAR ${fixed(item.far,3)}, 치우침(FBI) ${fixed(item.fbi,2)}, 표본 ${item.n}`
 :`RMSE ${fixed(item.rmse,d)}, BIAS ${fixed(item.bias,d)}, MAE ${fixed(item.mae,d)}, 표본 ${item.n}`;
 const best=values[k].best!==null && Math.abs(item.value-values[k].best)<1e-12;
 return `<td class="${best?'vf-best':''}" title="${tip}"><b>${fixed(item.value,d)}</b><small>${column.threshold?`×${fixed(item.fbi,2)}`:signed(item.bias,d)}</small></td>`;
 }).join('');
-return `<tr class="vf-row${info.parts?' vf-band':''}${column.name===state.name?' vf-on':''}" data-v="${column.name}"><th><button type="button" aria-pressed="${column.name===state.name}">${info.parts?`${GROUPS[groupOf(column.name)]} 종합`:info.name}<small>${info.precip?`${V.STAT_NAMES[column.stat]}, 1mm`:info.parts?'모델 평균 100점':info.unit}</small></button></th>${cells}</tr>`;
+return `<tr class="vf-row${info.parts?' vf-band':''}${column.name===state.name?' vf-on':''}" data-v="${column.name}"><th><button type="button" aria-pressed="${column.name===state.name}">${info.parts?`${GROUPS[groupOf(column.name)]} 종합`:info.name}<small>${info.precip?`${V.STAT_NAMES[column.stat]}, 1mm`:info.parts?'모델 평균 1.00':info.unit}</small></button></th>${cells}</tr>`;
 };
 // 묶음의 첫 줄은 그 구분의 종합이다(VARIABLES의 순서)
 const band=group=>columns.map((column,k)=>groupOf(column.name)===group?rowOf(column,k):'').join('');
 const notes=[`큰 숫자는 ${V.STAT_NAMES[state.stat]}(강수는 ${V.STAT_NAMES[state.rainStat]}), 작은 숫자는 BIAS(+일 경우 모델이 과대 모의), 강수는 BIAS 대신 치우침(×1보다 크면 강수를 실제보다 자주 예보)`,
-'굵은 숫자는 예측성능이 가장 높은 모델, 종합은 모델 평균을 100점으로 본 다섯 요소의 점수(클수록 좋음)'];
+'굵은 숫자는 예측성능이 가장 높은 모델, 종합은 모델 평균을 1.00으로 본 다섯 요소의 점수(클수록 좋음)'];
 if(models.includes(V.GUEST)) notes.push('WeatherNext3의 2m 기온과 이슬점은 관측소 전용 예보(Station Head, 0.05°) 자료');
 ui.table.innerHTML=`<div class="mg-xscroll"><table><thead>${head}</thead><tbody>${['surface','upper'].filter(group=>columns.some(column=>groupOf(column.name)===group)).map(band).join('')}</tbody></table></div><ul class="vf-note vf-notes">${notes.map(text=>`<li>${text}</li>`).join('')}</ul>`;
 }
@@ -490,14 +490,14 @@ return;
 const width=Math.max(320,ui.lead.clientWidth||900);
 const left=48,right=18,top=14,height=300,bottom=28;
 const categoricalStat=rainStat(leadStat);
-const scale=M.niceScale(Math.min(...all),Math.max(...all),5,{zero:!info.parts&&!categoricalStat&&leadStat!=='bias',minSpan:categoricalStat?0.1:0.5});
+const scale=M.niceScale(Math.min(...all),Math.max(...all),5,{zero:!info.parts&&!categoricalStat&&leadStat!=='bias',minSpan:categoricalStat?0.1:info.parts?0.2:0.5});
 const maxLead=Math.max(24,Math.ceil(Math.max(...models.flatMap(model=>curves[model].map(point=>point.lead)))/24)*24);
 const dayStep=maxLead/24>10 && width<700?2:1;
 const x=lead=>left+(width-left-right)*lead/maxLead;
 const y=value=>top+(height-top-bottom)*(1-(value-scale.min)/(scale.max-scale.min||1));
 const chart=svg('svg',{width,height,class:'vf-svg',role:'img','aria-label':`${info.name} 리드타임별 ${V.STAT_NAMES[leadStat]}`});
 scale.ticks.forEach(value=>{
-chart.appendChild(svg('line',{x1:left,x2:width-right,y1:y(value),y2:y(value),class:value===(info.parts?100:leadStat==='fbi'?1:0)?'mg-grid mg-zero':'mg-grid'}));
+chart.appendChild(svg('line',{x1:left,x2:width-right,y1:y(value),y2:y(value),class:Math.abs(value-(info.parts||leadStat==='fbi'?1:0))<1e-9?'mg-grid mg-zero':'mg-grid'}));
 chart.appendChild(svg('text',{x:left-6,y:y(value)+3.5,class:'mg-ytick','text-anchor':'end'},String(Number(value.toFixed(3)))));
 });
 for(let day=0;day<=maxLead/24;day++){
@@ -516,7 +516,7 @@ points.forEach(point=>group.appendChild(titled(svg('circle',{cx:x(point.lead),cy
 `${(V.MODEL_INFO[model]||{name:model}).name} +${point.lead}h: ${fixed(point.value,digits(state.name,leadStat))} (표본 ${point.n})`)));
 chart.appendChild(group);
 });
-chart.appendChild(svg('text',{x:left,y:10,class:'mg-unit'},info.parts?`종합 (점, 모델 평균 100점, 클수록 좋음)`:categoricalStat?`${V.STAT_NAMES[leadStat]} (1mm)`:`${V.STAT_NAMES[leadStat]} (${info.unit})`));
+chart.appendChild(svg('text',{x:left,y:10,class:'mg-unit'},info.parts?`종합 점수 (모델 평균 1.00, 클수록 좋음)`:categoricalStat?`${V.STAT_NAMES[leadStat]} (1mm)`:`${V.STAT_NAMES[leadStat]} (${info.unit})`));
 ui.lead.appendChild(chart);
 renderDayBias(V.dayBias(leads,name,1),models,info,{width,left,right,maxLead,x});
 ui.lead.appendChild(modelKey(models));
@@ -611,7 +611,7 @@ const rows=[
 // 지점 수는 지점 목록에서 센다(12-26 사용자: 관측 장비 이름인 ASOS 대신 지상(SFC) 자료로 적는다).
 ['비교',`국내 지상(SFC) 관측지점 ${state.stationCount?`${state.stationCount}개소 `:''}시간자료, 정규 고층(TEMP) 관측지점 9개소 00·12 UTC 자료. 고층은 모델들의 12·24시간 예보 중앙값과 크게 어긋난 오자료(예: 850hPa 기온 6°C 초과)를 빼고 씀.`],
 ['지점','지상은 전체 또는 주간예보가이던스와 같은 목록의 한 지점, 고층은 전체 또는 정규 관측지점 9개소 중 하나. 한 지점의 하루는 지상 최대 56사례, 고층 28사례라 일별 순위가 크게 흔들리니 기간 누적 점수를 함께 볼 것. 관측이 20% 넘게 빠진 날은 순위에서 빼고, 강수는 1mm 이상 관측이 3번 이상일 때만 점수를 냄.'],
-['종합',`지상과 고층을 따로, 그 구분의 다섯 요소를 같은 비중으로 합친 값. 요소마다 모델의 RMSE(또는 MAE)를 모든 모델의 평균과 견준 비율을 내어 기하평균하므로 단위가 달라도 합칠 수 있음. 100점은 모델 평균, 110점은 오차가 평균보다 10% 작고 90점은 10% 크다는 뜻. 강수도 여기서는 ETS가 아니라 강수량 오차를 씀. 요소가 하나 빠진 날은 나머지로 계산(200/300hPa 바람은 12/18~24 초기 자료가 없음). 위 모델과 차이가 ${V.CLOSE}점 안이면 날씨에 따라 순서가 쉽게 바뀌어 '위와 비슷함'으로 표시. 칸에 마우스를 올리면 요소별 값.`],
+['종합',`지상과 고층을 따로, 그 구분의 다섯 요소를 같은 비중으로 합친 값. 요소마다 모델의 RMSE(또는 MAE)를 모든 모델의 평균과 견준 비율을 내어 기하평균하므로 단위가 달라도 합칠 수 있음. 1.00은 모델 평균, 1.10은 오차가 평균보다 10% 작고 0.90은 10% 크다는 뜻. 강수도 여기서는 ETS가 아니라 강수량 오차를 씀. 요소가 하나 빠진 날은 나머지로 계산(200/300hPa 바람은 12/18~24 초기 자료가 없음). 위 모델과 차이가 ${(V.CLOSE/100).toFixed(2)} 안이면 날씨에 따라 순서가 쉽게 바뀌어 '위와 비슷함'으로 표시. 칸에 마우스를 올리면 요소별 값.`],
 ['바람','RMSE와 MAE는 풍향까지 본 벡터 오차, BIAS는 풍속 오차(+면 실제보다 강하게 예보). 최상층은 일기도처럼 11~4월 초기는 300hPa, 5~10월은 200hPa.'],
 ['강수 점수','CSI는 1mm 이상 예보했거나 관측된 경우 중 맞힌 비율, ETS는 거기서 우연히 맞은 몫을 뺀 값. 둘 다 클수록 좋음.'],
 ['강수 치우침','1mm 이상 예보한 횟수를 관측된 횟수로 나눈 값(FBI). 1이면 횟수가 같고, 2면 두 배 자주 예보.'],
