@@ -1,7 +1,7 @@
 /* 수치모델종합검증 페이지: ASOS·레윈존데 기준 모델별 점수(일별 순위 범프 차트, 기간 누적 점수표, 리드타임 곡선).
-   자료는 R2 verify/summary.json(전국)과, 지점을 고르면 verify/station/{지점}.json(생산 저장소 public_charts/verify). 계산 규칙은 verify-core.js,
+   자료는 R2 verify/summary.json(전국)과, 지점을 고르면 verify/station/{지점}.json(지상)과 verify/sonde/{지점}.json(고층)(생산 저장소 public_charts/verify). 계산 규칙은 verify-core.js,
    축 눈금은 meteogram-core.js(niceScale)를 같이 쓴다.
-   주소 인자: stn=47108(지점, 없으면 전국), v=t2m(요소), s=mae, rs=csi(강수 지표), days=7|30|90, corr=1(기온 고도 보정),
+   주소 인자: stn=47108(지점, 없으면 전국), v=t2m(요소, 지상인지 고층인지도 정한다), s=mae, rs=csi(강수 지표), days=7|30|90, corr=1(기온 고도 보정),
    sample=1(샘플 자료), base=https://.../(자료 주소 바꾸기) */
 (function(){
 'use strict';
@@ -11,6 +11,8 @@ const M=window.MeteogramCore;
 const R2_BASE='https://cds.uzo1o1.party/';
 const SUMMARY_KEY='verify/summary.json';
 const STATION_KEY=id=>`verify/station/${id}.json`;
+const SONDE_KEY=id=>`verify/sonde/${id}.json`;
+const GROUPS={surface:'지상',upper:'고층'};
 const STATIONS_KEY='meteogram/stations.json'; // 가이던스의 지점 목록
 const PERIODS=[7,30,90];
 const SVG_NS='http://www.w3.org/2000/svg';
@@ -97,8 +99,26 @@ return varInfo(name).precip?{v:name,stat:state.rainStat,threshold:1}:{v:name,sta
 /* 요소를 고른다: 위쪽 선택창과 표의 줄이 같은 일을 한다. */
 function choose(name){
 state.name=name;
+fillStations();
 fillMetrics();
 syncUrl();render();
+}
+
+/* 고른 요소가 지상인지 고층인지: 화면의 구분은 따로 두지 않고 요소를 따른다. */
+function groupOf(name){
+return V.isUpper(name)?'upper':'surface';
+}
+
+/* 구분을 바꾸면 그 구분에서 마지막에 본 요소로 간다. 지점은 그 구분에도 있으면 그대로, 없으면 전체. */
+const lastOf={surface:'t2m',upper:'z500'};
+function chooseGroup(group){
+state.name=lastOf[group];
+if(state.station && !hasStation(state.station,group)) setStation('');
+else choose(state.name);
+}
+
+function hasStation(id,group){
+return (group==='upper'?V.SONDES:state.stations).some(station=>station.id===id);
 }
 
 function varInfo(name){
@@ -156,8 +176,10 @@ history.replaceState(null,'',location.pathname+(query?'?'+query:''));
 /* ---------- 화면 골격 ---------- */
 
 function buildShell(){
+if(!V.VARIABLES[state.name] || state.name==='t2m_raw') state.name='t2m'; // 주소로 받은 이름
 const root=document.getElementById('verifyApp');
 ui.notice=el('div',{className:'mg-notice',hidden:true});
+ui.group=el('select',{'aria-label':'구분',onchange:()=>chooseGroup(ui.group.value)},Object.entries(GROUPS).map(([value,text])=>el('option',{value,text})));
 ui.station=el('select',{'aria-label':'지점',onchange:()=>setStation(ui.station.value)});
 ui.metric=el('select',{'aria-label':'요소',onchange:()=>choose(ui.metric.value)});
 ui.stat=el('div',{className:'mg-radios',role:'radiogroup','aria-label':'지표'});
@@ -185,7 +207,7 @@ root.replaceChildren(
 el('div',{className:'mg-sheet'},[
 el('div',{className:'mg-head'},[
 el('div',{className:'mg-cell mg-title'},[el('div',{},[el('h1',{text:'수치모델종합검증'}),el('span',{className:'mg-sub',text:'Forecast Verification'})])]),
-cell('지점',pick(ui.station),'vf-stn'),cell('요소',pick(ui.metric),'mg-stn'),cell('지표',ui.stat,'vf-stat'),cell('집계 기간',ui.period,'mg-days'),cell('기온',corrLabel,'vf-corr'),
+cell('구분',pick(ui.group),'vf-group'),cell('요소',pick(ui.metric),'mg-stn'),cell('지점',pick(ui.station),'vf-stn'),cell('지표',ui.stat,'vf-stat'),cell('집계 기간',ui.period,'mg-days'),cell('기온',corrLabel,'vf-corr'),
 el('nav',{className:'vf-links'},[['meteogram.html','주간예보가이던스'],['./','일기도']].map(([href,text])=>
 el('a',{className:'mg-link',href,target:'_blank',rel:'noopener',title:'새 창으로 열기'},[text,el('i',{'aria-hidden':'true',text:'↗'})])))])]),
 ui.notice,ui.status,
@@ -201,19 +223,21 @@ window.addEventListener('resize',()=>{clearTimeout(timer);timer=setTimeout(rende
 }
 
 function fillStations(){
-const chosen=option=>({...option,selected:option.value===state.station});
-ui.station.replaceChildren(el('option',{value:'',text:'전국(전체)',selected:!state.station}),
-...M.stationGroups(state.stations).map(({label,options})=>el('optgroup',{label},options.map(option=>el('option',chosen(option))))));
+const group=ui.group.value=groupOf(state.name);
+const option=({value,text})=>el('option',{value,text,selected:value===state.station});
+ui.station.replaceChildren(option({value:'',text:'전체'}),el('hr'),...(group==='upper'
+?V.SONDES.map(({id,stn,name})=>option({value:id,text:`${stn} ${name}`}))
+:M.stationGroups(state.stations).map(({label,options})=>el('optgroup',{label},options.map(option)))));
 }
 
-/* 고층은 존데 지점이 따로라 전국에만 있다. */
+/* 누적 점수 표의 요소(12-26 사용자: 지상과 고층을 한 번에). 한쪽에만 있는 지점은 그쪽만 나온다. */
 function shownVariables(){
-return Object.keys(V.VARIABLES).filter(name=>name!=='t2m_raw' && !(state.station && V.isUpper(name)));
+return Object.keys(V.VARIABLES).filter(name=>name!=='t2m_raw' && (!state.station || hasStation(state.station,groupOf(name))));
 }
 
 function fillMetrics(){
-const names=shownVariables();
-if(!names.includes(state.name)) state.name=names[0];
+const names=shownVariables().filter(name=>groupOf(name)===groupOf(state.name));
+lastOf[groupOf(state.name)]=state.name;
 ui.metric.replaceChildren(...names.map(name=>el('option',{value:name,text:varInfo(name).name,selected:name===state.name})));
 const rain=Boolean(varInfo(state.name).precip),key=rain?'rainStat':'stat';
 ui.stat.replaceChildren(...(rain?['ets','csi']:['rmse','mae']).map(stat=>{
@@ -226,12 +250,13 @@ return el('label',{className:'mg-check mg-radio'},[input,el('span',{text:V.STAT_
 
 /* 제목 옆 설명: 어디, 무엇, 예측기간, 집계 기간 순서(12-26 사용자, OWB와 같은 방식) */
 function renderNotes(){
-const place=ui.station.selectedIndex<0?'전국(전체)':ui.station.options[ui.station.selectedIndex].textContent;
+const place=state.station && ui.station.selectedIndex>=0?ui.station.options[ui.station.selectedIndex].textContent:'';
+const whole=GROUPS[groupOf(state.name)]+' 전체';
 const label=metricLabel(metricFor(state.name)),leads=`예측기간 1~${rankDays()}일`;
 const corrected=shown=>state.corr && shown?'기온 고도 보정':'';
-const write=(part,items)=>{part.querySelector('.vf-part-note').textContent=[place,...items].filter(Boolean).join(', ');};
+const write=(part,items,all=whole)=>{part.querySelector('.vf-part-note').textContent=[place||all,...items].filter(Boolean).join(', ');};
 write(ui.bumpPart,[label,corrected(state.name==='t2m'),leads,`최근 ${state.days}일`]);
-write(ui.tablePart,[`${V.STAT_NAMES[state.stat]} 및 BIAS`,corrected(true),leads,`최근 ${state.days}일`]);
+write(ui.tablePart,[`${V.STAT_NAMES[state.stat]} 및 BIAS`,corrected(true),leads,`최근 ${state.days}일`],'지상·고층 전체');
 write(ui.leadPart,[label,corrected(state.name==='t2m'),'최근 30일']); // 리드 곡선은 늘 30일
 }
 
@@ -424,11 +449,11 @@ return `<td class="${best?'vf-best':''}" title="${tip}"><b>${fixed(item.value,d)
 }).join('');
 return `<tr class="vf-row${column.name===state.name?' vf-on':''}" data-v="${column.name}"><th><button type="button" aria-pressed="${column.name===state.name}">${info.name}<small>${info.precip?`${V.STAT_NAMES[column.stat]}, 1mm`:info.unit}</small></button></th>${cells}</tr>`;
 };
-const band=(title,group)=>`<tr class="vf-band"><th colspan="${models.length+1}">${title}</th></tr>`+columns.map((column,k)=>(varInfo(column.name).group==='upper')===(group==='upper')?rowOf(column,k):'').join('');
+const band=(title,group)=>`<tr class="vf-band"><th colspan="${models.length+1}">${title}</th></tr>`+columns.map((column,k)=>groupOf(column.name)===group?rowOf(column,k):'').join('');
 const notes=[`큰 숫자는 ${V.STAT_NAMES[state.stat]}(강수는 ${V.STAT_NAMES[state.rainStat]}), 작은 숫자는 BIAS(+일 경우 모델이 과대 모의), 강수는 BIAS 대신 치우침(×1보다 크면 강수를 실제보다 자주 예보)`,
 '굵은 숫자는 예측성능이 가장 높은 모델'];
 if(models.includes(V.GUEST)) notes.push('WeatherNext3의 2m 기온과 이슬점은 관측소 전용 예보(Station Head, 0.05°) 자료');
-ui.table.innerHTML=`<div class="mg-xscroll"><table><thead>${head}</thead><tbody>${band('지상','surface')}${state.station?'':band('고층','upper')}</tbody></table></div><ul class="vf-note vf-notes">${notes.map(text=>`<li>${text}</li>`).join('')}</ul>`;
+ui.table.innerHTML=`<div class="mg-xscroll"><table><thead>${head}</thead><tbody>${['surface','upper'].filter(group=>columns.some(column=>groupOf(column.name)===group)).map(group=>band(GROUPS[group],group)).join('')}</tbody></table></div><ul class="vf-note vf-notes">${notes.map(text=>`<li>${text}</li>`).join('')}</ul>`;
 }
 
 function renderLead(){
@@ -514,11 +539,11 @@ chart.appendChild(svg('text',{x:left,y:12,class:'mg-unit'},rain?`${name} (1mm, 1
 ui.lead.appendChild(chart);
 }
 
-/* 달마다 하나씩 쌓이는 500hPa 고도 RMSE. 고층이라 지점을 고르면 없다. */
+/* 달마다 하나씩 쌓이는 500hPa 고도 RMSE: 고층 전체를 볼 때만 */
 function renderTrend(){
 ui.trend.replaceChildren();
 const {months,models:found}=V.monthTrend(state.summary.months,state.trendLead);
-ui.trendPart.hidden=Boolean(state.station) || !Object.keys(state.summary.months||{}).length;
+ui.trendPart.hidden=Boolean(state.station) || groupOf(state.name)!=='upper' || !Object.keys(state.summary.months||{}).length;
 if(ui.trendPart.hidden) return;
 const models=V.orderModels(Object.keys(found));
 const all=models.flatMap(model=>found[model].map(point=>point.value));
@@ -565,8 +590,8 @@ const updated=state.summary.updated_at?new Date(state.summary.updated_at).toLoca
 const ends=V.earlyEnds(rules.max_leads).map(item=>`${(V.MODEL_INFO[item.model]||{name:item.model}).name} ${Number((item.lead/24).toFixed(1))}일`);
 const rows=[
 // 지점 수는 지점 목록에서 센다(12-26 사용자: 관측 장비 이름인 ASOS 대신 지상(SFC) 자료로 적는다).
-['비교',`국내 지상(SFC) 관측지점 ${state.stationCount?`${state.stationCount}개소 `:''}시간자료, 정규 고층(TEMP) 관측지점 9개소 00·12 UTC 자료. 차량 고층관측이 있는 날은 함께 씀.`],
-['지점','전국(전체)은 지상(SFC) 전체를 합친 점수. 지점은 주간예보가이던스와 같은 목록이고 지상 요소만 있음. 한 지점의 하루는 최대 56사례라 일별 순위가 크게 흔들리니 기간 누적 점수를 함께 볼 것. 관측이 20% 넘게 빠진 날은 순위에서 빼고, 강수는 1mm 이상 관측이 3번 이상일 때만 점수를 냄.'],
+['비교',`국내 지상(SFC) 관측지점 ${state.stationCount?`${state.stationCount}개소 `:''}시간자료, 정규 고층(TEMP) 관측지점 9개소 00·12 UTC 자료. 고층은 모델들의 12·24시간 예보 중앙값과 크게 어긋난 오자료(예: 850hPa 기온 6°C 초과)를 빼고 씀.`],
+['지점','지상은 전체 또는 주간예보가이던스와 같은 목록의 한 지점, 고층은 전체 또는 정규 관측지점 9개소 중 하나. 한 지점의 하루는 지상 최대 56사례, 고층 28사례라 일별 순위가 크게 흔들리니 기간 누적 점수를 함께 볼 것. 관측이 20% 넘게 빠진 날은 순위에서 빼고, 강수는 1mm 이상 관측이 3번 이상일 때만 점수를 냄.'],
 ['바람','RMSE와 MAE는 풍향까지 본 벡터 오차, BIAS는 풍속 오차(+면 실제보다 강하게 예보). 최상층은 일기도처럼 11~4월 초기는 300hPa, 5~10월은 200hPa.'],
 ['강수 점수','CSI는 1mm 이상 예보했거나 관측된 경우 중 맞힌 비율, ETS는 거기서 우연히 맞은 몫을 뺀 값. 둘 다 클수록 좋음.'],
 ['강수 치우침','1mm 이상 예보한 횟수를 관측된 횟수로 나눈 값(FBI). 1이면 횟수가 같고, 2면 두 배 자주 예보.'],
@@ -599,11 +624,15 @@ catch(error){return [];}
 }
 
 async function loadStation(id){
-if(params.get('sample')==='1') return V.buildStationSample(state.national,id);
-const response=await fetch(dataBase()+STATION_KEY(id),{cache:'no-cache'});
+const read=async (group,key)=>{
+if(!hasStation(id,group)) return null;
+if(params.get('sample')==='1') return V.buildStationSample(state.national,id,group==='upper');
+const response=await fetch(dataBase()+key(id),{cache:'no-cache'});
 if(response.status===404 || response.status===403) return null;
 if(!response.ok) throw new Error(`HTTP ${response.status}`);
 return response.json();
+};
+return V.joinStation(...await Promise.all([read('surface',STATION_KEY),read('upper',SONDE_KEY)]));
 }
 
 /* 지점을 바꾼다. 읽지 못하면 까닭을 적고 전국으로 돌아간다. */
@@ -664,7 +693,7 @@ setSource(summary);
 if(summary.variables) state.variables={...V.VARIABLES,...summary.variables};
 ui.status.textContent='';
 state.stations=await stations;
-await setStation(state.stations.some(station=>station.id===state.station)?state.station:'');
+await setStation(hasStation(state.station,groupOf(state.name))?state.station:'');
 }
 
 document.addEventListener('DOMContentLoaded',init);

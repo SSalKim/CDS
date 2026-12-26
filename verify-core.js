@@ -40,6 +40,27 @@ const STATION_MIN_EVENTS=3;
 // 고도 추이에서 고르는 리드타임(scores.TREND_LEADS)
 const TREND_LEADS=[72,120,168];
 
+/* 정규 고층관측(TEMP) 지점: 한 지점 점수는 verify/sonde/{지점}.json (생산 저장소 sonde_check.STATIONS) */
+const SONDES=[['47102','백령도'],['47104','북강릉'],['47135','추풍령'],['47138','포항'],['47155','창원'],['47169','흑산도'],['47186','태풍센터'],['47230','덕적북리'],['47269','안마도']]
+.map(([id,name])=>({id,stn:Number(id.slice(2)),name}));
+
+/* 한 지점의 지상 파일과 고층 파일을 날짜끼리 맞춰 하나로 합친다. 없는 파일은 null, 둘 다 없으면 null. */
+function joinStation(surface,sonde){
+if(!surface || !sonde) return surface||sonde||null;
+const union=(a,b)=>[...new Set([...(a||[]),...(b||[])])];
+const both=(a,b,names)=>Object.fromEntries(names.map(name=>[name,{...(a||{})[name],...(b||{})[name]}]));
+const byGuest=(a,b,join)=>Object.fromEntries(union(Object.keys(a||{}),Object.keys(b||{})).map(guest=>[guest,join((a||{})[guest]||{},(b||{})[guest]||{})]));
+const scores=(a,b)=>({...both(a,b,['sums','contingency']),ranked:union(a.ranked,b.ranked)});
+const days=new Map(surface.days.map(day=>[day.date,day]));
+sonde.days.forEach(day=>{
+const own=days.get(day.date);
+days.set(day.date,own?{...own,...scores(own,day),missing:union(own.missing,day.missing),guests:byGuest(own.guests,day.guests,scores)}:day);
+});
+const curves=(a,b)=>({...a,...both(a,b,['sums','contingency'])});
+return {...surface,days:[...days.values()].sort((a,b)=>a.date<b.date?-1:1),leads:curves(surface.leads,sonde.leads),
+guests:byGuest(surface.guests,sonde.guests,(a,b)=>({leads:curves(a.leads,b.leads)}))};
+}
+
 /* 전국 요약에 한 지점 파일(verify/station/{지점}.json: days, leads, guests)을 넣은 요약. 모델·규칙·손님 설명은 전국 것을 쓴다. */
 function withStation(summary,file){
 const own=file.guests||{};
@@ -438,24 +459,25 @@ variables:null,thresholds:[0.1,1,5,10],rules:{lapse_rate_k_per_m:0.0065,max_dz_m
 days,months,leads:{days:30,...leads}};
 }
 
-/* 샘플의 한 지점: 전국 샘플을 지점 하나 크기로 줄이고, 지점마다 모델 순위가 다르게 오차를 바꾼다. */
-function buildStationSample(summary,station){
+/* 샘플의 한 지점(지상 또는 고층): 전국 샘플을 지점 하나 크기로 줄이고, 지점마다 모델 순위가 다르게 오차를 바꾼다. */
+function buildStationSample(summary,station,upper=false){
 const factors={};
 const random=seeded(Number(station)||1);
 [...MODEL_ORDER,GUEST].forEach(model=>{factors[model]=0.75+0.5*random();});
-const surface=byKey=>pick(byKey,key=>!isUpper(key));
+const share=upper?9:34;
+const own=byKey=>pick(byKey,key=>isUpper(key)===upper);
 const cells=(node,change)=>Array.isArray(node)?change(node):Object.fromEntries(Object.entries(node||{}).map(([key,value])=>[key,cells(value,change)]));
-const sums=byVar=>Object.fromEntries(Object.entries(surface(byVar)).map(([v,byModel])=>[v,Object.fromEntries(Object.entries(byModel).map(([model,node])=>
-[model,cells(node,([n,b,r,m])=>{const f=factors[model]*(0.8+0.4*random());return [Math.ceil(n/34),b*f/34,r*f*f/34,m*f/34];})]))]));
-const tables=byKey=>cells(byKey,table=>table.map(value=>Math.round(value/20)));
+const sums=byVar=>Object.fromEntries(Object.entries(own(byVar)).map(([v,byModel])=>[v,Object.fromEntries(Object.entries(byModel).map(([model,node])=>
+[model,cells(node,([n,b,r,m])=>{const f=factors[model]*(0.8+0.4*random());return [Math.ceil(n/share),b*f/share,r*f*f/share,m*f/share];})]))]));
+const tables=byKey=>cells(upper?{}:byKey,table=>table.map(value=>Math.round(value/20)));
 const part=found=>({...found,sums:sums(found.sums),contingency:tables(found.contingency)});
 return {format:1,station,updated_at:summary.updated_at,leads:part(summary.leads),
-days:summary.days.map(day=>({date:day.date,missing:day.missing,...part({sums:day.sums,contingency:day.contingency}),ranked:day.ranked.filter(v=>!isUpper(v)),
-...(day.guests?{guests:{[GUEST]:{...part(day.guests[GUEST]),ranked:day.guests[GUEST].ranked.filter(v=>!isUpper(v))}}}:{})})),
+days:summary.days.map(day=>({date:day.date,missing:day.missing,...part({sums:day.sums,contingency:day.contingency}),ranked:day.ranked.filter(v=>isUpper(v)===upper),
+...(day.guests?{guests:{[GUEST]:{...part(day.guests[GUEST]),ranked:day.guests[GUEST].ranked.filter(v=>isUpper(v)===upper)}}}:{})})),
 guests:summary.guests?{[GUEST]:{leads:part(summary.guests[GUEST].leads)}}:{}};
 }
 
-const api={standing,TREND_LEADS,dayBias,monthTrend,GUEST,STATION_MIN_EVENTS,withStation,buildStationSample,isUpper,withGuest,guestJoins,guestRankedDays,guestUpperStart,MODEL_ORDER,MODEL_INFO,VARIABLES,STAT_NAMES,modelLabel,orderModels,variableOf,addCells,stat,categorical,higherIsBetter,
+const api={SONDES,joinStation,standing,TREND_LEADS,dayBias,monthTrend,GUEST,STATION_MIN_EVENTS,withStation,buildStationSample,isUpper,withGuest,guestJoins,guestRankedDays,guestUpperStart,MODEL_ORDER,MODEL_INFO,VARIABLES,STAT_NAMES,modelLabel,orderModels,variableOf,addCells,stat,categorical,higherIsBetter,
 tableKey,dayValues,isRanked,rankValues,rankHistory,winCounts,periodTable,leadCurve,firstRankDate,earlyEnds,filterDays,rankedPeriod,buildSample};
 
 if(typeof module!=='undefined' && module.exports) module.exports=api;
