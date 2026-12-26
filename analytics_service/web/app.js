@@ -39,7 +39,9 @@ const modelName=id=>MODEL.get(id)?.name||modelNames.get(id)||id;
 const colour=id=>MODEL.get(id)?.color||'#8a949b';
 const strip=id=>h('i.strip',{style:{background:colour(id)}});
 const isMap=item=>item.menu==='forecast'&&(item.region==='asia'||item.region==='hkor');
-const chartName=item=>isMap(item)&&SHORT.get(item.product_id)||(item.menu==='guidance'?menuName('guidance'):item.product_label||item.product_id);
+// 일기도가 아닌 페이지: 그림 이름 대신 메뉴 이름을 쓴다.
+const PAGES=new Set(['guidance','verify']);
+const chartName=item=>isMap(item)&&SHORT.get(item.product_id)||(PAGES.has(item.menu)?menuName(item.menu):item.product_label||item.product_id);
 const placeName=item=>isMap(item)?{asia:'아시아',hkor:'한반도'}[item.region]:categoryName(item.menu,item.region);
 const placeOrMenu=item=>{const place=placeName(item);return place&&place!==chartName(item)?place:menuName(item.menu);};
 
@@ -314,7 +316,7 @@ function drawCharts(){
     h('div.rail',unseen,others)));
   if(state.focusUnseen){state.focusUnseen=false;const target=$('unseen');target.scrollIntoView({block:'start'});target.focus({preventScroll:true});}
 }
-const otherName=item=>{if(item.menu==='guidance')return [menuName('guidance'),h('small',categoryName('guidance',item.region))];const map=isMap(item)?`${categoryName(item.menu,item.region)}, 다른 모델`:categoryName(item.menu,item.region)||menuName(item.menu);return map===menuName(item.menu)?[map]:[map,h('small',menuName(item.menu))];};
+const otherName=item=>{if(PAGES.has(item.menu))return [menuName(item.menu),h('small',categoryName(item.menu,item.region))];const map=isMap(item)?`${categoryName(item.menu,item.region)}, 다른 모델`:categoryName(item.menu,item.region)||menuName(item.menu);return map===menuName(item.menu)?[map]:[map,h('small',menuName(item.menu))];};
 
 /* ---------- 사람과 시간 ---------- */
 // 겹치면 뒤로 밀고, 오른쪽 끝을 넘으면 앞으로 당긴다.

@@ -141,7 +141,7 @@ function showHistory(data,append){
     const place=document.createElement('span');place.className='secondary';place.textContent=locationLabel(item);cell(tr,item.ip_address||'기록 없음','net ip').append(place);
     modelCell(tr,item);productCell(tr,item);
     runCell(tr,item);forecastCell(tr,item);
-    cell(tr,item.menu==='guidance'?'-':date(shownValid(item)));// 가이던스는 여러 날 치 그래프라 유효시각이 하나가 아니다.
+    cell(tr,item.menu==='guidance'||item.menu==='verify'?'-':date(shownValid(item)));// 가이던스와 종합검증은 여러 날 치라 유효시각이 하나가 아니다.
     cell(tr,MODE_NAMES[item.view_mode]||'기본');
     cell(tr,deviceName(item.device_class));cell(tr,item.outcome==='view'?'조회':'못 띄움',item.outcome==='view'?'':'warn');
     [...tr.cells].forEach((td,index)=>{if(NAMES[index])td.dataset.name=NAMES[index];});

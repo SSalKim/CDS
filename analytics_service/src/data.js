@@ -15,7 +15,7 @@ export const MODEL_LABELS={
 };
 // 뷰어 순서의 대분류 메뉴와 메뉴별 첫 번째 드롭다운 분류 이름(id는 메뉴끼리
 // 겹칠 수 있음, 예: asia). 테스트로 뷰어 카탈로그와 일치하는지 확인한다.
-export const MENU_LABELS={edit:'편집일기도',analysis:'분석장',forecast:'예보장',hazard:'위험기상',ensemble:'앙상블',radar:'레이더',typhoon:'태풍 모델예측',guidance:'주간예보가이던스'};
+export const MENU_LABELS={edit:'편집일기도',analysis:'분석장',forecast:'예보장',hazard:'위험기상',ensemble:'앙상블',radar:'레이더',typhoon:'태풍 모델예측',guidance:'주간예보가이던스',verify:'수치모델종합검증'};
 export const CATEGORY_LABELS={
   edit:{surf:'지상12',ghmd_s24:'지상24H예상',sfc3:'지상03',up92:'925hPa',up85:'850hPa',up70:'700hPa',up50:'500hPa',up30:'300hPa',up20:'200hPa',up10:'100hPa'},
   analysis:{asia:'분석일기도',hkor:'분석일기도(한반도)',typh:'분석일기도(태풍영역)',kas0:'분석장 영역 일기도',axas:'보조분석도',nhem:'북반구분석도',rain24:'24시간강수',skewan:'분석단열선도',skewob:'관측단열선도',grtopo:'지형과바람',ssta:'해수면온도',dust:'황사일기도'},
@@ -24,7 +24,8 @@ export const CATEGORY_LABELS={
   ensemble:{srf3:'EPS: EPSgram(단기:5.5일)',mrf6:'EPS: EPSgram(중기:12일)',lrf6:'EPS: EPSgram(중기:15일)',trd3:'EPS: 예측경향(단기:5.5일)',trd6:'EPS: 예측경향(중기:12일)',prob:'EPS: 예측경향(강수확률분포)',mp03:'EPS: 강수량(단기 3.5일)',mp06:'EPS: 강수량(단기 5.5일)',days:'EPS: 강수량(단기예보용)',mpda:'EPS: 강수량(중기)',prep:'EPS: 강수확률',snwp:'EPS: 강설확률',efie:'EPS: 극값예측지수(EFI)',stdv:'EPS: 평균/편차',spgt:'EPS: 스파게티',stmp:'EPS: Stamp map',nhem:'EPS: 북반구일기도',week:'EPS: 앙상블-주간예보',cnf1:'EPS: 주간강수신뢰도(일)',cnf2:'EPS: 주간강수신뢰도(오전/오후)',metg:'LENS: EPSgram(단기:3일)',rn03:'LENS: 강수량(3시간)',rn12:'LENS: 강수량(12시간)',rday:'LENS: 강수량(단기예보용)',pm03:'LENS: 강수량(확률매칭:3시간)',pm01:'LENS: 강수량(확률매칭:1시간)',prn3:'LENS: 강수확률(3시간)',prn1:'LENS: 강수확률(1시간)',psn3:'LENS: 강설확률(3시간)',psn1:'LENS: 강설확률(1시간)',pvis:'LENS: 시정확률(1시간)',fogf:'LENS: 시정확률-안개분율',pgst:'LENS: 강풍확률-강풍가이던스',mwnd:'LENS: 강풍확률-평균(mean)',sprd:'LENS: 평균/편차'},
   radar:{HSP:'HSR(최적)',HSR:'HSR',PPI:'PPI0',CPP:'CAPPI',CMX:'CMAX',PCPH:'누적강수',SFC:'지상',HCI:'수상체',PTY:'밝은띠',HAIL:'우박',LGT:'낙뢰',AWS:'AWS'},
   typhoon:{TYP:'태풍',TD:'열대저압부'},
-  guidance:{station:'지점',point:'사용자 지점'}
+  guidance:{station:'지점',point:'사용자 지점'},
+  verify:{surface:'지상',upper:'고층'}
 };
 // 뷰어에서 없어진 분류. 필터 목록에는 넣지 않고, 남아 있는 기록의 이름만 보여 준다.
 const RETIRED_CATEGORY_LABELS={analysis:{skewds:'하강단열선도'}};
