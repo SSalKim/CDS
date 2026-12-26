@@ -223,6 +223,21 @@ test('a station file takes the place of the national scores and keeps the rest',
   assert.ok(!('guests' in core.withStation(rest,{...file,guests:{weathernext:{leads:{}}}}))); // not signed in
 });
 
+test('the surface and the upper-air file of a station become one, day by day',()=>{
+  const cell=value=>[1,value,value*value,Math.abs(value)];
+  const file=(name,dates,value)=>({station:'47102',updated_at:name,days:dates.map(date=>({date,missing:[],ranked:[name],sums:{[name]:{gfs:cell(value)}},contingency:{},
+    guests:{weathernext:{sums:{[name]:{weathernext:cell(value)}},ranked:[name]}}})),leads:{days:30,sums:{[name]:{gfs:{24:cell(value)}}},contingency:{}},
+    guests:{weathernext:{leads:{sums:{[name]:{weathernext:{24:cell(value)}}}}}}});
+  const surface=file('t2m',['20261218','20261219'],2),sonde=file('z500',['20261217','20261218'],9);
+  const one=core.joinStation(surface,sonde);
+  assert.deepEqual(one.days.map(day=>[day.date,day.ranked]),[['20261217',['z500']],['20261218',['t2m','z500']],['20261219',['t2m']]]);
+  assert.deepEqual([Object.keys(one.days[1].sums),one.days[1].guests.weathernext.ranked],[['t2m','z500'],['t2m','z500']]);
+  assert.deepEqual([Object.keys(one.leads.sums),one.leads.days,Object.keys(one.guests.weathernext.leads.sums)],[['t2m','z500'],30,['t2m','z500']]);
+  assert.deepEqual([core.joinStation(null,sonde),core.joinStation(surface,null),core.joinStation(null,null)],[sonde,surface,null]);
+  assert.equal(surface.days[0].ranked.length,1); // the files stay as they were read
+  assert.ok(core.SONDES.length===9 && core.SONDES.every(({id,stn})=>id===`47${stn}`));
+});
+
 test('one station is ranked on rain only when it rained there',()=>{
   const metric=METRICS.find(item=>item.id==='precip6_ets1');
   const day=(date,hits,misses)=>({date,ranked:['precip6'],contingency:{precip6_1:{gfs:[hits,2,misses,20],cmc:[0,1,hits+misses,21]}}});
@@ -239,6 +254,8 @@ test('the sample stations have surface scores that differ from each other',()=>{
   assert.notDeepEqual(core.rankHistory(a.days,metric,true)[0].values,core.rankHistory(b.days,metric,true)[0].values);
   assert.ok(!('z500' in a.leads.sums) && !a.days[0].ranked.includes('z500'));
   assert.ok('weathernext' in core.withGuest(a,core.GUEST).leads.sums.t2m);
+  const aloft=core.buildStationSample(sample,'47102',true);
+  assert.ok('z500' in aloft.leads.sums && !('t2m' in aloft.leads.sums) && !aloft.days[0].ranked.includes('t2m'));
 });
 
 test('names join the number and its unit, and the rank chart has short model names',()=>{
