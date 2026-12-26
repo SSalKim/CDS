@@ -22,14 +22,14 @@ weathernext:{name:'WN3',title:'WeatherNext3 Mean',org:'Google DeepMind',color:'#
 };
 // 화면에 쓰는 이름(12-26 사용자: 숫자와 단위를 붙이고, 벡터 오차는 그냥 바람). 생산 쪽 scores.VARIABLES의 이름보다 먼저 쓴다.
 const VARIABLES={
-all_surface:{name:'종합',unit:'',group:'surface',parts:['t2m','td2m','wind10','mslp','precip6']},
+all_surface:{name:'종합 오차',unit:'',group:'surface',parts:['t2m','td2m','wind10','mslp','precip6']},
 t2m:{name:'2m 기온',unit:'°C',group:'surface'},
 t2m_raw:{name:'2m 기온(보정 전)',unit:'°C',group:'surface'},
 td2m:{name:'2m 이슬점',unit:'°C',group:'surface'},
 wind10:{name:'10m 바람',unit:'m/s',group:'surface',vector:true},
 mslp:{name:'해면기압',unit:'hPa',group:'surface'},
 precip6:{name:'6시간 누적강수량',unit:'mm',group:'surface',precip:6},
-all_upper:{name:'종합',unit:'',group:'upper',parts:['z500','q700','t850','wind850','wind_top']},
+all_upper:{name:'종합 오차',unit:'',group:'upper',parts:['z500','q700','t850','wind850','wind_top']},
 z500:{name:'500hPa 고도',unit:'gpm',group:'upper'},
 q700:{name:'700hPa 비습',unit:'g/kg',group:'upper'},
 t850:{name:'850hPa 기온',unit:'°C',group:'upper'},
