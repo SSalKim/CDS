@@ -216,8 +216,9 @@ el('div',{className:'mg-sheet'},[
 el('div',{className:'mg-head'},[
 el('div',{className:'mg-cell mg-title'},[el('div',{},[el('h1',{text:'수치모델종합검증'}),el('span',{className:'mg-sub',text:'Forecast Verification'})])]),
 cell('구분',pick(ui.group),'vf-group'),cell('요소',pick(ui.metric),'mg-stn'),cell('지점',pick(ui.station),'vf-stn'),cell('지표',ui.stat,'vf-stat'),cell('집계 기간',ui.period,'mg-days'),cell('기온',el('div',{className:'vf-corr-row'},[corrLabel,ui.spin]),'vf-corr'),
-el('nav',{className:'vf-links'},[['meteogram.html','주간예보가이던스'],['./','일기도']].map(([href,text])=>
-el('a',{className:'mg-link',href,target:'_blank',rel:'noopener',title:'새 창으로 열기'},[text,el('i',{'aria-hidden':'true',text:'↗'})])))])]),
+el('nav',{className:'mg-links'},[ui.updated=el('span',{className:'vf-updated',title:'점수를 마지막으로 계산한 시각(KST)'}),
+...[['meteogram.html','주간예보가이던스'],['./','일기도']].map(([href,text])=>
+el('a',{className:'mg-link',href,target:'_blank',rel:'noopener',title:'새 창으로 열기'},[text,el('i',{'aria-hidden':'true',text:'↗'})]))])])]),
 ui.notice,ui.status,
 ui.bumpPart=section('일별 순위',' ',[el('div',{className:'vf-board'},[
 el('div',{className:'vf-board-list'},[ui.standingHead=el('h3',{}),ui.standing]),
@@ -598,26 +599,27 @@ const leads=(state.summary&&state.summary.rules||{}).day_leads;
 return Array.isArray(leads)&&leads[1]?Math.round(leads[1]/24):7;
 }
 
+/* 도움말: 화면 위에서 아래로 보는 순서대로 짧게 적는다(12-26 사용자). */
 function renderFooter(){
-const rules=state.summary.rules||{};
-const updated=state.summary.updated_at?new Date(state.summary.updated_at).toLocaleString('ko-KR',{timeZone:'Asia/Seoul'}):'';
+const rules=state.summary.rules||{},days=rankDays();
+const at=new Date(state.summary.updated_at||NaN);
+ui.updated.textContent=Number.isNaN(at.getTime())?'':`업데이트 ${new Intl.DateTimeFormat('ko-KR',{timeZone:'Asia/Seoul',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(at)}`;
 const ends=V.earlyEnds(rules.max_leads).map(item=>`${(V.MODEL_INFO[item.model]||{name:item.model}).name} ${Number((item.lead/24).toFixed(1))}일`);
 const rows=[
 // 지점 수는 지점 목록에서 센다(12-26 사용자: 관측 장비 이름인 ASOS 대신 지상(SFC) 자료로 적는다).
-['비교',`국내 지상(SFC) 관측지점 ${state.stationCount?`${state.stationCount}개소 `:''}시간자료, 정규 고층(TEMP) 관측지점 9개소 00·12 UTC 자료. 고층은 모델들의 12·24시간 예보 중앙값과 크게 어긋난 오자료(예: 850hPa 기온 6°C 초과)를 빼고 씀.`],
-['지점','지상은 전체 또는 주간예보가이던스와 같은 목록의 한 지점, 고층은 전체 또는 정규 관측지점 9개소 중 하나. 한 지점의 하루는 지상 최대 56사례, 고층 28사례라 일별 순위가 크게 흔들리니 기간 누적 점수를 함께 볼 것. 관측이 20% 넘게 빠진 날은 순위에서 빼고, 강수는 1mm 이상 관측이 3번 이상일 때만 점수를 냄.'],
-['종합오차',`지상과 고층을 따로, 그 구분의 다섯 요소를 같은 비중으로 합친 값. 요소마다 모델의 RMSE(또는 MAE)를 모든 모델의 평균과 견준 비율을 내어 기하평균하므로 단위가 달라도 합칠 수 있음. 1.00은 모델 평균, 0.90은 오차가 평균보다 10% 작고 1.10은 10% 크다는 뜻. 강수도 여기서는 ETS가 아니라 강수량 오차를 씀. 요소가 하나 빠진 날은 나머지로 계산(200/300hPa 바람은 12/18~24 초기 자료가 없음). 칸에 마우스를 올리면 요소별 값.`],
-['바람','RMSE와 MAE는 풍향까지 본 벡터 오차, BIAS는 풍속 오차(+면 실제보다 강하게 예보). 최상층은 일기도처럼 11~4월 초기는 300hPa, 5~10월은 200hPa.'],
-['강수 점수','CSI는 1mm 이상 예보했거나 관측된 경우 중 맞힌 비율, ETS는 거기서 우연히 맞은 몫을 뺀 값. 둘 다 클수록 좋음.'],
-['강수 치우침','1mm 이상 예보한 횟수를 관측된 횟수로 나눈 값(FBI). 1이면 횟수가 같고, 2면 두 배 자주 예보.'],
-['기온 보정',`기본은 모델 값을 그대로 비교. 켜면 격자와 지점의 고도차 100m마다 ${(rules.lapse_rate_k_per_m||0.0065)*100}°C. 고도차가 ${rules.max_dz_m||300}m를 넘는 지점은 뺌.`],
-['순위',`초기일마다 1~${rankDays()}일 예보를 합쳐 매김. 모든 모델이 검증된 날만 매겨서 ${rankDays()}~${rankDays()+1}일 늦음. 집계 기간은 순위가 나온 가장 최근 날부터 거꾸로 셈.`],
+['비교 자료',`국내 지상(SFC) 관측지점 ${state.stationCount?`${state.stationCount}개소 `:''}시간자료와 정규 고층(TEMP) 관측지점 9개소의 00·12UTC 자료. 고층은 모델들의 짧은 예보와 크게 어긋난 오자료를 빼고 씀.`],
+['순위',`00·12UTC 예보를 초기일마다 1~${days}일치 합쳐 매김. 모든 모델이 검증된 날만 매겨서 ${days}~${days+1}일 늦음. 집계 기간은 순위가 나온 가장 최근 날부터 거꾸로 세고, 누적 점수도 같은 날을 합침.`],
+['종합오차','다섯 요소의 오차를 각각 모델 평균으로 나누어 같은 비중으로 합친 값(기하평균). 1.00이 모델 평균이고, 0.90은 오차가 평균보다 10% 작다는 뜻. 지상과 고층을 따로 계산하며, 강수는 ETS 대신 강수량 오차를 씀. 자료가 없는 요소는 그날만 빼고 계산(12/18~24 초기의 200/300hPa 바람).'],
+['RMSE·MAE','오차의 크기로, 작을수록 좋음. RMSE는 크게 틀린 예보를 더 무겁게 봄. 바람은 풍향까지 본 벡터 오차.'],
+['BIAS','예보에서 관측을 뺀 값의 평균. +면 실제보다 높게(바람은 강하게) 예보. 바람은 풍속만 비교.'],
+['강수','ETS는 1mm 이상 강수를 맞힌 비율에서 우연히 맞은 몫을 뺀 값, CSI는 빼지 않은 값으로 둘 다 클수록 좋음. 치우침은 예보한 횟수를 관측된 횟수로 나눈 값으로, ×1보다 크면 실제보다 자주 예보.'],
+['200/300hPa','일기도처럼 11~4월 초기는 300hPa, 5~10월 초기는 200hPa.'],
+['기온 보정',`켜면 격자와 지점의 고도차 100m마다 ${(rules.lapse_rate_k_per_m||0.0065)*100}°C를 보정. 기본은 모델 값 그대로. 고도차가 ${rules.max_dz_m||300}m를 넘는 지점은 뺌.`],
+['지점별 점수','한 지점은 사례가 적어 일별 순위가 크게 흔들리므로 기간 누적 점수를 함께 볼 것. 관측이 20% 넘게 빠진 날은 순위에서 빼고, 강수는 1mm 이상 관측이 3번 이상일 때만 점수를 냄.'],
 ['리드타임',`모든 모델을 같은 사례로 비교.${ends.length?` 먼저 끝나는 모델: ${ends.join(', ')}.`:''}`],
-['장기 추이','초기일이 든 달마다 모든 모델의 같은 사례를 합친 RMSE. 겨울에는 어느 모델이나 커지므로 같은 달끼리 비교할 것.'],
-['누르기','순위의 모델을 누르면 순위와 리드타임 그래프에서 그 모델만 진해지고, 누적 점수의 줄을 누르면 두 그래프가 그 요소로 바뀜.'],
-['누적 점수','순위와 같은 날만 합침. 칸에 마우스를 올리면 MAE와 표본 수(강수는 CSI, POD, FAR).'],
-['WeatherNext3',state.guest?`순위와 누적 점수는 이 모델도 있는 날만 합침(지상은 ${dateLabel((state.source.guests[V.GUEST]||{}).from||'')} 초기부터, 고층은 2026.12.22. 12UTC 초기부터이며 순위와 누적 점수에는 고른 집계 기간을 채운 뒤부터 넣음). 2m 기온·이슬점은 관측소 전용 예보(Station Head, 0.05°)라 고도 보정 없이 비교하고, 나머지는 격자 앙상블 평균(WN3). 앙상블 평균이라 약한 비는 넓고 강한 비는 약하게 나옴. 원자료 Google DeepMind(CC BY 4.0), 일부 날짜는 <a href="https://open-meteo.com/" target="_blank" rel="noopener">Weather data by Open-Meteo.com</a>, 점수는 CDS가 계산.`:''],
-['갱신',updated?`${updated} KST`:'']
+['장기 추이','달마다 합친 RMSE. 겨울에는 어느 모델이나 커지므로 같은 달끼리 비교할 것.'],
+['WeatherNext3',state.guest?'앙상블 64개의 평균. 2m 기온·이슬점은 관측소 전용 예보(Station Head, 0.05°)라 고도 보정 없이 비교. 평균이라 약한 비는 넓고 강한 비는 약하게 나옴. 순위와 누적 점수는 이 모델도 있는 날만 합침. 원자료 Google DeepMind(CC BY 4.0), 점수는 CDS가 계산.':''],
+['화면 조작','순위의 모델을 누르면 그래프에서 그 모델만 진해지고, 누적 점수의 줄을 누르면 순위와 그래프가 그 요소로 바뀜. 칸에 마우스를 올리면 자세한 값.']
 ];
 ui.footer.innerHTML='<dl>'+rows.filter(row=>row[1]).map(([name,text])=>`<dt>${name}</dt><dd>${text}</dd>`).join('')+'</dl>';
 }

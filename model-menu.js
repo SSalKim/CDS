@@ -373,6 +373,10 @@ if(typeof renderMeteogramLauncher==='function'){
 utilityLaunchers.push(renderMeteogramLauncher());
 }
 
+if(typeof renderVerifyLauncher==='function'){
+utilityLaunchers.push(renderVerifyLauncher());
+}
+
 let compareToggle=renderViewModeToggles();
 if(compareToggle){
 modelGrid.appendChild(compareToggle);
