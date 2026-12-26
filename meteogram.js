@@ -616,9 +616,11 @@ el('div',{className:'mg-sheet'},[
 el('div',{className:'mg-head'},[
 el('div',{className:'mg-cell mg-title'},[
 el('div',{},[el('h1',{text:'주간예보가이던스'}),el('span',{className:'mg-sub',text:'Forecast Meteogram'})]),
-el('a',{className:'mg-link mg-phone',href:'index.html',text:'일기도'}),foldButton()]),
+el('a',{className:'mg-link mg-phone',href:'index.html',text:'일기도'}),el('a',{className:'mg-link mg-phone',href:'verify.html',text:'종합검증'}),foldButton()]),
 cell('자료생산시각',pick(ui.cycle),'mg-cyc'),cell('예보기간',pick(ui.days),'mg-days'),
-cell('지점',el('div',{className:'mg-stn-line'},[pick(ui.station,stationText),ui.map.button]),'mg-stn'),pointForm]),
+cell('지점',el('div',{className:'mg-stn-line'},[pick(ui.station,stationText),ui.map.button]),'mg-stn'),pointForm,
+el('nav',{className:'mg-links'},[['./','일기도'],['verify.html','종합검증']].map(([href,text])=>
+el('a',{className:'mg-link',href,target:'_blank',rel:'noopener',title:'새 창으로 열기'},[el('span',{text}),el('i',{'aria-hidden':'true',text:'↗'})])))]),
 ui.gridCards,
 el('div',{className:'mg-opts'},[
 ...ELEMENT_ROWS.map(([name,ids])=>optionGroup(name,ids.map(elementBox))),

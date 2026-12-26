@@ -31,6 +31,10 @@ h1,h2,p{margin:0;font-size:inherit;font-weight:inherit;}
 .mg-link{flex:none;color:var(--mg-soft);font-size:13px;line-height:25px;text-decoration:none;white-space:nowrap;}
 .mg-link:hover{text-decoration:underline;text-underline-offset:4px;}
 .mg-link+.mg-link{margin-left:18px;}
+/* 설정 줄 오른쪽 끝의 바로가기(검증 페이지와 같은 모양, 12-26 사용자). 휴대폰은 제목 줄의 .mg-phone을 쓴다. */
+.mg-links{align-self:flex-end;margin-left:auto;padding-left:20px;line-height:19px;white-space:nowrap;}
+.mg-links .mg-link{line-height:19px;}
+.mg-links i{margin-left:3px;font-size:11px;font-style:normal;}
 #meteogramApp .mg-title{flex:none;padding-right:14px;}
 .mg-phone,.mg-fold,.mg-brief,.mg-rows{display:none;}
 .mg-pick{position:relative;display:inline-block;cursor:pointer;white-space:nowrap;}
@@ -269,6 +273,7 @@ h1,h2,p{margin:0;font-size:inherit;font-weight:inherit;}
 .mg-title .mg-sub{display:none;}
 .mg-title .mg-link+.mg-link{margin-left:14px;}
 .mg-phone{display:block;}
+.mg-links{display:none;}
 .mg-fold{display:block;margin-left:auto;height:42px;padding:0 0 0 12px;border:0;background:none;color:var(--mg-key);font-size:14px;font-weight:600;line-height:42px;cursor:pointer;}
 .mg-stn{order:2;}
 #meteogramApp .mg-title{padding-right:0;}
