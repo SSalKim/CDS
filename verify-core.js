@@ -91,8 +91,7 @@ return name==='t2m' && !corrected?'t2m_raw':name;
 
 /* 종합 지표(12-26 사용자, 지상과 고층 따로): 요소마다 모델의 오차(RMSE 또는 MAE)를 모든 모델의 기하평균으로 나누고, 그 비율을 요소끼리
    다시 기하평균한 값. 1이 모델 평균이고 RMSE처럼 낮을수록 좋다(0.87이면 오차가 평균보다 13% 작음). 기하평균이라 어느 모델을 기준으로 삼아도 순서가 같다.
-   30일 자료에서 요소를 하나씩 빼거나 기간을 나눠도 큰 순서는 그대로였고, 차이가 몇 % 안쪽인 이웃은 자주 바뀌었다(CLOSE). */
-const CLOSE=0.03; // 이만큼 안이면 바로 위 모델과 비슷함
+   30일 자료에서 요소를 하나씩 빼거나 기간을 나눠도 큰 순서는 그대로였고, 차이가 0.03 안쪽인 이웃은 자주 바뀌었다. */
 function partsOf(name){
 return (VARIABLES[name]||{}).parts||null;
 }
@@ -252,10 +251,9 @@ out[name]={variable:v,sums,tables};
 return out;
 }
 
-/* 기간 전체 점수 순위 [{model,value,rank}]: 좋은 순, 점수가 아직 없는 모델은 rank 없이 끝에. 종합은 바로 위 모델과 차이가 작으면 close. */
+/* 기간 전체 점수 순위 [{model,value,rank}]: 좋은 순, 점수가 아직 없는 모델은 rank 없이 끝에. */
 function standing(days,metric,corrected,models,minEvents){
-if(partsOf(metric.v)) return placed(compositeOf(days,metric,corrected,minEvents).values,metric,models)
-.map((row,k,rows)=>k && row.rank && row.value-rows[k-1].value<=CLOSE?{...row,close:true}:row);
+if(partsOf(metric.v)) return placed(compositeOf(days,metric,corrected,minEvents).values,metric,models);
 const entry=periodTable(days,[metric.v],corrected)[metric.v];
 const cells=metric.threshold?entry.tables[tableKey(entry.variable,metric.threshold)]||{}:entry.sums;
 const values={};
@@ -568,7 +566,7 @@ days:summary.days.map(day=>({date:day.date,missing:day.missing,...part({sums:day
 guests:summary.guests?{[GUEST]:{leads:part(summary.guests[GUEST].leads)}}:{}};
 }
 
-const api={CLOSE,partsOf,composite,compositeOf,compositeCurve,SONDES,joinStation,standing,TREND_LEADS,dayBias,monthTrend,GUEST,STATION_MIN_EVENTS,withStation,buildStationSample,isUpper,withGuest,guestJoins,guestRankedDays,guestUpperStart,MODEL_ORDER,MODEL_INFO,VARIABLES,STAT_NAMES,modelLabel,orderModels,variableOf,addCells,stat,categorical,higherIsBetter,
+const api={partsOf,composite,compositeOf,compositeCurve,SONDES,joinStation,standing,TREND_LEADS,dayBias,monthTrend,GUEST,STATION_MIN_EVENTS,withStation,buildStationSample,isUpper,withGuest,guestJoins,guestRankedDays,guestUpperStart,MODEL_ORDER,MODEL_INFO,VARIABLES,STAT_NAMES,modelLabel,orderModels,variableOf,addCells,stat,categorical,higherIsBetter,
 tableKey,dayValues,isRanked,rankValues,rankHistory,winCounts,periodTable,leadCurve,firstRankDate,earlyEnds,filterDays,rankedPeriod,buildSample};
 
 if(typeof module!=='undefined' && module.exports) module.exports=api;

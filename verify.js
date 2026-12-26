@@ -363,7 +363,7 @@ function renderStanding(metric,history){
 const wins=V.winCounts(history);
 const unit=metric.threshold?'':varInfo(metric.v).unit;
 const rows=V.standing(periodDays(),metric,state.corr,state.summary.models||V.MODEL_ORDER,state.station?V.STATION_MIN_EVENTS:0);
-ui.standing.replaceChildren(...rows.map(({model,value,rank,close})=>{
+ui.standing.replaceChildren(...rows.map(({model,value,rank})=>{
 const {color}=V.MODEL_INFO[model]||{color:'#64748b'},label=V.modelLabel(model,metric.v);
 return el('li',{'data-model':model},[
 el('span',{className:'vf-place',text:rank||'–'}),
@@ -371,7 +371,7 @@ el('span',{className:'vf-medal',text:rank?MEDALS[rank-1]||'':''}),
 el('span',{className:'vf-badge',style:`--c:${color}`,text:label.short}),
 el('span',{className:'vf-who'},[el('b',{text:label.title}),el('small',{text:label.org})]),
 el('span',{className:'vf-score'},[el('b',{text:value===null?'–':`${shown(value,metric)}${unit?` ${unit}`:''}`}),
-el('small',{text:value===null?waiting(model,metric):`${close?'위와 비슷함 · ':''}1위 ${wins[model]||0}/${history.length}일`})])]);
+el('small',{text:value===null?waiting(model,metric):`1위 ${wins[model]||0}/${history.length}일`})])]);
 }));
 }
 
@@ -606,7 +606,7 @@ const rows=[
 // 지점 수는 지점 목록에서 센다(12-26 사용자: 관측 장비 이름인 ASOS 대신 지상(SFC) 자료로 적는다).
 ['비교',`국내 지상(SFC) 관측지점 ${state.stationCount?`${state.stationCount}개소 `:''}시간자료, 정규 고층(TEMP) 관측지점 9개소 00·12 UTC 자료. 고층은 모델들의 12·24시간 예보 중앙값과 크게 어긋난 오자료(예: 850hPa 기온 6°C 초과)를 빼고 씀.`],
 ['지점','지상은 전체 또는 주간예보가이던스와 같은 목록의 한 지점, 고층은 전체 또는 정규 관측지점 9개소 중 하나. 한 지점의 하루는 지상 최대 56사례, 고층 28사례라 일별 순위가 크게 흔들리니 기간 누적 점수를 함께 볼 것. 관측이 20% 넘게 빠진 날은 순위에서 빼고, 강수는 1mm 이상 관측이 3번 이상일 때만 점수를 냄.'],
-['종합',`지상과 고층을 따로, 그 구분의 다섯 요소를 같은 비중으로 합친 값. 요소마다 모델의 RMSE(또는 MAE)를 모든 모델의 평균과 견준 비율을 내어 기하평균하므로 단위가 달라도 합칠 수 있음. 1.00은 모델 평균, 0.90은 오차가 평균보다 10% 작고 1.10은 10% 크다는 뜻. 강수도 여기서는 ETS가 아니라 강수량 오차를 씀. 요소가 하나 빠진 날은 나머지로 계산(200/300hPa 바람은 12/18~24 초기 자료가 없음). 위 모델과 차이가 ${V.CLOSE.toFixed(2)} 안이면 날씨에 따라 순서가 쉽게 바뀌어 '위와 비슷함'으로 표시. 칸에 마우스를 올리면 요소별 값.`],
+['종합',`지상과 고층을 따로, 그 구분의 다섯 요소를 같은 비중으로 합친 값. 요소마다 모델의 RMSE(또는 MAE)를 모든 모델의 평균과 견준 비율을 내어 기하평균하므로 단위가 달라도 합칠 수 있음. 1.00은 모델 평균, 0.90은 오차가 평균보다 10% 작고 1.10은 10% 크다는 뜻. 강수도 여기서는 ETS가 아니라 강수량 오차를 씀. 요소가 하나 빠진 날은 나머지로 계산(200/300hPa 바람은 12/18~24 초기 자료가 없음). 칸에 마우스를 올리면 요소별 값.`],
 ['바람','RMSE와 MAE는 풍향까지 본 벡터 오차, BIAS는 풍속 오차(+면 실제보다 강하게 예보). 최상층은 일기도처럼 11~4월 초기는 300hPa, 5~10월은 200hPa.'],
 ['강수 점수','CSI는 1mm 이상 예보했거나 관측된 경우 중 맞힌 비율, ETS는 거기서 우연히 맞은 몫을 뺀 값. 둘 다 클수록 좋음.'],
 ['강수 치우침','1mm 이상 예보한 횟수를 관측된 횟수로 나눈 값(FBI). 1이면 횟수가 같고, 2면 두 배 자주 예보.'],

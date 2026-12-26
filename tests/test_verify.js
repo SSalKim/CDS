@@ -275,10 +275,10 @@ test('the composite of days: one element may be missing, rain needs events at a 
   assert.ok('t2m_raw' in core.compositeOf(wet(3),rain,false,3).parts.gfs && 't2m' in core.compositeOf(wet(3),rain,true,3).parts.gfs);
 });
 
-test('neighbours within a few percent are marked, the lead curve keeps to shared leads',()=>{
+test('the composite orders the models, its lead curve keeps to shared leads',()=>{
   const names=core.partsOf('all_upper'),cell=value=>[10,0,10*value*value,10*value];
   const day={date:'20261218',ranked:names,sums:Object.fromEntries(names.map(name=>[name,{aifs:cell(1),icon:cell(1.02),gfs:cell(2)}]))};
-  assert.deepEqual(core.standing([day],{v:'all_upper',stat:'rmse'},true,['gfs','icon','aifs']).map(row=>[row.model,Boolean(row.close)]),[['aifs',false],['icon',true],['gfs',false]]);
+  assert.deepEqual(core.standing([day],{v:'all_upper',stat:'rmse'},true,['gfs','icon','aifs']).map(row=>[row.model,row.rank]),[['aifs',1],['icon',2],['gfs',3]]);
   const leads={sums:Object.fromEntries(names.map((name,k)=>[name,{aifs:{12:cell(1),24:cell(1),36:cell(1)},gfs:{12:cell(2),24:cell(2),...(k?{36:cell(2)}:{})}}]))};
   const curve=core.compositeCurve(leads,{v:'all_upper',stat:'rmse'},true);
   assert.deepEqual([curve.aifs.map(point=>point.lead),Object.keys(curve)],[[12,24],['aifs','gfs']]);
