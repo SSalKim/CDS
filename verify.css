@@ -34,6 +34,12 @@
 .vf-dim circle{opacity:0;}
 .vf-line path,.vf-line circle,.vf-line rect,.vf-line text{transition:opacity .3s ease,stroke-width .3s ease;}
 @media (prefers-reduced-motion:reduce){.vf-line *{transition:none;}}
+
+/* 읽는 중 표시: 자리는 늘 비워 두고, 금방 끝나는 읽기에는 나타나지 않게 조금 늦게 보인다 */
+.vf-corr-row{display:flex;align-items:center;gap:10px;}
+.vf-spin{flex:none;width:14px;height:14px;border:2px solid #cbd5da;border-top-color:#0b6b58;border-radius:50%;opacity:0;}
+.vf-spin.on{opacity:1;transition:opacity .15s .15s;animation:mg-making .8s linear infinite;}
+@media (prefers-reduced-motion:reduce){.vf-spin.on{animation-duration:3s;}}
 .vf-dim rect{opacity:.12;}
 .vf-dim .vf-end{opacity:.45;}
 .mg-zero{stroke:#94a3b8;}

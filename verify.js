@@ -191,6 +191,7 @@ return el('label',{className:'mg-check mg-radio'},[input,el('span',{text:`${days
 }));
 ui.corr=el('input',{type:'checkbox',checked:state.corr,onchange:()=>{state.corr=ui.corr.checked;syncUrl();render();}});
 ui.status=el('div',{className:'mg-status'});
+ui.spin=el('i',{className:'vf-spin',role:'status'});
 ui.bump=el('div',{className:'vf-chart'});
 ui.standing=el('ol',{className:'vf-standing'});
 ui.table=el('div',{className:'vf-table'});
@@ -207,7 +208,7 @@ root.replaceChildren(
 el('div',{className:'mg-sheet'},[
 el('div',{className:'mg-head'},[
 el('div',{className:'mg-cell mg-title'},[el('div',{},[el('h1',{text:'수치모델종합검증'}),el('span',{className:'mg-sub',text:'Forecast Verification'})])]),
-cell('구분',pick(ui.group),'vf-group'),cell('요소',pick(ui.metric),'mg-stn'),cell('지점',pick(ui.station),'vf-stn'),cell('지표',ui.stat,'vf-stat'),cell('집계 기간',ui.period,'mg-days'),cell('기온',corrLabel,'vf-corr'),
+cell('구분',pick(ui.group),'vf-group'),cell('요소',pick(ui.metric),'mg-stn'),cell('지점',pick(ui.station),'vf-stn'),cell('지표',ui.stat,'vf-stat'),cell('집계 기간',ui.period,'mg-days'),cell('기온',el('div',{className:'vf-corr-row'},[corrLabel,ui.spin]),'vf-corr'),
 el('nav',{className:'vf-links'},[['meteogram.html','주간예보가이던스'],['./','일기도']].map(([href,text])=>
 el('a',{className:'mg-link',href,target:'_blank',rel:'noopener',title:'새 창으로 열기'},[text,el('i',{'aria-hidden':'true',text:'↗'})])))])]),
 ui.notice,ui.status,
@@ -636,11 +637,17 @@ return V.joinStation(...await Promise.all([read('surface',STATION_KEY),read('upp
 }
 
 /* 지점을 바꾼다. 읽지 못하면 까닭을 적고 전국으로 돌아간다. */
+/* 읽는 동안 기온 고도 보정 옆의 표시만 돈다(12-26 사용자: 문구가 생겼다 사라지며 화면이 밀리지 않게). 문구는 못 읽었을 때만 쓴다. */
+function busy(on){
+ui.spin.classList.toggle('on',on);
+ui.spin.setAttribute('aria-label',on?'읽는 중':'');
+}
+
 async function setStation(id){
 state.station=id;
 let problem='';
 if(id && !state.stationFiles.has(id)){
-ui.status.textContent='지점 점수를 읽는 중…';
+busy(true);
 let file=null;
 try{file=await loadStation(id);}
 catch(error){problem=`지점 점수를 읽지 못했습니다: ${error.message}`;}
@@ -648,6 +655,7 @@ if(file) state.stationFiles.set(id,file);
 else problem=problem||'이 지점의 점수가 아직 없습니다. 다음 검증 뒤에 나옵니다.';
 if(state.station!==id) return; // 읽는 동안 다른 지점을 골랐다
 }
+busy(false);
 if(problem) state.station='';
 ui.status.textContent=problem;
 ui.status.classList.toggle('error',Boolean(problem));
@@ -668,7 +676,7 @@ return response.json();
 
 async function init(){
 buildShell();
-ui.status.textContent='검증 결과를 읽는 중…';
+busy(true);
 let summary=null;
 const stations=loadStations();
 try{
@@ -678,10 +686,10 @@ catch(error){
 ui.status.textContent=`검증 결과를 읽지 못했습니다: ${error.message}`;
 ui.status.classList.add('error');
 }
+busy(false);
 if(!summary || !(summary.days||[]).length){
 ui.notice.hidden=false;
 ui.notice.innerHTML='아직 검증 결과가 없습니다. 검증이 시작되면 며칠 뒤부터 채워집니다. <a href="verify.html?sample=1">샘플 자료로 화면 보기</a>';
-if(!ui.status.classList.contains('error')) ui.status.textContent='';
 return;
 }
 if(summary.sample){
@@ -691,7 +699,6 @@ ui.notice.innerHTML='<b>샘플 자료</b> 화면 확인용으로 만든 가짜 �
 state.national=summary;
 setSource(summary);
 if(summary.variables) state.variables={...V.VARIABLES,...summary.variables};
-ui.status.textContent='';
 state.stations=await stations;
 await setStation(hasStation(state.station,groupOf(state.name))?state.station:'');
 }
