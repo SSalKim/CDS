@@ -90,9 +90,9 @@ return name==='t2m' && !corrected?'t2m_raw':name;
 }
 
 /* 종합 지표(12-26 사용자, 지상과 고층 따로): 요소마다 모델의 오차(RMSE 또는 MAE)를 모든 모델의 기하평균으로 나누고, 그 비율을 요소끼리
-   다시 기하평균한 값이 1보다 몇 % 작은지. 0은 모델 평균, +면 오차가 작다. 기하평균이라 어느 모델을 기준으로 삼아도 순서가 같다.
+   다시 기하평균한 값. 1이 모델 평균이고 RMSE처럼 낮을수록 좋다(0.87이면 오차가 평균보다 13% 작음). 기하평균이라 어느 모델을 기준으로 삼아도 순서가 같다.
    30일 자료에서 요소를 하나씩 빼거나 기간을 나눠도 큰 순서는 그대로였고, 차이가 몇 % 안쪽인 이웃은 자주 바뀌었다(CLOSE). */
-const CLOSE=3; // 이만큼(%p) 안이면 바로 위 모델과 비슷함
+const CLOSE=0.03; // 이만큼 안이면 바로 위 모델과 비슷함
 function partsOf(name){
 return (VARIABLES[name]||{}).parts||null;
 }
@@ -101,7 +101,7 @@ function elementsOf(name,corrected){
 return (partsOf(name)||[name]).map(part=>variableOf(part,corrected));
 }
 
-/* {요소:{모델:오차}} → {values:{모델:%}, parts:{모델:{요소:%}}}. 모든 요소가 있는 모델만 쓰고, 오차가 0인 요소(비가 없던 지점의 강수)는 뺀다. */
+/* {요소:{모델:오차}} → {values:{모델:비율}, parts:{모델:{요소:비율}}}, 비율=오차÷모델 평균(1이 평균, 낮을수록 좋음: 12-26 사용자). 모든 요소가 있는 모델만 쓰고, 오차가 0인 요소(비가 없던 지점의 강수)는 뺀다. */
 function composite(errors){
 const names=Object.keys(errors);
 const models=names.length?Object.keys(errors[names[0]]).filter(model=>names.every(name=>Number.isFinite(errors[name][model]))):[];
@@ -113,10 +113,9 @@ const logs=Object.fromEntries(used.map(name=>{
 const own=models.map(model=>Math.log(errors[name][model])),base=mean(own);
 return [name,Object.fromEntries(models.map((model,k)=>[model,own[k]-base]))];
 }));
-const percent=log=>100*(1-Math.exp(log));
 models.forEach(model=>{
-out.values[model]=percent(mean(used.map(name=>logs[name][model])));
-out.parts[model]=Object.fromEntries(used.map(name=>[name,percent(logs[name][model])]));
+out.values[model]=Math.exp(mean(used.map(name=>logs[name][model])));
+out.parts[model]=Object.fromEntries(used.map(name=>[name,Math.exp(logs[name][model])]));
 });
 return out;
 }
@@ -171,7 +170,7 @@ return null;
 }
 
 function higherIsBetter(metric){
-return ['ets','csi','pod'].includes(metric.stat) || Boolean(partsOf(metric.v));
+return ['ets','csi','pod'].includes(metric.stat);
 }
 
 function tableKey(v,threshold){
@@ -256,7 +255,7 @@ return out;
 /* 기간 전체 점수 순위 [{model,value,rank}]: 좋은 순, 점수가 아직 없는 모델은 rank 없이 끝에. 종합은 바로 위 모델과 차이가 작으면 close. */
 function standing(days,metric,corrected,models,minEvents){
 if(partsOf(metric.v)) return placed(compositeOf(days,metric,corrected,minEvents).values,metric,models)
-.map((row,k,rows)=>k && row.rank && rows[k-1].value-row.value<=CLOSE?{...row,close:true}:row);
+.map((row,k,rows)=>k && row.rank && row.value-rows[k-1].value<=CLOSE?{...row,close:true}:row);
 const entry=periodTable(days,[metric.v],corrected)[metric.v];
 const cells=metric.threshold?entry.tables[tableKey(entry.variable,metric.threshold)]||{}:entry.sums;
 const values={};

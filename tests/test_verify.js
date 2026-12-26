@@ -253,11 +253,11 @@ test('the lead curve leaves out leads and a guest with too few cases',()=>{
 test('the composite is the geometric mean of each element against the mean of the models',()=>{
   const near=(a,b)=>assert.ok(Math.abs(a-b)<1e-9,`${a} ${b}`);
   const both=core.composite({z500:{gfs:20,cmc:5},t850:{gfs:2,cmc:2}});
-  near(both.values.cmc,100*(1-Math.SQRT1_2)); near(both.values.gfs,100*(1-Math.SQRT2)); near(both.parts.cmc.z500,50); near(both.parts.cmc.t850,0);
+  near(both.values.cmc,Math.SQRT1_2); near(both.values.gfs,Math.SQRT2); near(both.parts.cmc.z500,0.5); near(both.parts.cmc.t850,1);
   // the unit does not matter, a model without one element is left out, an element without errors too
   near(core.composite({z500:{gfs:200,cmc:50},t850:{gfs:2,cmc:2}}).values.cmc,both.values.cmc);
   assert.deepEqual(Object.keys(core.composite({z500:{gfs:20,cmc:5,icon:9},t850:{gfs:2,cmc:2}}).values),['gfs','cmc']);
-  near(core.composite({z500:{gfs:20,cmc:5},t850:{gfs:0,cmc:0}}).values.cmc,50);
+  near(core.composite({z500:{gfs:20,cmc:5},t850:{gfs:0,cmc:0}}).values.cmc,0.5);
   assert.deepEqual(core.composite({z500:{gfs:20}}).values,{});
 });
 
@@ -282,7 +282,7 @@ test('neighbours within a few percent are marked, the lead curve keeps to shared
   const leads={sums:Object.fromEntries(names.map((name,k)=>[name,{aifs:{12:cell(1),24:cell(1),36:cell(1)},gfs:{12:cell(2),24:cell(2),...(k?{36:cell(2)}:{})}}]))};
   const curve=core.compositeCurve(leads,{v:'all_upper',stat:'rmse'},true);
   assert.deepEqual([curve.aifs.map(point=>point.lead),Object.keys(curve)],[[12,24],['aifs','gfs']]);
-  assert.ok(Math.abs(curve.aifs[0].value-100*(1-Math.SQRT1_2))<1e-9);
+  assert.ok(Math.abs(curve.aifs[0].value-Math.SQRT1_2)<1e-9);
   assert.deepEqual(core.compositeCurve({},{v:'all_upper',stat:'rmse'},true),{});
 });
 

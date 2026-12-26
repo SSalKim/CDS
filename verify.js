@@ -147,13 +147,8 @@ function fixed(value,count){
 return value===null||value===undefined||!Number.isFinite(value)?'–':value.toFixed(count);
 }
 
-/* 종합은 부호 대신 모델 평균을 1.00으로 적는다(12-26 사용자): 오차가 평균보다 13% 작으면 1.13 */
-function toPoints(percent){
-return Math.max(0,1+percent/100);
-}
-
 function shown(value,metric){
-return fixed(varInfo(metric.v).parts?toPoints(value):value,digits(metric.v,metric.stat));
+return fixed(value,digits(metric.v,metric.stat));
 }
 
 function signed(value,count){
@@ -430,7 +425,7 @@ return {name,...metricFor(name)};
 const values=columns.map(column=>{
 if(varInfo(column.name).parts){
 const {values:own,parts}=V.compositeOf(periodDays(),column,state.corr,state.station?V.STATION_MIN_EVENTS:0);
-return {out:Object.fromEntries(Object.entries(own).map(([model,value])=>[model,{value,parts:parts[model]}])),best:Object.keys(own).length?Math.max(...Object.values(own)):null};
+return {out:Object.fromEntries(Object.entries(own).map(([model,value])=>[model,{value,parts:parts[model]}])),best:Object.keys(own).length?Math.min(...Object.values(own)):null};
 }
 const entry=table[column.name];
 const out={};
@@ -458,7 +453,7 @@ const cells=models.map(model=>{
 const item=values[k].out[model];
 if(!item || !Number.isFinite(item.value)) return '<td class="vf-na">–</td>';
 const d=digits(column.name,column.stat);
-if(info.parts) return `<td class="${item.value===values[k].best?'vf-best':''}" title="${Object.entries(item.parts).map(([part,value])=>`${varInfo(part).name.replace('(보정 전)','')} ${fixed(toPoints(value),2)}`).join(', ')}"><b>${shown(item.value,column)}</b></td>`;
+if(info.parts) return `<td class="${item.value===values[k].best?'vf-best':''}" title="${Object.entries(item.parts).map(([part,value])=>`${varInfo(part).name.replace('(보정 전)','')} ${fixed(value,2)}`).join(', ')}"><b>${shown(item.value,column)}</b></td>`;
 const tip=column.threshold?`ETS ${fixed(item.ets,d)}, CSI ${fixed(item.csi,d)}, POD ${fixed(item.pod,3)}, FAR ${fixed(item.far,3)}, 치우침(FBI) ${fixed(item.fbi,2)}, 표본 ${item.n}`
 :`RMSE ${fixed(item.rmse,d)}, BIAS ${fixed(item.bias,d)}, MAE ${fixed(item.mae,d)}, 표본 ${item.n}`;
 const best=values[k].best!==null && Math.abs(item.value-values[k].best)<1e-12;
@@ -469,7 +464,7 @@ return `<tr class="vf-row${info.parts?' vf-band':''}${column.name===state.name?'
 // 묶음의 첫 줄은 그 구분의 종합이다(VARIABLES의 순서)
 const band=group=>columns.map((column,k)=>groupOf(column.name)===group?rowOf(column,k):'').join('');
 const notes=[`큰 숫자는 ${V.STAT_NAMES[state.stat]}(강수는 ${V.STAT_NAMES[state.rainStat]}), 작은 숫자는 BIAS(+일 경우 모델이 과대 모의), 강수는 BIAS 대신 치우침(×1보다 크면 강수를 실제보다 자주 예보)`,
-'굵은 숫자는 예측성능이 가장 높은 모델, 종합은 모델 평균을 1.00으로 본 다섯 요소의 점수(클수록 좋음)'];
+'굵은 숫자는 예측성능이 가장 높은 모델, 종합은 모델 평균을 1.00으로 본 다섯 요소의 오차(낮을수록 좋음)'];
 if(models.includes(V.GUEST)) notes.push('WeatherNext3의 2m 기온과 이슬점은 관측소 전용 예보(Station Head, 0.05°) 자료');
 ui.table.innerHTML=`<div class="mg-xscroll"><table><thead>${head}</thead><tbody>${['surface','upper'].filter(group=>columns.some(column=>groupOf(column.name)===group)).map(band).join(`<tr class="vf-gap" aria-hidden="true"><td colspan="${models.length+1}"></td></tr>`)}</tbody></table></div><ul class="vf-note vf-notes">${notes.map(text=>`<li>${text}</li>`).join('')}</ul>`;
 }
@@ -478,8 +473,7 @@ function renderLead(){
 const leads=state.summary.leads||{},leadStat=metricFor(state.name).stat;
 const name=V.variableOf(state.name,state.corr);
 const info=varInfo(state.name);
-const curves=info.parts?Object.fromEntries(Object.entries(V.compositeCurve(leads,{v:state.name,stat:leadStat},state.corr,state.station?V.STATION_MIN_EVENTS:0))
-.map(([model,list])=>[model,list.map(point=>({...point,value:toPoints(point.value)}))])):V.leadCurve(leads,name,leadStat,1);
+const curves=info.parts?V.compositeCurve(leads,{v:state.name,stat:leadStat},state.corr,state.station?V.STATION_MIN_EVENTS:0):V.leadCurve(leads,name,leadStat,1);
 const models=V.orderModels(Object.keys(curves));
 ui.lead.replaceChildren();
 const all=models.flatMap(model=>curves[model].map(point=>point.value));
@@ -516,7 +510,7 @@ points.forEach(point=>group.appendChild(titled(svg('circle',{cx:x(point.lead),cy
 `${(V.MODEL_INFO[model]||{name:model}).name} +${point.lead}h: ${fixed(point.value,digits(state.name,leadStat))} (표본 ${point.n})`)));
 chart.appendChild(group);
 });
-chart.appendChild(svg('text',{x:left,y:10,class:'mg-unit'},info.parts?`종합 점수 (모델 평균 1.00, 클수록 좋음)`:categoricalStat?`${V.STAT_NAMES[leadStat]} (1mm)`:`${V.STAT_NAMES[leadStat]} (${info.unit})`));
+chart.appendChild(svg('text',{x:left,y:10,class:'mg-unit'},info.parts?`종합 점수 (모델 평균 1.00, 낮을수록 좋음)`:categoricalStat?`${V.STAT_NAMES[leadStat]} (1mm)`:`${V.STAT_NAMES[leadStat]} (${info.unit})`));
 ui.lead.appendChild(chart);
 renderDayBias(V.dayBias(leads,name,1),models,info,{width,left,right,maxLead,x});
 ui.lead.appendChild(modelKey(models));
@@ -611,7 +605,7 @@ const rows=[
 // 지점 수는 지점 목록에서 센다(12-26 사용자: 관측 장비 이름인 ASOS 대신 지상(SFC) 자료로 적는다).
 ['비교',`국내 지상(SFC) 관측지점 ${state.stationCount?`${state.stationCount}개소 `:''}시간자료, 정규 고층(TEMP) 관측지점 9개소 00·12 UTC 자료. 고층은 모델들의 12·24시간 예보 중앙값과 크게 어긋난 오자료(예: 850hPa 기온 6°C 초과)를 빼고 씀.`],
 ['지점','지상은 전체 또는 주간예보가이던스와 같은 목록의 한 지점, 고층은 전체 또는 정규 관측지점 9개소 중 하나. 한 지점의 하루는 지상 최대 56사례, 고층 28사례라 일별 순위가 크게 흔들리니 기간 누적 점수를 함께 볼 것. 관측이 20% 넘게 빠진 날은 순위에서 빼고, 강수는 1mm 이상 관측이 3번 이상일 때만 점수를 냄.'],
-['종합',`지상과 고층을 따로, 그 구분의 다섯 요소를 같은 비중으로 합친 값. 요소마다 모델의 RMSE(또는 MAE)를 모든 모델의 평균과 견준 비율을 내어 기하평균하므로 단위가 달라도 합칠 수 있음. 1.00은 모델 평균, 1.10은 오차가 평균보다 10% 작고 0.90은 10% 크다는 뜻. 강수도 여기서는 ETS가 아니라 강수량 오차를 씀. 요소가 하나 빠진 날은 나머지로 계산(200/300hPa 바람은 12/18~24 초기 자료가 없음). 위 모델과 차이가 ${(V.CLOSE/100).toFixed(2)} 안이면 날씨에 따라 순서가 쉽게 바뀌어 '위와 비슷함'으로 표시. 칸에 마우스를 올리면 요소별 값.`],
+['종합',`지상과 고층을 따로, 그 구분의 다섯 요소를 같은 비중으로 합친 값. 요소마다 모델의 RMSE(또는 MAE)를 모든 모델의 평균과 견준 비율을 내어 기하평균하므로 단위가 달라도 합칠 수 있음. 1.00은 모델 평균, 0.90은 오차가 평균보다 10% 작고 1.10은 10% 크다는 뜻. 강수도 여기서는 ETS가 아니라 강수량 오차를 씀. 요소가 하나 빠진 날은 나머지로 계산(200/300hPa 바람은 12/18~24 초기 자료가 없음). 위 모델과 차이가 ${V.CLOSE.toFixed(2)} 안이면 날씨에 따라 순서가 쉽게 바뀌어 '위와 비슷함'으로 표시. 칸에 마우스를 올리면 요소별 값.`],
 ['바람','RMSE와 MAE는 풍향까지 본 벡터 오차, BIAS는 풍속 오차(+면 실제보다 강하게 예보). 최상층은 일기도처럼 11~4월 초기는 300hPa, 5~10월은 200hPa.'],
 ['강수 점수','CSI는 1mm 이상 예보했거나 관측된 경우 중 맞힌 비율, ETS는 거기서 우연히 맞은 몫을 뺀 값. 둘 다 클수록 좋음.'],
 ['강수 치우침','1mm 이상 예보한 횟수를 관측된 횟수로 나눈 값(FBI). 1이면 횟수가 같고, 2면 두 배 자주 예보.'],
