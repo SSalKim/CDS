@@ -216,7 +216,7 @@ el('div',{className:'mg-sheet'},[
 el('div',{className:'mg-head'},[
 el('div',{className:'mg-cell mg-title'},[el('div',{},[el('h1',{text:'수치모델종합검증'}),el('span',{className:'mg-sub',text:'Forecast Verification'})])]),
 cell('구분',pick(ui.group),'vf-group'),cell('요소',pick(ui.metric),'mg-stn'),cell('지점',pick(ui.station),'vf-stn'),cell('지표',ui.stat,'vf-stat'),cell('집계 기간',ui.period,'mg-days'),cell('기온',el('div',{className:'vf-corr-row'},[corrLabel,ui.spin]),'vf-corr'),
-el('nav',{className:'mg-links'},[ui.updated=el('span',{className:'vf-updated',title:'점수를 마지막으로 계산한 시각(KST)'}),
+el('nav',{className:'mg-links'},[ui.updated=el('span',{className:'vf-updated',title:'점수를 마지막으로 계산한 시각'}),
 ...[['meteogram.html','주간예보가이던스'],['./','일기도']].map(([href,text])=>
 el('a',{className:'mg-link',href,target:'_blank',rel:'noopener',title:'새 창으로 열기'},[text,el('i',{'aria-hidden':'true',text:'↗'})]))])])]),
 ui.notice,ui.status,
@@ -622,7 +622,7 @@ return Array.isArray(leads)&&leads[1]?Math.round(leads[1]/24):7;
 function renderFooter(){
 const rules=state.summary.rules||{},days=rankDays();
 const at=new Date(state.summary.updated_at||NaN);
-ui.updated.textContent=Number.isNaN(at.getTime())?'':`업데이트 ${new Intl.DateTimeFormat('ko-KR',{timeZone:'Asia/Seoul',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(at)}`;
+ui.updated.textContent=Number.isNaN(at.getTime())?'':`최근 업데이트 : ${new Date(at.getTime()+9*36e5).toISOString().slice(0,16).replace('T',' ')} KST`;
 const ends=V.earlyEnds(rules.max_leads).map(item=>`${(V.MODEL_INFO[item.model]||{name:item.model}).name} ${Number((item.lead/24).toFixed(1))}일`);
 const rows=[
 // 지점 수는 지점 목록에서 센다(12-26 사용자: 관측 장비 이름인 ASOS 대신 지상(SFC) 자료로 적는다).
