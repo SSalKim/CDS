@@ -50,7 +50,7 @@
 .vf-table thead th{height:32px;border-bottom:1px solid #aab3b8;font-weight:700;vertical-align:top;}
 .vf-table thead th:first-child{padding-top:7px;color:var(--mg-soft);font-weight:400;}
 .vf-table thead i{display:block;width:100%;height:3px;margin:0 0 4px;}
-.vf-table .vf-band th{height:23px;padding-top:4px;font-size:13px;font-weight:600;}
+.vf-table .vf-band th{font-weight:600;}
 .vf-table td b{display:inline-block;min-width:46px;font-size:15px;font-weight:400;}
 .vf-table td small{display:inline-block;margin-left:2px;color:var(--mg-soft);font-size:11.5px;}
 .vf-table th small{margin-left:7px;color:var(--mg-soft);font-size:11.5px;}
@@ -83,7 +83,6 @@
 .vf-low .vf-score b{font-size:14px;}
 .vf-low .vf-who small,.vf-low .vf-score small{font-size:11px;}
 .vf-tight .vf-table th,.vf-tight .vf-table td{height:21px;}
-.vf-tight .vf-table .vf-band th{height:20px;padding-top:0;}
 .vf-tight .vf-table td b{font-size:14px;}
 .vf-tight .vf-part{margin-top:9px;}
 .vf-tight .vf-part-head{margin-bottom:3px;}
@@ -125,8 +124,8 @@
 .vf-picks{position:static;margin-bottom:8px;}
 .vf-key{margin-left:0;}
 .vf-table th,.vf-table td,.vf-tight .vf-table th,.vf-tight .vf-table td{height:auto;padding:6px 7px 6px 0;}
-.vf-table tr:not(.vf-band)>th:first-child{position:sticky;left:0;}
-.vf-table tr:not(.vf-band):not(.vf-on)>th:first-child{background:#fff;}
+.vf-table tr>th:first-child{position:sticky;left:0;}
+.vf-table tr:not(.vf-on)>th:first-child{background:#fff;}
 .vf-table thead i{margin-bottom:5px;}
 .vf-table td b{min-width:0;font-size:14px;}
 .vf-table td small{display:block;width:auto;margin:0;}

@@ -250,6 +250,42 @@ test('the lead curve leaves out leads and a guest with too few cases',()=>{
   assert.deepEqual(core.dayBias({sums:{z500:base}},'z500').gfs.map(bar=>bar.day),[1,2]);
 });
 
+test('the composite is the geometric mean of each element against the mean of the models',()=>{
+  const near=(a,b)=>assert.ok(Math.abs(a-b)<1e-9,`${a} ${b}`);
+  const both=core.composite({z500:{gfs:20,cmc:5},t850:{gfs:2,cmc:2}});
+  near(both.values.cmc,100*(1-Math.SQRT1_2)); near(both.values.gfs,100*(1-Math.SQRT2)); near(both.parts.cmc.z500,50); near(both.parts.cmc.t850,0);
+  // the unit does not matter, a model without one element is left out, an element without errors too
+  near(core.composite({z500:{gfs:200,cmc:50},t850:{gfs:2,cmc:2}}).values.cmc,both.values.cmc);
+  assert.deepEqual(Object.keys(core.composite({z500:{gfs:20,cmc:5,icon:9},t850:{gfs:2,cmc:2}}).values),['gfs','cmc']);
+  near(core.composite({z500:{gfs:20,cmc:5},t850:{gfs:0,cmc:0}}).values.cmc,50);
+  assert.deepEqual(core.composite({z500:{gfs:20}}).values,{});
+});
+
+test('the composite of days: one element may be missing, rain needs events at a station',()=>{
+  const cell=value=>[1,value,value*value,Math.abs(value)];
+  const sums=(names,extra)=>Object.fromEntries(names.map(name=>[name,{gfs:cell(2),cmc:cell(1),...extra}]));
+  const upper=core.partsOf('all_upper'),metric={v:'all_upper',stat:'rmse'};
+  const day=(date,names)=>({date,ranked:names,sums:sums(names)});
+  const days=[day('20261218',upper),day('20261219',upper.slice(0,4)),day('20261220',upper.slice(0,3))];
+  assert.deepEqual(core.rankHistory(days,metric,true).map(item=>[item.date,item.ranks]),[['20261218',{cmc:1,gfs:2}],['20261219',{cmc:1,gfs:2}]]);
+  assert.deepEqual(core.standing(days,metric,true,['gfs','cmc','weathernext']).map(row=>[row.model,row.rank]),[['cmc',1],['gfs',2],['weathernext',0]]);
+  const surface=core.partsOf('all_surface'),rain={v:'all_surface',stat:'rmse'};
+  const wet=hits=>[{date:'20261218',ranked:['t2m_raw',...surface],sums:{...sums([...surface,'t2m_raw']),precip6:{gfs:cell(1),cmc:cell(9)}},contingency:{precip6_1:{gfs:[hits,0,0,9]}}}];
+  assert.ok(!('precip6' in core.compositeOf(wet(2),rain,false,3).parts.gfs) && 'precip6' in core.compositeOf(wet(3),rain,false,3).parts.gfs);
+  assert.ok('t2m_raw' in core.compositeOf(wet(3),rain,false,3).parts.gfs && 't2m' in core.compositeOf(wet(3),rain,true,3).parts.gfs);
+});
+
+test('neighbours within a few percent are marked, the lead curve keeps to shared leads',()=>{
+  const names=core.partsOf('all_upper'),cell=value=>[10,0,10*value*value,10*value];
+  const day={date:'20261218',ranked:names,sums:Object.fromEntries(names.map(name=>[name,{aifs:cell(1),icon:cell(1.02),gfs:cell(2)}]))};
+  assert.deepEqual(core.standing([day],{v:'all_upper',stat:'rmse'},true,['gfs','icon','aifs']).map(row=>[row.model,Boolean(row.close)]),[['aifs',false],['icon',true],['gfs',false]]);
+  const leads={sums:Object.fromEntries(names.map((name,k)=>[name,{aifs:{12:cell(1),24:cell(1),36:cell(1)},gfs:{12:cell(2),24:cell(2),...(k?{36:cell(2)}:{})}}]))};
+  const curve=core.compositeCurve(leads,{v:'all_upper',stat:'rmse'},true);
+  assert.deepEqual([curve.aifs.map(point=>point.lead),Object.keys(curve)],[[12,24],['aifs','gfs']]);
+  assert.ok(Math.abs(curve.aifs[0].value-100*(1-Math.SQRT1_2))<1e-9);
+  assert.deepEqual(core.compositeCurve({},{v:'all_upper',stat:'rmse'},true),{});
+});
+
 test('one station is ranked on rain only when it rained there',()=>{
   const metric=METRICS.find(item=>item.id==='precip6_ets1');
   const day=(date,hits,misses)=>({date,ranked:['precip6'],contingency:{precip6_1:{gfs:[hits,2,misses,20],cmc:[0,1,hits+misses,21]}}});
@@ -293,8 +329,10 @@ assert.deepEqual(core.standing(days,{v:'precip6',stat:'csi',threshold:1},false,n
 Object.values(core.MODEL_INFO).forEach(info=>assert.ok(info.title && info.org,info.name));
 });
 
-test('the page has ten elements',()=>{
-const names=Object.keys(core.VARIABLES).filter(name=>name!=='t2m_raw');
+test('the page has ten elements and a composite of each group',()=>{
+assert.deepEqual([core.partsOf('all_surface'),core.partsOf('all_upper'),core.partsOf('t2m')],[['t2m','td2m','wind10','mslp','precip6'],['z500','q700','t850','wind850','wind_top'],null]);
+assert.deepEqual([core.isUpper('all_surface'),core.isUpper('all_upper')],[false,true]);
+const names=Object.keys(core.VARIABLES).filter(name=>name!=='t2m_raw' && !core.partsOf(name));
 assert.deepEqual(names,['t2m','td2m','wind10','mslp','precip6','z500','q700','t850','wind850','wind_top']);
 });
 

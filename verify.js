@@ -127,6 +127,7 @@ return V.VARIABLES[name]||state.variables[name]||{name,unit:''};
 
 function metricLabel(metric){
 const info=varInfo(metric.v);
+if(info.parts) return `종합(${V.STAT_NAMES[metric.stat]} 기준)`;
 const stat=V.STAT_NAMES[metric.stat]+(metric.threshold?` ${metric.threshold}mm`:'');
 return `${info.name} ${stat}`;
 }
@@ -136,6 +137,7 @@ return ['ets','csi','fbi'].includes(name);
 }
 
 function digits(name,statName){
+if(varInfo(name).parts) return 1;
 if(statName==='fbi') return 2;
 if(rainStat(statName)) return 3;
 return name==='z500'?1:2;
@@ -143,6 +145,11 @@ return name==='z500'?1:2;
 
 function fixed(value,count){
 return value===null||value===undefined||!Number.isFinite(value)?'–':value.toFixed(count);
+}
+
+/* 점수 표기: 종합은 모델 평균보다 얼마나 나은지라 부호를 붙인다 */
+function shown(value,metric){
+return (varInfo(metric.v).parts?signed:fixed)(value,digits(metric.v,metric.stat));
 }
 
 function signed(value,count){
@@ -327,7 +334,7 @@ const group=svg('g',{class:'vf-line','data-model':model});
 group.appendChild(titled(svg('path',{d:path,class:'vf-hit'}),info.name));
 group.appendChild(svg('path',{d:path,fill:'none',stroke:info.color,'stroke-width':2.2,'stroke-linejoin':'round'}));
 points.filter(Boolean).forEach(([px,py,item])=>group.appendChild(titled(svg('circle',{cx:px,cy:py,r:step && step<8?1.6:3.4,fill:info.color}),
-`${info.name} ${dateLabel(item.date)} 초기: ${item.ranks[model]}위, ${metricLabel(metric)} ${fixed(item.values[model],digits(metric.v,metric.stat))}`)));
+`${info.name} ${dateLabel(item.date)} 초기: ${item.ranks[model]}위, ${metricLabel(metric)} ${shown(item.values[model],metric)}`)));
 const end=points.filter(Boolean).pop();
 if(end) group.appendChild(svg('text',{x:end[0]+9,y:end[1]+4,class:'vf-end',fill:info.color},V.modelLabel(model,metric.v).short));
 chart.appendChild(group);
@@ -355,16 +362,16 @@ const MEDALS=['🥇','🥈','🥉'];
 function renderStanding(metric,history){
 const wins=V.winCounts(history);
 const unit=metric.threshold?'':varInfo(metric.v).unit;
-const rows=V.standing(periodDays(),metric,state.corr,state.summary.models||V.MODEL_ORDER);
-ui.standing.replaceChildren(...rows.map(({model,value,rank})=>{
+const rows=V.standing(periodDays(),metric,state.corr,state.summary.models||V.MODEL_ORDER,state.station?V.STATION_MIN_EVENTS:0);
+ui.standing.replaceChildren(...rows.map(({model,value,rank,close})=>{
 const {color}=V.MODEL_INFO[model]||{color:'#64748b'},label=V.modelLabel(model,metric.v);
 return el('li',{'data-model':model},[
 el('span',{className:'vf-place',text:rank||'–'}),
 el('span',{className:'vf-medal',text:rank?MEDALS[rank-1]||'':''}),
 el('span',{className:'vf-badge',style:`--c:${color}`,text:label.short}),
 el('span',{className:'vf-who'},[el('b',{text:label.title}),el('small',{text:label.org})]),
-el('span',{className:'vf-score'},[el('b',{text:value===null?'–':`${fixed(value,digits(metric.v,metric.stat))}${unit?` ${unit}`:''}`}),
-el('small',{text:value===null?waiting(model,metric):`1위 ${wins[model]||0}/${history.length}일`})])]);
+el('span',{className:'vf-score'},[el('b',{text:value===null?'–':`${shown(value,metric)}${unit?` ${unit}`:''}`}),
+el('small',{text:value===null?waiting(model,metric):`${close?'위와 비슷함 · ':''}1위 ${wins[model]||0}/${history.length}일`})])]);
 }));
 }
 
@@ -417,6 +424,10 @@ const info=varInfo(name);
 return {name,...metricFor(name)};
 });
 const values=columns.map(column=>{
+if(varInfo(column.name).parts){
+const {values:own,parts}=V.compositeOf(periodDays(),column,state.corr,state.station?V.STATION_MIN_EVENTS:0);
+return {out:Object.fromEntries(Object.entries(own).map(([model,value])=>[model,{value,parts:parts[model]}])),best:Object.keys(own).length?Math.max(...Object.values(own)):null};
+}
 const entry=table[column.name];
 const out={};
 models.forEach(model=>{
@@ -443,25 +454,27 @@ const cells=models.map(model=>{
 const item=values[k].out[model];
 if(!item || !Number.isFinite(item.value)) return '<td class="vf-na">–</td>';
 const d=digits(column.name,column.stat);
+if(info.parts) return `<td class="${item.value===values[k].best?'vf-best':''}" title="${Object.entries(item.parts).map(([part,value])=>`${varInfo(part).name.replace('(보정 전)','')} ${signed(value,1)}%`).join(', ')}"><b>${signed(item.value,d)}</b></td>`;
 const tip=column.threshold?`ETS ${fixed(item.ets,d)}, CSI ${fixed(item.csi,d)}, POD ${fixed(item.pod,3)}, FAR ${fixed(item.far,3)}, 치우침(FBI) ${fixed(item.fbi,2)}, 표본 ${item.n}`
 :`RMSE ${fixed(item.rmse,d)}, BIAS ${fixed(item.bias,d)}, MAE ${fixed(item.mae,d)}, 표본 ${item.n}`;
 const best=values[k].best!==null && Math.abs(item.value-values[k].best)<1e-12;
 return `<td class="${best?'vf-best':''}" title="${tip}"><b>${fixed(item.value,d)}</b><small>${column.threshold?`×${fixed(item.fbi,2)}`:signed(item.bias,d)}</small></td>`;
 }).join('');
-return `<tr class="vf-row${column.name===state.name?' vf-on':''}" data-v="${column.name}"><th><button type="button" aria-pressed="${column.name===state.name}">${info.name}<small>${info.precip?`${V.STAT_NAMES[column.stat]}, 1mm`:info.unit}</small></button></th>${cells}</tr>`;
+return `<tr class="vf-row${info.parts?' vf-band':''}${column.name===state.name?' vf-on':''}" data-v="${column.name}"><th><button type="button" aria-pressed="${column.name===state.name}">${info.parts?`${GROUPS[groupOf(column.name)]} 종합`:info.name}<small>${info.precip?`${V.STAT_NAMES[column.stat]}, 1mm`:info.parts?'모델 평균 대비 %':info.unit}</small></button></th>${cells}</tr>`;
 };
-const band=(title,group)=>`<tr class="vf-band"><th colspan="${models.length+1}">${title}</th></tr>`+columns.map((column,k)=>groupOf(column.name)===group?rowOf(column,k):'').join('');
+// 묶음의 첫 줄은 그 구분의 종합이다(VARIABLES의 순서)
+const band=group=>columns.map((column,k)=>groupOf(column.name)===group?rowOf(column,k):'').join('');
 const notes=[`큰 숫자는 ${V.STAT_NAMES[state.stat]}(강수는 ${V.STAT_NAMES[state.rainStat]}), 작은 숫자는 BIAS(+일 경우 모델이 과대 모의), 강수는 BIAS 대신 치우침(×1보다 크면 강수를 실제보다 자주 예보)`,
-'굵은 숫자는 예측성능이 가장 높은 모델'];
+'굵은 숫자는 예측성능이 가장 높은 모델, 종합은 다섯 요소의 오차가 모델 평균보다 작은 정도(+가 좋음)'];
 if(models.includes(V.GUEST)) notes.push('WeatherNext3의 2m 기온과 이슬점은 관측소 전용 예보(Station Head, 0.05°) 자료');
-ui.table.innerHTML=`<div class="mg-xscroll"><table><thead>${head}</thead><tbody>${['surface','upper'].filter(group=>columns.some(column=>groupOf(column.name)===group)).map(group=>band(GROUPS[group],group)).join('')}</tbody></table></div><ul class="vf-note vf-notes">${notes.map(text=>`<li>${text}</li>`).join('')}</ul>`;
+ui.table.innerHTML=`<div class="mg-xscroll"><table><thead>${head}</thead><tbody>${['surface','upper'].filter(group=>columns.some(column=>groupOf(column.name)===group)).map(band).join('')}</tbody></table></div><ul class="vf-note vf-notes">${notes.map(text=>`<li>${text}</li>`).join('')}</ul>`;
 }
 
 function renderLead(){
 const leads=state.summary.leads||{},leadStat=metricFor(state.name).stat;
 const name=V.variableOf(state.name,state.corr);
 const info=varInfo(state.name);
-const curves=V.leadCurve(leads,name,leadStat,1);
+const curves=info.parts?V.compositeCurve(leads,{v:state.name,stat:leadStat},state.corr,state.station?V.STATION_MIN_EVENTS:0):V.leadCurve(leads,name,leadStat,1);
 const models=V.orderModels(Object.keys(curves));
 ui.lead.replaceChildren();
 const all=models.flatMap(model=>curves[model].map(point=>point.value));
@@ -472,7 +485,7 @@ return;
 const width=Math.max(320,ui.lead.clientWidth||900);
 const left=48,right=18,top=14,height=300,bottom=28;
 const categoricalStat=rainStat(leadStat);
-const scale=M.niceScale(Math.min(...all),Math.max(...all),5,{zero:!categoricalStat&&leadStat!=='bias',minSpan:categoricalStat?0.1:0.5});
+const scale=M.niceScale(Math.min(...all),Math.max(...all),5,{zero:!info.parts&&!categoricalStat&&leadStat!=='bias',minSpan:categoricalStat?0.1:0.5});
 const maxLead=Math.max(24,Math.ceil(Math.max(...models.flatMap(model=>curves[model].map(point=>point.lead)))/24)*24);
 const dayStep=maxLead/24>10 && width<700?2:1;
 const x=lead=>left+(width-left-right)*lead/maxLead;
@@ -495,10 +508,10 @@ const group=svg('g',{class:'vf-line','data-model':model});
 group.appendChild(titled(svg('path',{d:path,class:'vf-hit'}),(V.MODEL_INFO[model]||{name:model}).name));
 group.appendChild(svg('path',{d:path,fill:'none',stroke:color,'stroke-width':2}));
 points.forEach(point=>group.appendChild(titled(svg('circle',{cx:x(point.lead),cy:y(point.value),r:2.6,fill:color}),
-`${(V.MODEL_INFO[model]||{name:model}).name} +${point.lead}h: ${fixed(point.value,digits(state.name,leadStat))} (표본 ${point.n})`)));
+`${(V.MODEL_INFO[model]||{name:model}).name} +${point.lead}h: ${shown(point.value,{v:state.name,stat:leadStat})} (표본 ${point.n})`)));
 chart.appendChild(group);
 });
-chart.appendChild(svg('text',{x:left,y:10,class:'mg-unit'},categoricalStat?`${V.STAT_NAMES[leadStat]} (1mm)`:`${V.STAT_NAMES[leadStat]} (${info.unit})`));
+chart.appendChild(svg('text',{x:left,y:10,class:'mg-unit'},info.parts?`모델 평균 대비 (%, ${V.STAT_NAMES[leadStat]} 기준, 클수록 좋음)`:categoricalStat?`${V.STAT_NAMES[leadStat]} (1mm)`:`${V.STAT_NAMES[leadStat]} (${info.unit})`));
 ui.lead.appendChild(chart);
 renderDayBias(V.dayBias(leads,name,1),models,info,{width,left,right,maxLead,x});
 ui.lead.appendChild(modelKey(models));
@@ -593,6 +606,7 @@ const rows=[
 // 지점 수는 지점 목록에서 센다(12-26 사용자: 관측 장비 이름인 ASOS 대신 지상(SFC) 자료로 적는다).
 ['비교',`국내 지상(SFC) 관측지점 ${state.stationCount?`${state.stationCount}개소 `:''}시간자료, 정규 고층(TEMP) 관측지점 9개소 00·12 UTC 자료. 고층은 모델들의 12·24시간 예보 중앙값과 크게 어긋난 오자료(예: 850hPa 기온 6°C 초과)를 빼고 씀.`],
 ['지점','지상은 전체 또는 주간예보가이던스와 같은 목록의 한 지점, 고층은 전체 또는 정규 관측지점 9개소 중 하나. 한 지점의 하루는 지상 최대 56사례, 고층 28사례라 일별 순위가 크게 흔들리니 기간 누적 점수를 함께 볼 것. 관측이 20% 넘게 빠진 날은 순위에서 빼고, 강수는 1mm 이상 관측이 3번 이상일 때만 점수를 냄.'],
+['종합',`지상과 고층을 따로, 그 구분의 다섯 요소를 같은 비중으로 합친 값. 요소마다 모델의 RMSE(또는 MAE)를 모든 모델의 평균과 견준 비율을 내어 기하평균하므로 단위가 달라도 합칠 수 있음. 0%는 모델 평균, +10%는 오차가 평균보다 10% 작다는 뜻. 강수도 여기서는 ETS가 아니라 강수량 오차를 씀. 요소가 하나 빠진 날은 나머지로 계산(200/300hPa 바람은 12/18~24 초기 자료가 없음). 위 모델과 차이가 ${V.CLOSE}%p 안이면 날씨에 따라 순서가 쉽게 바뀌어 '위와 비슷함'으로 표시. 칸에 마우스를 올리면 요소별 값.`],
 ['바람','RMSE와 MAE는 풍향까지 본 벡터 오차, BIAS는 풍속 오차(+면 실제보다 강하게 예보). 최상층은 일기도처럼 11~4월 초기는 300hPa, 5~10월은 200hPa.'],
 ['강수 점수','CSI는 1mm 이상 예보했거나 관측된 경우 중 맞힌 비율, ETS는 거기서 우연히 맞은 몫을 뺀 값. 둘 다 클수록 좋음.'],
 ['강수 치우침','1mm 이상 예보한 횟수를 관측된 횟수로 나눈 값(FBI). 1이면 횟수가 같고, 2면 두 배 자주 예보.'],
