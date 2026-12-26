@@ -34,6 +34,7 @@
 
 /* 읽는 중 표시: 자리는 늘 비워 두고, 금방 끝나는 읽기에는 나타나지 않게 조금 늦게 보인다 */
 .vf-corr-row{display:flex;align-items:center;gap:10px;}
+.vf-when-short{display:none;}
 .vf-spin{flex:none;width:14px;height:14px;border:2px solid #cbd5da;border-top-color:#0b6b58;border-radius:50%;opacity:0;}
 .vf-spin.on{opacity:1;transition:opacity .15s .15s;animation:mg-making .8s linear infinite;}
 @media (prefers-reduced-motion:reduce){.vf-spin.on{animation-duration:3s;}}
@@ -98,21 +99,29 @@
 #verifyApp>.mg-help{margin:36px 28px 0;}
 #verifyApp .mg-footer dl{grid-template-columns:84px 1fr;}
 @media (max-width:760px){
-#verifyApp .mg-stn .mg-pick-value{font-size:16.5px;font-weight:700;letter-spacing:-.03em;}
-#verifyApp>.mg-sheet{grid-template-columns:minmax(0,1fr) auto;column-gap:14px;}
-#verifyApp .mg-title{grid-column:1;}
-#verifyApp .mg-links{display:block;order:1;align-self:center;margin:0;text-align:right;}
+/* 휴대폰 설정 줄(12-26 사용자): 제목과 바로가기, 무엇을 볼지(구분·요소·지점), 어떻게 볼지(지표·기간·보정) 세 줄 */
+#verifyApp>.mg-sheet{position:relative;display:block;padding-bottom:11px;}
+#verifyApp .mg-head{display:flex;flex-wrap:wrap;align-items:center;gap:0 16px;padding:0;}
+#verifyApp .mg-head::before,#verifyApp .mg-head::after{content:'';flex:0 0 100%;height:0;}
+#verifyApp .mg-head::before{order:2;}
+#verifyApp .mg-head::after{order:4;}
+#verifyApp .mg-title{order:1;flex:1 1 auto;align-items:center;justify-content:flex-start;height:46px;padding:4px 0 0;}
+#verifyApp .mg-title h1{font-size:clamp(15px,8vw - 9.5px,20.5px);line-height:26px;white-space:nowrap;}
+#verifyApp .mg-links{display:block;order:1;align-self:flex-start;margin:0;padding:8px 0 0;}
+#verifyApp .mg-link{line-height:20px;}
 .mg-links .mg-link+.mg-link{margin-left:12px;}
-#verifyApp .mg-link{line-height:18px;}
-.vf-updated{display:block;margin:0;font-size:11px;line-height:15px;}
-.vf-group{order:2;}
-.vf-stn{order:3;margin-top:10px;}
-#verifyApp .vf-group .mg-pick-value,#verifyApp .vf-stn .mg-pick-value{font-size:16.5px;font-weight:700;letter-spacing:-.03em;}
-#verifyApp .mg-stn{order:2;text-align:right;}
-#verifyApp .vf-stat{order:4;margin-top:10px;text-align:right;}
-#verifyApp .mg-days{order:5;margin-top:10px;}
-.mg-sheet .vf-corr{order:5;margin-top:8px;}
-.mg-sheet .vf-corr .mg-check{font-size:13.5px;font-weight:500;}
+.vf-updated{position:absolute;top:27px;right:16px;margin:0;font-size:11px;line-height:15px;}
+.vf-when{display:none;}
+.vf-when-short{display:inline;}
+#verifyApp .vf-group,#verifyApp .mg-stn,#verifyApp .vf-stn{order:3;margin:4px 0 0;}
+#verifyApp .mg-cell .mg-pick-value{font-size:17px;font-weight:700;line-height:28px;letter-spacing:-.03em;}
+#verifyApp .vf-stat,#verifyApp .mg-days,#verifyApp .vf-corr{order:5;margin:5px 0 0;padding:0;text-align:left;font-size:14px;}
+#verifyApp .vf-corr{margin-left:auto;}
+#verifyApp .mg-radio+.mg-radio{margin-left:11px;}
+#verifyApp .mg-cell .mg-check{font-size:14px;line-height:24px;}
+#verifyApp .vf-corr .mg-check{font-size:13px;font-weight:500;}
+#verifyApp .vf-corr-row{position:relative;}
+#verifyApp .vf-spin{position:absolute;top:-24px;right:0;}
 .vf-part,.vf-part~.vf-part,.vf-part~.vf-part~.vf-part,.vf-tight .vf-part{margin:26px 16px 0;}
 .vf-board{display:block;}
 .vf-board-list{margin:0 0 16px;border-right:0;border-bottom:1px solid var(--mg-rule);}
@@ -123,6 +132,7 @@
 .vf-badge{width:52px;height:32px;margin:0 8px 0 2px;font-size:12px;line-height:32px;}
 .vf-score{margin-left:6px;}
 .vf-picks{position:static;margin-bottom:8px;}
+#verifyApp .vf-svg .mg-unit{font-size:12px;}
 .vf-key{margin-left:0;}
 .vf-table th,.vf-table td,.vf-tight .vf-table th,.vf-tight .vf-table td{height:auto;padding:6px 7px 6px 0;}
 .vf-table tr>th:first-child{position:sticky;left:0;}
