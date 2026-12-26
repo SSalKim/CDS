@@ -98,31 +98,42 @@
 #verifyApp>.mg-help{margin:36px 28px 0;}
 #verifyApp .mg-footer dl{grid-template-columns:84px 1fr;}
 @media (max-width:760px){
-#verifyApp .mg-stn .mg-pick-value{font-size:16.5px;font-weight:700;letter-spacing:-.03em;}
-#verifyApp>.mg-sheet{grid-template-columns:minmax(0,1fr) auto;column-gap:14px;}
-#verifyApp .mg-title{grid-column:1;}
-#verifyApp .mg-links{display:block;order:1;align-self:center;margin:0;text-align:right;}
+/* 휴대폰 설정 줄(12-26 사용자): 제목과 바로가기, 무엇을 볼지(구분·요소·지점), 어떻게 볼지(지표·기간·보정) 세 줄 */
+#verifyApp>.mg-sheet{position:relative;display:block;padding-bottom:11px;}
+#verifyApp .mg-head{display:flex;flex-wrap:wrap;align-items:center;gap:0 16px;padding:0;}
+#verifyApp .mg-head::before,#verifyApp .mg-head::after{content:'';flex:0 0 100%;height:0;}
+#verifyApp .mg-head::before{order:2;}
+#verifyApp .mg-head::after{order:4;}
+#verifyApp .mg-title{order:1;flex:1 1 auto;align-items:flex-start;height:46px;padding-top:8px;}
+#verifyApp .mg-title h1{line-height:20px;}
+#verifyApp .mg-links{display:block;order:1;align-self:flex-start;margin:0;padding:8px 0 0;}
+#verifyApp .mg-link{line-height:20px;}
 .mg-links .mg-link+.mg-link{margin-left:12px;}
-#verifyApp .mg-link{line-height:18px;}
-.vf-updated{display:block;margin:0;font-size:11px;line-height:15px;}
-.vf-group{order:2;}
-.vf-stn{order:3;margin-top:10px;}
-#verifyApp .vf-group .mg-pick-value,#verifyApp .vf-stn .mg-pick-value{font-size:16.5px;font-weight:700;letter-spacing:-.03em;}
-#verifyApp .mg-stn{order:2;text-align:right;}
-#verifyApp .vf-stat{order:4;margin-top:10px;text-align:right;}
-#verifyApp .mg-days{order:5;margin-top:10px;}
-.mg-sheet .vf-corr{order:5;margin-top:8px;}
-.mg-sheet .vf-corr .mg-check{font-size:13.5px;font-weight:500;}
+.vf-updated{position:absolute;top:27px;left:16px;margin:0;font-size:11px;line-height:15px;}
+#verifyApp .vf-group,#verifyApp .mg-stn,#verifyApp .vf-stn{order:3;margin:4px 0 0;}
+#verifyApp .mg-cell .mg-pick-value{font-size:17px;font-weight:700;line-height:28px;letter-spacing:-.03em;}
+#verifyApp .vf-stat,#verifyApp .mg-days,#verifyApp .vf-corr{order:5;margin:5px 0 0;padding:0;text-align:left;font-size:14px;}
+#verifyApp .vf-corr{margin-left:auto;}
+#verifyApp .mg-radio+.mg-radio{margin-left:11px;}
+#verifyApp .mg-cell .mg-check{font-size:14px;line-height:24px;}
+#verifyApp .vf-corr .mg-check{font-size:13px;font-weight:500;}
+#verifyApp .vf-corr-row{position:relative;}
+#verifyApp .vf-spin{position:absolute;top:-24px;right:0;}
 .vf-part,.vf-part~.vf-part,.vf-part~.vf-part~.vf-part,.vf-tight .vf-part{margin:26px 16px 0;}
 .vf-board{display:block;}
 .vf-board-list{margin:0 0 16px;border-right:0;border-bottom:1px solid var(--mg-rule);}
 .vf-board-chart h3{padding-left:0;}
-.vf-standing li{height:46px;padding-right:2px;}
-.vf-place{width:18px;}
-.vf-medal{width:24px;font-size:16px;}
-.vf-badge{width:52px;height:32px;margin:0 8px 0 2px;font-size:12px;line-height:32px;}
-.vf-score{margin-left:6px;}
+/* 순위 한 줄에 한 모델: 목록과 날짜별 순위가 한 화면에 들어오게 */
+.vf-standing li{height:35px;padding-right:2px;}
+.vf-place{width:16px;}
+.vf-medal{width:23px;font-size:15px;}
+.vf-badge{width:50px;height:25px;margin:0 8px 0 2px;font-size:11.5px;line-height:25px;}
+.vf-who small{display:none;}
+.vf-score{display:flex;flex-direction:row-reverse;align-items:baseline;gap:9px;margin-left:6px;}
+.vf-score b{min-width:32px;}
+.vf-score small{font-size:11px;}
 .vf-picks{position:static;margin-bottom:8px;}
+#verifyApp .vf-svg .mg-unit{font-size:12px;}
 .vf-key{margin-left:0;}
 .vf-table th,.vf-table td,.vf-tight .vf-table th,.vf-tight .vf-table td{height:auto;padding:6px 7px 6px 0;}
 .vf-table tr>th:first-child{position:sticky;left:0;}

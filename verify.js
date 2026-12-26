@@ -328,7 +328,7 @@ renderStanding(metric,history);
 const models=V.orderModels([...new Set(history.flatMap(item=>Object.keys(item.ranks)))]);
 const width=Math.max(300,ui.bump.clientWidth||900);
 // Right: room for the longest short name (ECMWF) at the end of its line. The rows are as high as the list's.
-const left=40,right=60,row=PHONE.matches?32:state.row;
+const left=40,right=60,row=PHONE.matches?29:state.row;
 const height=row*models.length+22;
 const step=history.length>1?(width-left-right)/(history.length-1):0;
 const x=k=>left+(history.length>1?k*step:(width-left-right)/2);
