@@ -356,3 +356,13 @@ const own={202612:{gfs:{72:cell(1)},weathernext:{72:cell(1)}},202701:{gfs:{168:c
 const on=core.withGuest({days:[],months,guests:{weathernext:{months:own,leads:{}}}},'weathernext');
 assert.deepEqual([on.months[202612],on.months[202701]],[months[202612],own[202701]]);
 });
+
+test('names at the end of the rank lines do not overlap on ties',()=>{
+  const y=rank=>(rank-0.5)*29, ends=ranks=>ranks.map((rank,k)=>({model:'m'+k,y:y(rank)}));
+  assert.deepEqual(core.spreadNames(ends([1,2,3]),12,7),{m0:y(1),m1:y(2),m2:y(3)});
+  for(const ranks of [[1,1,1,1,1,6,6,8,9],[1,2,2,2,2,2,2,2,9],[1,1,1,1,1,1,1,1,1],[1,2,3,4,5,6,7,8,8]]){
+    const at=Object.values(core.spreadNames(ends(ranks),12,7)).sort((a,b)=>a-b);
+    at.slice(1).forEach((value,k)=>assert.ok(value-at[k]>=11.99,ranks+' '+at));
+    assert.ok(at[0]>=7 && at[at.length-1]<=9*29);
+  }
+});

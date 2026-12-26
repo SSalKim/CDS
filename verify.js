@@ -343,6 +343,13 @@ const last=history.length-1;
 history.forEach((item,k)=>{ // 마지막 날부터 거꾸로 같은 간격으로 적는다(12-26 사용자)
 if((last-k)%every===0) chart.appendChild(svg('text',{x:x(k),y:height-6,class:'mg-hour','text-anchor':'middle'},dateLabel(item.date)));
 });
+const ends={}; // 이름은 그 모델의 마지막 순위 옆에 쓰고, 동점이면 위아래로 띄워 점과 짧은 선으로 잇는다(12-26 사용자)
+models.forEach(model=>{
+const k=history.map(item=>Boolean(item.ranks[model])).lastIndexOf(true);
+if(k>=0) (ends[k]=ends[k]||[]).push({model,y:y(history[k].ranks[model])});
+});
+const tiedNames=new Set(Object.values(ends).flatMap(list=>list.filter(own=>list.filter(other=>other.y===own.y).length>1).map(own=>own.model)));
+const nameY=Object.assign({},...Object.values(ends).map(list=>V.spreadNames(list,12,7)));
 models.forEach(model=>{
 const info=V.MODEL_INFO[model]||{name:model,color:'#64748b'};
 const points=history.map((item,k)=>item.ranks[model]?[x(k),y(item.ranks[model]),item]:null);
@@ -356,7 +363,9 @@ group.appendChild(svg('path',{d:path,fill:'none',stroke:info.color,'stroke-width
 points.filter(Boolean).forEach(([px,py,item])=>group.appendChild(titled(svg('circle',{cx:px,cy:py,r:step && step<8?1.6:3.4,fill:info.color}),
 `${info.name} ${dateLabel(item.date)} 초기: ${item.ranks[model]}위, ${metricLabel(metric)} ${shown(item.values[model],metric)}`)));
 const end=points.filter(Boolean).pop();
-if(end) group.appendChild(svg('text',{x:end[0]+9,y:end[1]+4,class:'vf-end',fill:info.color},V.modelLabel(model,metric.v).short));
+const tied=tiedNames.has(model);
+if(tied) group.appendChild(svg('path',{d:`M${(end[0]+5).toFixed(1)},${end[1].toFixed(1)}L${(end[0]+13).toFixed(1)},${nameY[model].toFixed(1)}`,fill:'none',stroke:info.color,'stroke-width':1}));
+if(end) group.appendChild(svg('text',{x:end[0]+(tied?15:9),y:nameY[model]+4,class:'vf-end',fill:info.color},V.modelLabel(model,metric.v).short));
 chart.appendChild(group);
 });
 ui.bump.appendChild(chart);
