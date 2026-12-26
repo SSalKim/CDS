@@ -226,7 +226,7 @@ function fillStations(){
 const group=ui.group.value=groupOf(state.name);
 const option=({value,text})=>el('option',{value,text,selected:value===state.station});
 ui.station.replaceChildren(option({value:'',text:'전체'}),el('hr'),...(group==='upper'
-?V.SONDES.map(({id,stn,name})=>option({value:id,text:`${stn} ${name}`}))
+?V.SONDES.map(({id,name})=>option({value:id,text:`${id} ${name}`}))
 :M.stationGroups(state.stations).map(({label,options})=>el('optgroup',{label},options.map(option)))));
 }
 
