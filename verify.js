@@ -622,7 +622,10 @@ return Array.isArray(leads)&&leads[1]?Math.round(leads[1]/24):7;
 function renderFooter(){
 const rules=state.summary.rules||{},days=rankDays();
 const at=new Date(state.summary.updated_at||NaN);
-ui.updated.textContent=Number.isNaN(at.getTime())?'':`최근 업데이트 : ${new Date(at.getTime()+9*36e5).toISOString().slice(0,16).replace('T',' ')} KST`;
+const kst=Number.isNaN(at.getTime())?'':new Date(at.getTime()+9*36e5).toISOString().slice(0,16).replace('T',' ');
+ui.updated.replaceChildren(...(kst?[ // 휴대폰은 날짜만 짧게(12-26 사용자)
+el('span',{className:'vf-when',text:`최근 업데이트 : ${kst} KST`}),
+el('span',{className:'vf-when-short',text:`최근 업데이트 : ${Number(kst.slice(8,10))}일 ${kst.slice(11)}KST`})]:[]));
 const ends=V.earlyEnds(rules.max_leads).map(item=>`${(V.MODEL_INFO[item.model]||{name:item.model}).name} ${Number((item.lead/24).toFixed(1))}일`);
 const rows=[
 // 지점 수는 지점 목록에서 센다(12-26 사용자: 관측 장비 이름인 ASOS 대신 지상(SFC) 자료로 적는다).
