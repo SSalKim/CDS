@@ -44,6 +44,11 @@ kmaStations:{
     },
     {
       type: "item",
+      value: "47122",
+      label: "- 122 오산"
+    },
+    {
+      type: "item",
       value: "47203",
       label: "- 203 이천"
     },
