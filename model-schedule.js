@@ -7,8 +7,10 @@
 // 생산 쪽이 최근 2일 실측(R2의 status/schedule.json: 시작·끝 모두 중앙값, 5분 단위 올림)을
 // 올리면 그 값이 이 기본값을 대신한다(12-21).
 // 각 런은 실제 자료로 확인한다: R2 런은 뷰어가 가진 스냅숏(과 HEAD 요청으로 얻은
-// 업로드 시각)으로, KMA 런은 첫 리드나 마지막 리드 이미지를 불러와서 확인한다.
+// 업로드 시각)으로, KMA 런은 생산 쪽 기록과 브라우저가 직접 물어본 답으로 확인한다(checkKma).
 const KMA_BASE='https://dmdw.kma.go.kr/map/data/CHT';
+const KMA_TIME_BASE='https://data.kma.go.kr/CHT';
+// kma: [폴더, 파일 이름, 리드 간격]. 간격이 없으면 전지구 모델의 간격(84 h까지 3시간, 90 h, 그 뒤 12시간)이다.
 const SCHEDULE=[
 {model:'KIM_GDAPS',status:'kim_gdps',kma:['KIMG','kim_gdps_erly_asia_gph500_ft06_pa4_s{fh}_{run}.png'],runs:[
 [0,'000~288','kma','03:20','05:55'],[6,'000~084','kma','09:20','10:05'],
@@ -44,10 +46,10 @@ const SCHEDULE=[
 [12,'000~180','self','14:45','15:35'],[18,'000~120','self','20:45','21:15']]},
 // WeatherNext 3은 로그인이 확인된 사람에게만 보인다(private-access.js). 시각도 비공개 서버의 목록에서 읽는다(memberTime).
 {model:'WN3',id:'weathernext',member:true,runs:[[0,'006~240','self','08:05','08:15'],[12,'006~240','self','20:05','20:15']]},
-{model:'KIM_RDAPS',status:'kim_rdps',kma:['KIMR1','kim_rdps_erly_asia_gph500_s{fh}_{run}.png'],runs:[
+{model:'KIM_RDAPS',status:'kim_rdps',kma:['KIMR1','kim_rdps_erly_asia_gph500_s{fh}_{run}.png',3],runs:[
 [0,'000~120','kma','03:55','05:30'],[6,'000~072','kma','09:45','10:50'],
 [12,'000~120','kma','15:50','17:20'],[18,'000~072','kma','21:45','22:40']]},
-{model:'KIM_LDAPS',status:'kim_ldps',kma:['KIML','kim_ldps_erly_hkor_gph500_s{fh}_{run}.png'],runs:[
+{model:'KIM_LDAPS',status:'kim_ldps',kma:['KIML','kim_ldps_erly_hkor_gph500_s{fh}_{run}.png',1],runs:[
 [0,'000~048','kma','03:55','04:55'],[6,'000~048','kma','09:45','10:40'],
 [12,'000~048','kma','15:50','16:50'],[18,'000~048','kma','21:45','22:35']]},
 {model:'KIM_KLAPS',hourly:{leads:'000~012',source:'kma',start:15,end:20}}
@@ -58,7 +60,6 @@ const DAY=1440;
 const MINUTE=60000;
 const HOUR_MS=3600000;
 // 생산 쪽 기록이 없을 때, 예상 종료가 이보다 오래된 KMA 런은 끝난 것으로 보고 확인하지 않는다.
-// KMA 확인은 차트 이미지 전체(0.2-0.6 MB)를 불러오므로 이 시간을 짧게 둔다.
 const LATE_WINDOW=3*60;
 // 예상 종료가 지난 생산 중인 런은 리드가 계속 들어오는 동안 '생산중'으로 남고,
 // 이 시간 동안 새 리드가 없을 때에만 지연으로 본다.
@@ -163,22 +164,124 @@ return result;
 }
 
 // ---------- 실제 자료 ----------
-const probeCache=new Map();
-function kmaImageLoads(url){
-const cached=probeCache.get(url);
-if(cached && (cached.ok || Date.now()-cached.at<120000)) return cached.promise;
-const promise=new Promise(resolve=>{
-const image=new Image();
-const timer=setTimeout(()=>resolve(null),10000);
-image.onload=()=>{clearTimeout(timer);resolve(image.naturalWidth>0);};
-image.onerror=()=>{clearTimeout(timer);resolve(false);};
-image.referrerPolicy='no-referrer';
-image.src=url;
-});
-const entry={promise,at:Date.now(),ok:false};
-promise.then(ok=>{entry.ok=ok===true;});
-probeCache.set(url,entry);
-return promise;
+// 기상청 그림이 나왔는지 브라우저가 직접 묻는다(12-29 사용자). 생산 쪽 러너가 가끔 기상청에 접속하지 못해
+// 런 내내 기록이 멈추기 때문이다. dmdw에는 그림을 받지 않고 있는지만 묻고(HEAD), 올린 시각은 data.kma.go.kr에
+// 앞 64바이트만 받아 읽는다. data.kma.go.kr은 많이 물으면 막으므로 첫 리드와 마지막 리드만 한 번씩 묻는다.
+// 요청은 언제나 하나씩, 시간표가 보이는 동안 KMA_ASK_MS마다 나오는 중인 런만 묻는다.
+const KMA_ASK_MS=MINUTE;
+const KMA_FAIL_MS=5*MINUTE;
+const KMA_STAMP_RETRY_MS=10*MINUTE;
+// 아직 시작 기록이 없는 런은 예상 시작 이만큼 전부터 묻는다.
+const KMA_EARLY_MS=30*MINUTE;
+const KMA_MAX_ASKS=40;
+// 'ukmo/2026122812' -> {asked, first, last, latest, latest_at}. 나온 것은 알지만 시각을 모르면 SEEN이다.
+const kmaSeen=new Map();
+const kmaStamps=new Map();
+const SEEN='seen';
+let kmaAskAt=-Infinity;
+let kmaAsking=false;
+
+function kmaPath(run,hour){
+const text=cycleText(run.cycleMs);
+const [folder,template]=run.kma;
+return `/${folder}/${text.slice(0,6)}/${text.slice(6,8)}/${template.replace('{fh}',String(hour).padStart(3,'0')).replace('{run}',text)}`;
+}
+
+async function askKma(url,options){
+const controller=new AbortController();
+const timer=setTimeout(()=>controller.abort(),5000);
+try{return await fetch(url,{credentials:'omit',referrerPolicy:'no-referrer',cache:'no-store',signal:controller.signal,...options});}
+finally{clearTimeout(timer);}
+}
+
+// 있으면 true, 아직 없으면 false. 그 밖의 답은 예외: 아무것도 알 수 없다.
+async function kmaExists(run,hour){
+const response=await askKma(KMA_BASE+kmaPath(run,hour),{method:'HEAD'});
+if(response.ok) return true;
+if(response.status===404 || response.status===410) return false;
+throw new Error('HTTP '+response.status);
+}
+
+async function kmaUploaded(run,hour){
+const path=kmaPath(run,hour);
+const known=kmaStamps.get(path);
+if(known && (known.value || nowMs()-known.at<KMA_STAMP_RETRY_MS)) return known.value;
+let value=null;
+try{
+const response=await askKma(KMA_TIME_BASE+path,{headers:{Range:'bytes=0-63'}});
+const at=response.ok?Date.parse(response.headers.get('Last-Modified')||''):NaN;
+response.body?.cancel?.()?.catch?.(()=>{});
+if(Number.isFinite(at)) value=new Date(at).toISOString();
+}catch{}
+kmaStamps.set(path,{value,at:nowMs()});
+return value;
+}
+
+// known 뒤로 어디까지 나왔는지. 보통은 다음 리드 하나만 묻고, 나왔으면 간격을 두 배씩 넓혀 찾는다.
+async function furthestLead(leads,known,exists){
+let low=known,high=leads.length;
+for(let step=1;low+1<high;step*=2){
+const next=Math.min(low+step,leads.length-1);
+if(!await exists(leads[next])){high=next;break;}
+low=next;
+}
+while(low+1<high){
+const middle=(low+high)>>1;
+if(await exists(leads[middle])) low=middle;
+else high=middle;
+}
+return low;
+}
+
+const kmaLeads=run=>{
+const [first,last]=leadRange(run.leads),step=run.kma[2];
+const hours=step?Array.from({length:Math.floor(last/step)+1},(_,index)=>index*step):FINE_HOURS;
+return hours.filter(hour=>hour>=first && hour<=last);
+};
+
+async function askRun(run,releases,now,exists){
+const key=`${run.status}/${cycleText(run.cycleMs)}`;
+const record=releases?.[key]||{};
+if(record.last && !record.last_seen) return;
+const seen={...kmaSeen.get(key),asked:now};
+const leads=kmaLeads(run);
+let reached=leads.indexOf(Math.max(record.first?record.latest??leads[0]:-1,seen.first?seen.latest??leads[0]:-1));
+const from=reached;
+if(!record.last && !seen.last){
+// 이미 끝났을 때가 지난 런은 마지막 리드부터 묻는다.
+if(reached<0 && now>=run.endMs && await exists(run,leads[leads.length-1])) reached=leads.length-1;
+else if(reached>=0 || await exists(run,leads[0])) reached=await furthestLead(leads,Math.max(reached,0),hour=>exists(run,hour));
+}else reached=leads.length-1;
+if(reached>=0){
+seen.first=(!record.first || record.first_seen) && await kmaUploaded(run,leads[0]) || seen.first || SEEN;
+if(reached===leads.length-1) seen.last=await kmaUploaded(run,leads[reached]) || seen.last || SEEN;
+if(reached>from){seen.latest=leads[reached];seen.latest_at=new Date(now).toISOString();}
+}
+kmaSeen.set(key,seen);
+}
+
+// 나오는 중이거나 나올 때가 된 기상청 런을 하나씩 묻는다. 물었으면 true.
+async function checkKma(now,releases){
+if(kmaAsking || now-kmaAskAt<KMA_ASK_MS || global.document?.visibilityState==='hidden') return false;
+kmaAsking=true;
+kmaAskAt=now;
+let left=KMA_MAX_ASKS;
+const exists=(run,hour)=>{
+if(left--<=0) throw new Error('KMA ask limit');
+return kmaExists(run,hour);
+};
+try{
+for(const run of occurrences(now)){
+if(run.source!=='kma' || !run.status || run.cycleMs>now) continue;
+const entry=releaseEntry(run,{releases});
+if(!entry?.first && (now<run.startMs-KMA_EARLY_MS || now>run.endMs+LATE_WINDOW*MINUTE)) continue;
+await askRun(run,releases,now,exists);
+}
+}catch{
+// 답이 없으면 아무것도 단정하지 않고, 잠시 쉬었다가 다시 묻는다.
+kmaAskAt=now+KMA_FAIL_MS-KMA_ASK_MS;
+}finally{kmaAsking=false;}
+return true;
 }
 
 const timeCache=new Map();
@@ -202,8 +305,7 @@ return d.getUTCFullYear()+pad(d.getUTCMonth()+1)+pad(d.getUTCDate())+pad(d.getUT
 }
 
 // 생산 쪽이 올린 KMA 공개 시각(R2의 status/releases.json). 브라우저는 KMA 응답
-// 헤더를 읽을 수 없으므로 KMA 런의 실제 시각은 여기서 얻는다. 덕분에 뷰어가 런이 나왔는지
-// 보려고 차트 이미지 전체를 불러오지 않아도 된다.
+// 헤더를 읽을 수 없다고 보고 만든 기록이다. 지금도 먼저 쓰고, 여기에 없는 것만 직접 묻는다(checkKma).
 const RELEASE_KEY='status/releases.json';
 const RELEASE_STALE=20*MINUTE;
 async function loadReleases(now){
@@ -232,9 +334,20 @@ return status.windows;
 }catch{return null;}
 }
 
+// 생산 쪽 기록에 브라우저가 직접 본 것을 더한다. 시각은 기록이 있으면 기록을 쓴다.
+// 나온 것이 없으면 null, 기록도 없고 물어보지도 않았으면 undefined(모름).
 function releaseEntry(run,ctx){
-if(!ctx.releases || !run.status) return undefined;
-return ctx.releases[`${run.status}/${cycleText(run.cycleMs)}`]||null;
+if(!run.status) return undefined;
+const key=`${run.status}/${cycleText(run.cycleMs)}`;
+const record=ctx.releases?.[key],seen=kmaSeen.get(key);
+if(!record && !seen?.first) return ctx.releases || seen ? null : undefined;
+if(!seen?.first) return record;
+const merged={...record,leads:record?.leads||leadRange(run.leads)};
+for(const kind of ['first','last']){
+if(!merged[kind] || merged[kind+'_seen'] && seen[kind] && seen[kind]!==SEEN) merged[kind]=seen[kind];
+}
+if(seen.latest>(merged.latest??-1)){merged.latest=seen.latest;merged.latest_at=seen.latest_at;}
+return merged;
 }
 
 // 자체 생산 런에서 뷰어가 지금 보여 줄 수 있는 리드. ECMWF 0.1도는 따로 찾는다. 모르면 null.
@@ -254,15 +367,8 @@ const hours=publicHours(run,ctx);
 return Promise.resolve(hours&&hours.includes(hour));
 }
 const entry=releaseEntry(run,ctx);
-if(entry!==undefined){
-if(!entry) return Promise.resolve(false);
-return Promise.resolve(Boolean(hour===entry.leads?.[0]?entry.first:entry.last));
-}
-if(!run.kma) return Promise.resolve(null);
-const text=cycleText(run.cycleMs);
-const [folder,template]=run.kma;
-const name=template.replace('{fh}',String(hour).padStart(3,'0')).replace('{run}',text);
-return kmaImageLoads(`${KMA_BASE}/${folder}/${text.slice(0,6)}/${text.slice(6,8)}/${name}`);
+if(entry===undefined) return Promise.resolve(null);
+return Promise.resolve(Boolean(entry && (hour===entry.leads?.[0]?entry.first:entry.last)));
 }
 
 // 리드가 나온 시각: 자체 생산 런은 R2 업로드 시각, KMA 런은 생산 쪽이 기록한 KMA
@@ -321,7 +427,7 @@ async function resolveRun(run,now,ctx){
 const duration=run.endMs-run.startMs;
 const estimate={...run,showStart:run.startMs,showEnd:run.endMs,realStart:false,realEnd:false};
 if(run.cycleMs>now) return {...estimate,state:'next'};
-// 끝난 지 오래된 KMA 런은 생산 쪽 기록이 있을 때만 확인한다(없으면 차트 이미지를 불러와야 한다).
+// 끝난 지 오래된 KMA 런은 생산 쪽 기록이 있을 때만 확인한다(없으면 기상청에 물어야 한다).
 // 시작까지 먼 KMA 런도 마찬가지다. 자체 생산 런은 이미 가진 목록을 보는 것이라 언제나 확인한다
 // (12-29: 이틀 동안 늦게 받던 ECMWF 0.1도가 제시간에 나오자, 예상 1시간 전까지 나온 것을 보지 않았다).
 if(run.source!=='self' && !ctx.releases && run.endMs<now-LATE_WINDOW*MINUTE) return {...estimate,state:'done'};
@@ -335,7 +441,7 @@ return {...estimate,state:'done',showStart:start??run.startMs,showEnd:end??run.e
 const started=await leadExists(run,first,run.firstCheck,ctx);
 if(started===true){
 const start=await leadTime(run,first,ctx);
-const showStart=start??run.startMs;
+const showStart=start??Math.min(run.startMs,now);
 // 늦게 시작하면 종료도 늦추지만, 일찍 시작해도 종료를 예상보다 당기지는 않는다.
 // 예상보다 1시간 넘게 일찍 시작했으면 그 예상이 틀린 날이므로, 실제 시작에 걸리는 시간을 더한다.
 let showEnd=start && run.startMs-start>HOUR_MS?start+Math.max(duration,run.usual*MINUTE):Math.max(run.endMs,showStart+duration);
@@ -361,22 +467,25 @@ return {...estimate,state:now<run.startMs?'next':now<run.endMs?'live':'done'};
 }
 
 // 세 시간대의 런마다 실제 상태. onProgress(끝난 확인, 전체 확인)는 처음 열 때의 진행 막대용이다.
-async function resolveStates(now,onProgress=()=>{}){
+// 돌려준 ctx를 다시 넘기면 목록과 기록을 새로 받지 않고 상태만 다시 정한다(기상청에 물어본 뒤).
+async function resolveStates(now,onProgress=()=>{},known=null){
 const store=global.CDSPublicCharts;
-const ctx={publicFresh:false,releases:null};
+const ctx=known||{publicFresh:false,releases:null};
 let done=0,total=3+occurrences(now).length;
 const step=promise=>promise.finally(()=>onProgress(++done,total));
+if(!known){
 const [loaded,releases,schedule]=await Promise.all([step(Promise.resolve(store?.load?.()).catch(()=>null)),
 step(loadReleases(now)),step(loadSchedule(now))]);
 setMeasured(schedule);
 ctx.publicFresh=loaded?.ok===true && store.getSource?.()==='r2';
 ctx.releases=releases;
+}
 const cycles=columnCycles(now);
 const runs=occurrences(now,cycles);
 total=3+runs.length;
 const states=await Promise.all(runs.map(run=>step(resolveRun(run,now,ctx)
 .catch(()=>({...run,showStart:run.startMs,showEnd:run.endMs,state:run.endMs<now?'done':'next'})))));
-return {cycles,states:followKma(states,now)};
+return {cycles,states:followKma(states,now),ctx};
 }
 
 // KMA 런 뒤에만 보이는 런(UKUM 156-168 h, ECMWF 252-360 h): KMA 런이 끝나기 전에는 늦을 수 없으므로
@@ -765,9 +874,15 @@ try{
 const now=nowMs();
 const result=await resolveStates(now,(done,total)=>{progress.style.width=percent(done,total);});
 states=result.states;cycles=result.cycles;
+if(dialog.open) render();
+// 먼저 기록대로 보여 주고, 기상청에 직접 물어본 것을 이어서 더한다.
+if(dialog.open && await checkKma(now,result.ctx.releases)){
+const again=await resolveStates(nowMs(),()=>{},result.ctx);
+states=again.states;cycles=again.cycles;
+if(dialog.open) render();
+}
 }
 finally{busy=false;}
-if(dialog.open) render();
 }
 
 // 일기도 목록이 새 그림을 확인하는 간격과 같다(12-29: 1분마다 확인해 그림보다 늦게 떴다).
@@ -797,5 +912,5 @@ node.onclick=open;
 return node;
 }
 
-global.CDSModelSchedule={button,open,windows,occurrences,resolveStates,followKma,columnCycles,cellRuns,leadText,runText,axisSegments,visibleRows,clockText,SCHEDULE,setMeasured,measuredActive};
+global.CDSModelSchedule={button,open,windows,occurrences,resolveStates,checkKma,furthestLead,followKma,columnCycles,cellRuns,leadText,runText,axisSegments,visibleRows,clockText,SCHEDULE,setMeasured,measuredActive};
 })(window);

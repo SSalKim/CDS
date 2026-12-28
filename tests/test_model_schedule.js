@@ -150,7 +150,7 @@ assert.match(schedule.runText(dress(find(runs,'GFS',18,'000~360'),{state:'due',p
     resolveKoreaHires:({runUTC,forecastHour})=>runUTC.getUTCHours()===6&&forecastHour<=144?['https://r2/fine/'+forecastHour]:[],
     resolveUrls:({modelId,forecastHour})=>[(modelId==='weathernext'?'https://private/':'https://r2/')+modelId+'/'+forecastHour]};
   context.fetch=async(url,{method}={})=>method==='HEAD'?{ok:true,headers:{get:()=>new Date(url.endsWith('/0')?Date.UTC(2026,11,23,15,34):Date.UTC(2026,11,23,15,49)).toUTCString()}}:{ok:false};
-  Object.assign(context,{setTimeout,clearTimeout,Image:class{set src(value){queueMicrotask(()=>this.onerror());}}});   // KMA has nothing yet
+  Object.assign(context,{setTimeout,clearTimeout,AbortController});
   let last=null;
   const {cycles,states:found}=await schedule.resolveStates(at,(done,total)=>{last=[done,total];});
   assert.equal(last[0],last[1]);
@@ -204,5 +204,72 @@ assert.match(schedule.runText(dress(find(runs,'GFS',18,'000~360'),{state:'due',p
   shown=await fineRun();
   assert.deepEqual([shown.state,schedule.leadText({run:shown,reached:null,to:360})],['next','+000/360h']);
   schedule.setMeasured(null);
+
+  // 12-29 (user): the browser asks KMA itself, because some production runs cannot reach it and their record stands still.
+  // One question at a time, whether a chart is there (dmdw, HEAD), and the upload time of the first and last lead only (data.kma.go.kr).
+  const leadsOut=async(count,known)=>{let asked=0;const found=await schedule.furthestLead([...Array(40).keys()],known,async lead=>{asked++;return lead<=count;});return [found,asked];};
+  assert.deepEqual(await leadsOut(5,5),[5,1]);                                           // nothing new: one question
+  assert.deepEqual(await leadsOut(6,5),[6,3]);
+  for(let count=0;count<40;count++) assert.equal((await leadsOut(count,0))[0],count);
+  let at29=Date.UTC(2026,11,28,18,35),record,reach={ecmw:144,ukum:15},down=false,open=0,most=0;
+  const asks=[];
+  context.CDSPublicCharts={getPrivateState:()=>'off',getSource:()=>'r2',getR2Base:()=>'https://r2/',load:async()=>({ok:true}),clockNow:()=>at29,
+    readyHours:()=>[],resolveKoreaHires:()=>[],resolveUrls:()=>[]};
+  context.fetch=async(url,{method='GET',headers}={})=>{
+    if(url.endsWith('releases.json')) return record?{ok:true,json:async()=>({schema:1,generated_at:new Date(at29).toISOString(),runs:record})}:{ok:false};
+    if(!url.includes('kma.go.kr')) return {ok:false};
+    asks.push(url);most=Math.max(most,++open);
+    await new Promise(resolve=>setTimeout(resolve,0));
+    open--;
+    if(down) throw new Error('timeout');
+    const [,name,lead,run]=url.match(/\/(ecmw|ukum|kim_\w+?)_[^/]*_s(\d{3})_(\d{10})\.(?:gif|png)$/);
+    const ok=run==='2026122812'&&Number(lead)<=(reach[name]??-1);
+    if(url.startsWith('https://dmdw.kma.go.kr/')) assert.equal(method,'HEAD');
+    else assert.deepEqual([method,headers.Range,url.startsWith('https://data.kma.go.kr/CHT/')],['GET','bytes=0-63',true]);
+    return {ok,status:ok?200:404,headers:{get:()=>lead==='000'?'Mon, 28 Dec 2026 18:02:06 GMT':'Mon, 28 Dec 2026 19:05:00 GMT'}};
+  };
+  const finished=leads=>({first:'2026-12-28T15:20:00Z',last:'2026-12-28T17:50:00Z',leads});
+  const base={'kim_gdps/2026122812':finished([0,288]),'kim_rdps/2026122812':finished([0,120]),'kim_ldps/2026122812':finished([0,48])};
+  for(const stream of ['kim_gdps','kim_rdps','kim_ldps']) base[stream+'/2026122806']=finished([0,stream==='kim_gdps'?84:stream==='kim_rdps'?72:48]);
+  // The record of 12-29 03:35 KST: ECMWF stood at +84 h and UKUM had no start.
+  record={...base,'ecmwf/2026122812':{first:'2026-12-28T17:51:15Z',latest:84,latest_at:'2026-12-28T18:20:45Z',leads:[0,240]}};
+  const kma=async()=>{
+    const before=await schedule.resolveStates(at29);
+    const count=asks.length,asked=await schedule.checkKma(at29,before.ctx.releases);
+    const {states:after}=await schedule.resolveStates(at29,()=>{},before.ctx);
+    const pick=(list,model)=>list.find(item=>item.model===model&&item.source==='kma'&&item.cycle===12);
+    return {asked,urls:asks.slice(count),before:model=>pick(before.states,model),now:model=>pick(after,model)};
+  };
+  let look=await kma();
+  assert.deepEqual([look.before('ECMWF').progress,look.now('ECMWF').progress],[84,144]);
+  assert.equal(look.now('ECMWF').showStart,Date.UTC(2026,11,28,17,51,15));               // the record's own time is kept
+  assert.deepEqual([look.before('UKUM').state,look.now('UKUM').state,look.now('UKUM').progress,look.now('UKUM').realStart],['late','live',15,true]);
+  assert.equal(look.now('UKUM').showStart,Date.UTC(2026,11,28,18,2,6));
+  assert.deepEqual(look.urls.filter(url=>url.includes('data.kma')).length,1);            // the one start the record lacks
+  assert.ok(!look.urls.some(url=>url.includes('kim_')),'finished runs are not asked');
+  assert.equal(most,1,'one question at a time');
+  // Not again within a minute; then one question per run while nothing is new.
+  at29+=20000;
+  assert.deepEqual([(await kma()).asked,asks.length],[false,look.urls.length]);
+  at29+=MIN;
+  look=await kma();
+  assert.equal(look.urls.length,2);
+  // KMA finishes: the end is its upload time.
+  at29=Date.UTC(2026,11,28,19,10);reach={ecmw:240,ukum:144};
+  look=await kma();
+  assert.deepEqual([look.now('UKUM').state,look.now('UKUM').showEnd,look.now('UKUM').realEnd],['done',Date.UTC(2026,11,28,19,5),true]);
+  assert.equal(look.now('ECMWF').state,'done');
+  at29+=2*MIN;
+  assert.equal((await kma()).urls.length,0,'a finished run is not asked again');
+  // No record at all and no answer: nothing is concluded, and KMA is left alone for five minutes.
+  record=null;down=true;at29=Date.UTC(2026,11,29,3,30);
+  look=await kma();
+  assert.equal(look.urls.length,1);
+  assert.notEqual(schedule.resolveStates&&(await schedule.resolveStates(at29)).states.find(item=>item.model==='KIM_RDAPS'&&item.cycleMs===Date.UTC(2026,11,29)).state,'late');
+  at29+=2*MIN;
+  assert.equal((await kma()).asked,false);
+  at29+=4*MIN;down=false;
+  look=await kma();
+  assert.ok(look.urls.length>0);
   console.log('model schedule ok');
 })().catch(error=>{console.error(error);process.exit(1);});
