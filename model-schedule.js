@@ -65,6 +65,7 @@ const LATE_WINDOW=3*60;
 const STALL_MS=10*MINUTE;
 // 예상 시작이 지났는데 아무것도 안 나온 런은 이 시간까지 '대기', 넘으면 '지연'이다(12-24 사용자).
 const DUE_MS=10*MINUTE;
+const REFRESH_MS=20000;
 const TAB_STORE='cds.schedule.tab';
 const PRODUCT={category:'asia',id:'gph500'};
 
@@ -130,8 +131,10 @@ for(const [cycle,leads,source,start,end,checks={}] of entry.runs){
 const real=entry.member?memberWindow(cycle):measuredWindow(source==='kma'?entry.status:entry.record||entry.id,cycle,leads,source);
 let from=minutes(real?real[0]:start),to=minutes(real?real[1]:end);
 if(to<from) to+=DAY;
+// 기본값에서 걸리는 시간. 실측 예상이 크게 빗나간 날에 쓴다.
+const usual=((minutes(end)-minutes(start))%DAY+DAY)%DAY;
 const kind=source==='self'?'public':'kma';
-const row={model:entry.model,grid:entry.grid,member:entry.member,product:entry.product,id:entry.id,kma:entry.kma,status:source==='kma'?entry.status:undefined,cycle,leads,source,start:from,end:to,measured:Boolean(real),
+const row={model:entry.model,grid:entry.grid,member:entry.member,product:entry.product,id:entry.id,kma:entry.kma,status:source==='kma'?entry.status:undefined,cycle,leads,source,start:from,end:to,usual,measured:Boolean(real),
 firstCheck:checks.first||kind,lastCheck:checks.last||kind,after:checks.after==='kma'?entry.status:undefined};
 // KMA 런 뒤에만 보이는 런은 그 KMA 런의 예상 끝보다 일찍 시작하지 않는다.
 const before=row.after&&rows.find(other=>other.model===row.model&&other.cycle===cycle&&other.source==='kma');
@@ -289,7 +292,7 @@ return uploaded.then(value=>value===null?null:Number.isFinite(gate)?Math.max(val
 }
 
 // 진행 중인 런이 어디까지 왔는지: 자체 생산 런은 R2에 올라온 가장 먼 리드,
-// KMA 런은 생산 쪽이 기록한 KMA의 가장 먼 리드(리드 12시간마다, KIM LDAPS는 6시간마다 확인).
+// KMA 런은 생산 쪽이 기록한 KMA의 가장 먼 리드(KMA가 그리는 리드마다 확인).
 function leadProgress(run,ctx){
 const [first,last]=leadRange(run.leads);
 if(run.source==='self'){
@@ -319,9 +322,10 @@ const duration=run.endMs-run.startMs;
 const estimate={...run,showStart:run.startMs,showEnd:run.endMs,realStart:false,realEnd:false};
 if(run.cycleMs>now) return {...estimate,state:'next'};
 // 끝난 지 오래된 KMA 런은 생산 쪽 기록이 있을 때만 확인한다(없으면 차트 이미지를 불러와야 한다).
-// 시작까지 먼 런은 확인하지 않는다.
+// 시작까지 먼 KMA 런도 마찬가지다. 자체 생산 런은 이미 가진 목록을 보는 것이라 언제나 확인한다
+// (12-29: 이틀 동안 늦게 받던 ECMWF 0.1도가 제시간에 나오자, 예상 1시간 전까지 나온 것을 보지 않았다).
 if(run.source!=='self' && !ctx.releases && run.endMs<now-LATE_WINDOW*MINUTE) return {...estimate,state:'done'};
-if(now<run.startMs-HOUR_MS) return {...estimate,state:'next'};
+if(run.source!=='self' && !ctx.releases && now<run.startMs-HOUR_MS) return {...estimate,state:'next'};
 const [first,last]=leadRange(run.leads);
 const finished=await leadExists(run,last,run.lastCheck,ctx);
 if(finished===true){
@@ -333,7 +337,8 @@ if(started===true){
 const start=await leadTime(run,first,ctx);
 const showStart=start??run.startMs;
 // 늦게 시작하면 종료도 늦추지만, 일찍 시작해도 종료를 예상보다 당기지는 않는다.
-let showEnd=Math.max(run.endMs,showStart+duration);
+// 예상보다 1시간 넘게 일찍 시작했으면 그 예상이 틀린 날이므로, 실제 시작에 걸리는 시간을 더한다.
+let showEnd=start && run.startMs-start>HOUR_MS?start+Math.max(duration,run.usual*MINUTE):Math.max(run.endMs,showStart+duration);
 let state=now>showEnd?'late':'live';
 const progress=leadProgress(run,ctx);
 if(state==='late' && Number.isFinite(progress) && progress>first){
@@ -765,7 +770,8 @@ finally{busy=false;}
 if(dialog.open) render();
 }
 
-const timer=setInterval(()=>{if(dialog.open){render();refresh();}},60000);
+// 일기도 목록이 새 그림을 확인하는 간격과 같다(12-29: 1분마다 확인해 그림보다 늦게 떴다).
+const timer=setInterval(()=>{if(dialog.open){render();refresh();}},REFRESH_MS);
 // 시계는 초가 바뀌는 순간에 맞춰 글자만 바꾼다.
 let clockTimer=0;
 const tick=()=>{
