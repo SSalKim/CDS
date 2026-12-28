@@ -354,6 +354,23 @@ async function main(){
   assert.deepEqual([...gridStore.resolveKoreaHires(at('2026122418',24))],[gridUrl('ecmwf01','ecmw1','hkor',24,'2026122418')]);
   assert.deepEqual([...gridStore.resolveUrls(selection('gfs','2026122418',24,'gph500','hkor'))],[],'Another model never uses an ECMWF name');
 
+  // 2026122812 사이클부터 UKMO 파일 이름의 앞부분은 ukum이다. 폴더는 ukmo 그대로다.
+  now.value=Date.parse('2026-12-29T01:00:00Z');
+  const ukum=server();
+  ukum.put(`manifest/runs/ukmo/2026122806.${REV_A}.json`,fragment('ukmo','2026122806',[gridChart('ukmo','hkor',24,'2026122806')],[24]));
+  ukum.put(`manifest/runs/ukmo/2026122818.${REV_A}.json`,fragment('ukmo','2026122818',[gridChart('ukum','hkor',24,'2026122818'),
+    gridChart('ukum','asia',24,'2026122818')],[24]));
+  ukum.put(`manifest/runs/gfs/2026122818.${REV_A}.json`,fragment('gfs','2026122818',[gridChart('ukum','hkor',24,'2026122818')],[24]));
+  ukum.index({'ukmo/2026122806':{rev:REV_A,count:1},'ukmo/2026122818':{rev:REV_A,count:2},'gfs/2026122818':{rev:REV_A,count:1}},
+    '2026-12-29T01:00:00Z',{ukmo:{published:true},gfs:{published:true}});
+  const ukumStore=api.createStore({fetchImpl:ukum.fetch,r2Base:BASE});
+  await ukumStore.load();
+  const ukumAt=(model,cycle,domain='hkor')=>[...ukumStore.resolveUrls(selection(model,cycle,24,'gph500',domain))];
+  assert.deepEqual(ukumAt('ukmo','2026122806'),[gridUrl('ukmo','ukmo','hkor',24,'2026122806')]);
+  assert.deepEqual(ukumAt('ukmo','2026122818'),[gridUrl('ukmo','ukum','hkor',24,'2026122818')]);
+  assert.deepEqual(ukumAt('ukmo','2026122818','asia'),[gridUrl('ukmo','ukum','asia',24,'2026122818')]);
+  assert.deepEqual(ukumAt('gfs','2026122818'),[],'Another model never uses the UKUM name');
+
   // 버킷에서 이미 만료된 조각은 새 페이지에서도 그 런만 숨긴다.
   const expired=server();
   expired.put(`manifest/runs/gfs/2026111900.${REV_A}.json`,fragment('gfs','2026111900',[[24,'hkor','gph500','FileA']]));
