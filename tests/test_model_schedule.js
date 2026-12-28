@@ -160,7 +160,7 @@ assert.match(schedule.runText(dress(find(runs,'GFS',18,'000~360'),{state:'due',p
   assert.deepEqual([state('ICON',12).state,state('ICON',12).realEnd],['done',true]);
   assert.deepEqual([state('ECMWF',6,'0.1°').state,state('ECMWF',6,'0.1°').realStart],['done',true]);
   assert.equal(state('ECMWF',6,'0.25°').state,'late');                                 // due 12:50, nothing there
-  assert.equal(state('WN3',12).state,'next');
+  assert.equal(state('WN3',12).state,'done');                                           // out hours before its estimate: shown all the same (12-29)
   // AIGFS 12Z has nothing: due from its expected start, late after ten minutes.
   const aigfs=find(schedule.windows(),'AIGFS',12,'000~360').start*MIN+Date.UTC(2026,11,23);
   for(const [minute,expected] of [[-1,'next'],[0,'due'],[10,'due'],[11,'late']]){
@@ -185,5 +185,24 @@ assert.match(schedule.runText(dress(find(runs,'GFS',18,'000~360'),{state:'due',p
   Object.assign(times,{'2026122212':{first:'2026-12-22T23:00:00Z',last:'2026-12-22T23:30:00Z'},
     '2026122312':{first:'2026-12-23T20:07:10Z',last:'2026-12-23T20:13:40Z'},'2026122412':{first:'2026-12-24T20:31:00Z',last:'2026-12-24T20:37:00Z'}});
   assert.equal(window(),'20:20,20:25,true');
+
+  // 12-29 03:12 KST: ECMWF 0.1 degree 12Z came on time (18:09Z) after two days of 21:40Z. What is out
+  // shows although the start is hours away, and the end follows from the real start.
+  delete context.CDSPublicCharts.clockNow;
+  schedule.setMeasured(null);
+  const early=Date.UTC(2026,11,28,12);
+  let fineLeads=[0,3,6];
+  context.CDSPublicCharts.resolveKoreaHires=({runUTC,forecastHour})=>runUTC.getTime()===early&&fineLeads.includes(forecastHour)?['https://r2/early/'+forecastHour]:[];
+  context.CDSPublicCharts.readyHours=()=>[];
+  context.fetch=async(url,{method}={})=>method==='HEAD'?{ok:true,headers:{get:()=>new Date(Date.UTC(2026,11,28,18,9)).toUTCString()}}:
+    url.endsWith('schedule.json')?{ok:true,json:async()=>({schema:1,generated_at:'2026-12-28T18:00:00Z',windows:{'ecmwf01|12|000~360|self':{start:'21:40',end:'21:40',samples:1}}})}:{ok:false};
+  const fineRun=async()=>(await schedule.resolveStates(Date.UTC(2026,11,28,18,16))).states.find(item=>item.grid==='0.1°'&&item.cycleMs===early);
+  let shown=await fineRun();
+  assert.deepEqual([shown.state,shown.progress,shown.realStart],['live',6,true]);
+  assert.equal(shown.showEnd,Date.UTC(2026,11,28,19,39));                                // 18:09 + the built-in 90 minutes
+  fineLeads=[];
+  shown=await fineRun();
+  assert.deepEqual([shown.state,schedule.leadText({run:shown,reached:null,to:360})],['next','+000/360h']);
+  schedule.setMeasured(null);
   console.log('model schedule ok');
 })().catch(error=>{console.error(error);process.exit(1);});
