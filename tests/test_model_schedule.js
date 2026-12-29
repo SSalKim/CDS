@@ -272,10 +272,10 @@ assert.match(schedule.runText(dress(find(runs,'GFS',18,'000~360'),{state:'due',p
   look=await kma();
   assert.ok(look.urls.length>0);
 
-  // AIFS-ENS has a list of its own, right below WN3: start = the pack of its first map, end = when the list says complete.
+  // AIFS_ENS has a list of its own, right below WN3: start = the pack of its first map, end = when the list says complete.
   const order=Array.from(schedule.SCHEDULE,item=>item.model);
-  assert.equal(order[order.indexOf('WN3')+1],'AIFS-ENS');
-  assert.equal(names().includes('AIFS-ENS'),true);                                      // no sign-in needed
+  assert.equal(order[order.indexOf('WN3')+1],'AIFS_ENS');
+  assert.equal(names().includes('AIFS_ENS'),true);                                      // no sign-in needed
   let listed=null,maps=[];
   const at30=Date.UTC(2026,11,29);
   context.CDSPublicCharts={getPrivateState:()=>'off',getSource:()=>'r2',getR2Base:()=>'https://r2/',load:async()=>({ok:true}),resolveKoreaHires:()=>[],
@@ -285,7 +285,7 @@ assert.match(schedule.runText(dress(find(runs,'GFS',18,'000~360'),{state:'due',p
     packedImage:url=>({url:url+'.bin'})};
   const heads=[],uploaded={'https://r2/ens/2026-12-29T00/0.bin':'Tue, 29 Dec 2026 07:07:14 GMT','https://r2/ens/2026-12-28T00/0.bin':'Mon, 28 Dec 2026 06:51:00 GMT'};
   context.fetch=async(url,{method}={})=>{if(method==='HEAD') heads.push(url);return uploaded[url]?{ok:true,headers:{get:()=>uploaded[url]}}:{ok:false};};
-  const ens=async(hour,minute)=>(await schedule.resolveStates(at30+(hour*60+minute)*MIN)).states.find(item=>item.model==='AIFS-ENS'&&item.cycleMs===at30);
+  const ens=async(hour,minute)=>(await schedule.resolveStates(at30+(hour*60+minute)*MIN)).states.find(item=>item.model==='AIFS_ENS'&&item.cycleMs===at30);
   assert.equal((await ens(8,0)).state,'done');                                          // the list cannot be read: only the estimate, never 'late'
   listed={};
   assert.deepEqual([(await ens(6,49)).state,(await ens(6,55)).state,(await ens(7,1)).state],['next','due','late']);
@@ -298,14 +298,14 @@ assert.match(schedule.runText(dress(find(runs,'GFS',18,'000~360'),{state:'due',p
   assert.deepEqual([ensemble.state,ensemble.progress,ensemble.realEnd],['live',360,false]);
   assert.equal((await ens(7,30)).state,'late');                                         // nothing new for ten minutes
   listed=listAt(true,'2026-12-29T07:18:07+00:00');
-  assert.match(schedule.runText(await ens(7,30),'KST'),/^AIFS-ENS 00Z · \+000~360h · 자체생산 · 실제 16:07 시작 → 16:18 완료 \(KST\)$/);
+  assert.match(schedule.runText(await ens(7,30),'KST'),/^AIFS_ENS 00Z · \+000~360h · 자체생산 · 실제 16:07 시작 → 16:18 완료 \(KST\)$/);
   assert.deepEqual([...new Set(heads)].length,heads.length,'an upload time is asked once');
   // Its estimate: the median of its own last two days.
   context.CDSPublicCharts.clockNow=()=>at30+8*60*MIN;
   Object.assign(listed,{'2026122800':{complete:true,updatedAt:'2026-12-28T07:01:00+00:00'}});
   await ens(8,0);
-  const own=find(schedule.windows(),'AIFS-ENS',0,'000~360');
+  const own=find(schedule.windows(),'AIFS_ENS',0,'000~360');
   assert.deepEqual([clock(own.start),clock(own.end),own.measured],['07:00','07:10',true]);
-  assert.equal(find(schedule.windows(),'AIFS-ENS',12,'000~360').measured,false);
+  assert.equal(find(schedule.windows(),'AIFS_ENS',12,'000~360').measured,false);
   console.log('model schedule ok');
 })().catch(error=>{console.error(error);process.exit(1);});
