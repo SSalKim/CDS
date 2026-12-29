@@ -46,6 +46,8 @@ const SCHEDULE=[
 [12,'000~180','self','14:45','15:35'],[18,'000~120','self','20:45','21:15']]},
 // WeatherNext 3은 로그인이 확인된 사람에게만 보인다(private-access.js). 시각도 비공개 서버의 목록에서 읽는다(memberTime).
 {model:'WN3',id:'weathernext',member:true,runs:[[0,'006~240','self','08:05','08:15'],[12,'006~240','self','20:05','20:15']]},
+// AIFS-ENS(앙상블 메뉴)는 따로 생산하고 목록도 따로라 생산 쪽 실측 기록에 없다. 시각은 그 목록에서 읽는다(ensembleTime).
+{model:'AIFS-ENS',id:'aifs_ens',ensemble:true,runs:[[0,'000~360','self','06:50','07:05'],[12,'000~360','self','18:50','19:05']]},
 {model:'KIM_RDAPS',status:'kim_rdps',kma:['KIMR1','kim_rdps_erly_asia_gph500_s{fh}_{run}.png',3],runs:[
 [0,'000~120','kma','03:55','05:30'],[6,'000~072','kma','09:45','10:50'],
 [12,'000~120','kma','15:50','17:20'],[18,'000~072','kma','21:45','22:40']]},
@@ -100,14 +102,35 @@ function memberTime(cycleMs,kind){
 return Date.parse(global.CDSPublicCharts?.getPrivateTimes?.()?.[cycleText(cycleMs)]?.[kind]||'');
 }
 
-// 생산 쪽 기록과 같은 방법의 예상: 최근 2일 사이클의 시작·끝 중앙값, 5분 단위 올림.
-function memberWindow(cycle){
-if(!memberReady()) return null;
+// AIFS-ENS의 시각. 시작은 첫 예측시간 그림의 업로드 시각, 끝은 목록이 '다 나왔다'고 한 시각이다.
+// 지도가 먼저, 지점 그림(EPSgram)이 마지막에 나오므로 +360h 지도가 나왔어도 끝난 것이 아니다.
+const ENSEMBLE_CHART={category:'stdv',id:'h500'};
+// '2026122900' -> {complete, updatedAt, first}. 목록을 아직 못 읽었으면 null.
+let ensembleRuns=null;
+async function loadEnsembleRuns(){
+const store=global.CDSPublicCharts;
+const runs=await store?.readEnsembleRuns?.();
+if(!runs) return null;
+await Promise.all(Object.entries(runs).map(async([cycle,run])=>{
+const runUTC=new Date(Date.UTC(+cycle.slice(0,4),cycle.slice(4,6)-1,+cycle.slice(6,8),+cycle.slice(8,10)));
+const url=store.resolveUrls({modelId:'aifs_ens',product:ENSEMBLE_CHART,runUTC,forecastHour:0})[0];
+run.first=url?await uploadTime(store.packedImage?.(url)?.url||url):null;
+}));
+return runs;
+}
+function ensembleTime(cycleMs,kind){
+const run=ensembleRuns?.[cycleText(cycleMs)];
+if(kind==='first') return run?.first??NaN;
+return run?.complete?Date.parse(run.updatedAt||''):NaN;
+}
+
+// 생산 쪽 기록과 같은 방법의 예상: 최근 2일 사이클의 시작·끝 중앙값, 5분 단위 올림. 목록에서 시각을 읽는 모델용이다.
+function listedWindow(cycle,time){
 const lags={first:[],last:[]};
 const latest=Math.floor(nowMs()/HOUR_MS)*HOUR_MS;
 for(let cycleMs=latest;cycleMs>=latest-2*DAY*MINUTE;cycleMs-=HOUR_MS){
 if(new Date(cycleMs).getUTCHours()!==cycle) continue;
-const first=memberTime(cycleMs,'first'),last=memberTime(cycleMs,'last');
+const first=time(cycleMs,'first'),last=time(cycleMs,'last');
 if(!Number.isFinite(first) || !Number.isFinite(last)) continue;
 lags.first.push((first-cycleMs)/MINUTE);
 lags.last.push((last-cycleMs)/MINUTE);
@@ -129,13 +152,13 @@ start:hour*60+entry.hourly.start,end:hour*60+entry.hourly.end,hourly:true});
 continue;
 }
 for(const [cycle,leads,source,start,end,checks={}] of entry.runs){
-const real=entry.member?memberWindow(cycle):measuredWindow(source==='kma'?entry.status:entry.record||entry.id,cycle,leads,source);
+const real=entry.member?memberReady()&&listedWindow(cycle,memberTime):entry.ensemble?listedWindow(cycle,ensembleTime):measuredWindow(source==='kma'?entry.status:entry.record||entry.id,cycle,leads,source);
 let from=minutes(real?real[0]:start),to=minutes(real?real[1]:end);
 if(to<from) to+=DAY;
 // 기본값에서 걸리는 시간. 실측 예상이 크게 빗나간 날에 쓴다.
 const usual=((minutes(end)-minutes(start))%DAY+DAY)%DAY;
 const kind=source==='self'?'public':'kma';
-const row={model:entry.model,grid:entry.grid,member:entry.member,product:entry.product,id:entry.id,kma:entry.kma,status:source==='kma'?entry.status:undefined,cycle,leads,source,start:from,end:to,usual,measured:Boolean(real),
+const row={model:entry.model,grid:entry.grid,member:entry.member,ensemble:entry.ensemble,product:entry.product,id:entry.id,kma:entry.kma,status:source==='kma'?entry.status:undefined,cycle,leads,source,start:from,end:to,usual,measured:Boolean(real),
 firstCheck:checks.first||kind,lastCheck:checks.last||kind,after:checks.after==='kma'?entry.status:undefined};
 // KMA 런 뒤에만 보이는 런은 그 KMA 런의 예상 끝보다 일찍 시작하지 않는다.
 const before=row.after&&rows.find(other=>other.model===row.model&&other.cycle===cycle&&other.source==='kma');
@@ -354,6 +377,7 @@ return merged;
 const FINE_HOURS=Array.from({length:121},(_,index)=>index*3).filter(hour=>hour<=84 || hour===90 || hour%12===0);
 function publicHours(run,ctx){
 const store=global.CDSPublicCharts;
+if(run.ensemble) return ensembleRuns&&store.readyHours({modelId:run.id,product:ENSEMBLE_CHART,runUTC:new Date(run.cycleMs)});
 if(!(run.member?memberReady():ctx.publicFresh) || !store?.readyHours || !run.id) return null;
 const runUTC=new Date(run.cycleMs);
 if(run.product) return FINE_HOURS.filter(forecastHour=>store.resolveKoreaHires({modelId:run.id,product:run.product,runUTC,forecastHour}).length);
@@ -363,6 +387,7 @@ return store.readyHours({modelId:run.id,product:PRODUCT,runUTC});
 // true / false, 알 수 없으면 null(새 R2 스냅숏이 없거나 KMA가 응답하지 않을 때).
 function leadExists(run,hour,kind,ctx){
 if(kind==='public'){
+if(run.ensemble && hour===leadRange(run.leads)[1]) return Promise.resolve(ensembleRuns&&!!ensembleRuns[cycleText(run.cycleMs)]?.complete);
 const hours=publicHours(run,ctx);
 return Promise.resolve(hours&&hours.includes(hour));
 }
@@ -383,6 +408,12 @@ return Promise.resolve(Number.isFinite(value)?value:null);
 if(run.member){
 const [first,last]=leadRange(run.leads);
 const value=hour===first?memberTime(run.cycleMs,'first'):hour===last?memberTime(run.cycleMs,'last'):NaN;
+return Promise.resolve(Number.isFinite(value)?value:null);
+}
+if(run.ensemble){
+// 첫 그림 뒤로는 목록을 마지막으로 올린 시각이 가장 먼 그림의 시각이다.
+const listed=ensembleRuns?.[cycleText(run.cycleMs)];
+const value=hour===leadRange(run.leads)[0]?listed?.first:Date.parse(listed?.updatedAt||'');
 return Promise.resolve(Number.isFinite(value)?value:null);
 }
 const store=global.CDSPublicCharts;
@@ -471,18 +502,19 @@ return {...estimate,state:now<run.startMs?'next':now<run.endMs?'live':'done'};
 async function resolveStates(now,onProgress=()=>{},known=null){
 const store=global.CDSPublicCharts;
 const ctx=known||{publicFresh:false,releases:null};
-let done=0,total=3+occurrences(now).length;
+let done=0,total=4+occurrences(now).length;
 const step=promise=>promise.finally(()=>onProgress(++done,total));
 if(!known){
-const [loaded,releases,schedule]=await Promise.all([step(Promise.resolve(store?.load?.()).catch(()=>null)),
-step(loadReleases(now)),step(loadSchedule(now))]);
+const [loaded,releases,schedule,ensemble]=await Promise.all([step(Promise.resolve(store?.load?.()).catch(()=>null)),
+step(loadReleases(now)),step(loadSchedule(now)),step(loadEnsembleRuns().catch(()=>null))]);
 setMeasured(schedule);
+ensembleRuns=ensemble;
 ctx.publicFresh=loaded?.ok===true && store.getSource?.()==='r2';
 ctx.releases=releases;
 }
 const cycles=columnCycles(now);
 const runs=occurrences(now,cycles);
-total=3+runs.length;
+total=4+runs.length;
 const states=await Promise.all(runs.map(run=>step(resolveRun(run,now,ctx)
 .catch(()=>({...run,showStart:run.startMs,showEnd:run.endMs,state:run.endMs<now?'done':'next'})))));
 return {cycles,states:followKma(states,now),ctx};
