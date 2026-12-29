@@ -21,7 +21,7 @@ const REGIONS=[
 // ECMWF 한반도는 0.1도(00/12Z 0~360h, 06/18Z 0~144h)와 06/18Z 0.25도를 함께 만든다.
 const DAILY={
   kim_gdps:{asia:[0,0],hkor:[0,0]},ukmo:{asia:[4,48],hkor:[4,48]},ecmwf:{asia:[20,70],hkor:[106,140]},
-  aifs:{asia:[78,78],hkor:[78,78]},gfs:{asia:[106,106],hkor:[106,106]},aigfs:{asia:[78,78],hkor:[78,78]},
+  aifs:{asia:[106,106],hkor:[106,106]},gfs:{asia:[106,106],hkor:[106,106]},aigfs:{asia:[106,106],hkor:[106,106]},
   cmc:{asia:[86,0],hkor:[86,0]},icon:{asia:[76,66],hkor:[76,66]}
 };
 // UKUM 00/12Z 한반도 강수는 겨울철(10~4월)에만 합성도로 다시 만든다.

@@ -33,6 +33,8 @@ const STACKABLE_CUTOVER='2026120518';
 const STACKED_SUFFIX='#stack3';
 // 이 사이클부터 GFS/AIFS/AIGFS는 360 h까지 돌고, ECMWF 00/12Z는 KMA 이미지(240 h까지)를 360 h까지 이어 간다.
 const EXTENSION_CUTOVER='2026112212';
+// AIFS·AIGFS 3시간 간격(84 h까지)의 첫 사이클. models.js의 AI_3H_START, 생산의 policy.AI_3H_CUTOVER와 같다.
+const AI_3H_CUTOVER='2026122912';
 // 이 사이클부터 ECMWF 00/12Z 한반도는 KMA가 내는 0~240 h도 0.1도로 직접 만든다.
 const KOREA_HIRES_CUTOVER='2026122212';
 // 06/18Z 한반도 0.1도는 0.25도 차트(ecmwf)와 따로 생산 쪽 모델 'ecmwf01'로 오고, 뷰어에서는 ECMWF의 고해상도로 쓴다.
@@ -195,7 +197,8 @@ model===FINE_MODEL?144:model==='ecmwf'?([0,12].includes(runUTC?.getUTCHours?.())
 model==='icon'?([6,18].includes(runUTC?.getUTCHours?.())?120:180):
 ['gfs','aifs','aigfs'].includes(model)&&extended?360:240;
 if(!Number.isInteger(hour) || hour<0 || hour>maximum) return false;
-if(hour<=84) return hour%(['aifs','aigfs','weathernext'].includes(model)?6:3)===0;
+const sixHourly=model==='weathernext' || (['aifs','aigfs'].includes(model) && cycleFromDate(runUTC)<AI_3H_CUTOVER);
+if(hour<=84) return hour%(sixHourly?6:3)===0;
 return hour===90 || hour===96 || (hour>=108 && hour%12===0);
 }
 
