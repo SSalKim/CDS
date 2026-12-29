@@ -228,7 +228,7 @@ return productSupportsModel(product,modelId) || suppressAnalysisObservationUnsup
 function getTemporaryProductNote(product,modelId=currentModel){
 if(typeof CDSPublicCharts==='undefined' || !productSupportsModel(product,modelId) ||
 !CDSPublicCharts.isTemporaryProduct(modelId,product,getSelectedUTCDate())) return '';
-return `자체 생산 자료입니다. 자료시각부터 ${modelId==='weathernext'?'7일':'48시간'}까지만 볼 수 있습니다.`;
+return `자체 생산 자료입니다. 자료시각부터 ${{weathernext:'7일',aifs_ens:'3일'}[modelId] || '48시간'}까지만 볼 수 있습니다.`;
 }
 
 // 분류는 현재 모델이 지원하는 산출물이 모두 곧 사라질 때만 같은 색으로 표시한다.

@@ -709,7 +709,7 @@ return section;
 function productUsesForecastHourForModel(product,modelId,runUTC=getSelectedUTCDate()){
 
 if(typeof CDSPublicCharts!=='undefined' && CDSPublicCharts.usesSource(modelId,runUTC)){
-return CDSPublicCharts.supportsProduct(modelId,product);
+return CDSPublicCharts.usesForecastHour(modelId,product);
 }
 
 let pattern=product?.patternByModel?.[modelId];

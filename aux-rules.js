@@ -559,6 +559,15 @@ excludeStations(
 );
 
 
+// 자체 생산 EPSgram(AIFS-ENS)은 기상청 지점 58곳에만 있다.
+['srf3','mrf6','lrf6'].forEach(id=>excludeStations(
+  AUX_USAGE_RULES.ensemble[id],
+  ['aifs_ens'],
+  ['47110','47113','47122','47551','47230','47092','47118','47595','47674','47128','47605','47701','47158','47163','47167','47175',
+   '47710','47142','47139','47096','47151','47153','47161','47182']
+));
+
+
 /* app.js가 안전하게 찾을 수 있도록 보조 규칙을 공개 */
 if(typeof window!=='undefined'){
   window.AUX_SELECTORS=AUX_SELECTORS;
