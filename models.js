@@ -13,6 +13,8 @@ const HALF_HOURLY_MODEL_CYCLES=[
 // AIFS·AIGFS 일기도가 84 h까지 3시간 간격이 되는 첫 사이클(생산 저장소의 policy.AI_3H_CUTOVER와 같아야 한다).
 // public-charts.js의 AI_3H_CUTOVER도 함께 바꾼다.
 const AI_3H_START="2026-12-29T06:00:00Z";
+// WeatherNext 3은 이 사이클부터 6~84 h가 3시간 간격이다(생산의 policy.WN3_3H_CUTOVER, public-charts.js의 WN3_3H_CUTOVER와 같다).
+const WN3_3H_START="2026-12-29T12:00:00Z";
 
 const MODELS={
 
@@ -58,9 +60,11 @@ name:"Google DeepMind (WeatherNext3 Mean)",
 timelineName:"WN3",
 source:"public_charts",
 cycles:[0,12],
-forecastRules:[{cycles:[0,12],max:240}],
+forecastRules:[{cycles:[0,12],from:WN3_3H_START,max:240,stepSchemeKey:"0,12_3h"},{cycles:[0,12],max:240}],
 stepSchemeByCycleGroup:{"0,12":[
 {start:6,end:96,step:6},{start:108,end:240,step:12}
+],"0,12_3h":[
+{start:6,end:84,step:3},{start:90,end:96,step:6},{start:108,end:240,step:12}
 ]}
 },
 
