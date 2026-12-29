@@ -526,6 +526,26 @@ test('value table: blank without data, a dash only for no rain or snow at all an
   assert.match(cell(wind,series([0.2,null,0.4]),1),/^<span class="mg-between">- 0\.3</);
 });
 
+test('wind barbs of every row stand at the same hours',()=>{
+  assert.deepEqual([20,8,7.3,4,2,1].map(width=>core.barbStep(width,17)),[1,3,3,6,12,24]);
+  const page=fs.readFileSync(path.join(__dirname,'..','meteogram.js'),'utf8');
+  const source=page.slice(page.indexOf('function barbPanelSvg('),page.indexOf('function panelSvg('));
+  const start=core.cycleTime('2026122900'),hours=(from,every)=>Array.from({length:Math.ceil((73-from)/every)},(_,k)=>start+(from+k*every)*core.HOUR_MS);
+  const drawn=(hourWidth,times)=>{
+    const xs=[],frame={start,end:start+72*core.HOUR_MS,left:0,right:0,width:72*hourWidth,x:time=>(time-start)/core.HOUR_MS*hourWidth};
+    new Function('C','HOUR','BARB_HOUR_MIN','hasData','panelTitle','verticalGrid','windAt','barbSvg','escapeHtml','panelFit',source+'\nreturn barbPanelSvg;')(
+      core,core.HOUR_MS,11,()=>true,()=>'',()=>'',()=>({speed:3,direction:90}),x=>{xs.push(Math.round(x/hourWidth));return '';},String,()=>'')(
+      {id:'wind10',title:''},[{role:'current',times,info:{short:'',color:''}}],frame,false);
+    return xs;
+  };
+  // Hourly observations that begin at 01 UTC, a 3-hourly and a 6-hourly model.
+  const [obs,three,six]=[hours(1,1),hours(0,3),hours(0,6)].map(times=>drawn(7.3,times));
+  assert.deepEqual(obs,three);
+  assert.ok(obs.length>15 && obs.every(hour=>hour%3===0));
+  assert.deepEqual(six,obs.filter(hour=>hour%6===0));
+  assert.equal(drawn(12,hours(1,1)).length,71);  // one barb per hour where an hour is wide enough
+});
+
 test('value table: time, note and units in the head',()=>{
   const page=fs.readFileSync(path.join(__dirname,'..','meteogram.js'),'utf8');
   const tip=page.slice(page.indexOf('function showTooltip'),page.indexOf('function hideTooltip'));

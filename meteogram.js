@@ -1207,18 +1207,16 @@ out+=`<g clip-path="url(#mgClip-${element.id})">`;
 // 바람깃 사이 최소 간격. 1시간 폭이 BARB_HOUR_MIN px 이상이면(5일 예보를 FHD 화면에서, 12-22 사용자) 깃을 그 폭에 맞춰 줄이고 1시간마다 그린다.
 const gap=compact?15:17,hourWidth=frame.x(frame.start+HOUR)-frame.x(frame.start);
 const hourly=hourWidth>=BARB_HOUR_MIN && hourWidth<gap;
-const spacing=hourly?hourWidth*0.99:gap,size=hourly?hourWidth/gap:1;
+const step=(hourly?1:C.barbStep(hourWidth,gap))*HOUR,size=hourly?hourWidth/gap:1;
 rows.forEach((s,row)=>{
 const rowY=top+rowHeight/2+row*rowHeight;
-let lastX=-Infinity;
 s.times.forEach((time,k)=>{
-if(time<frame.start || time>frame.end) return;
+if(time<frame.start || time>frame.end || time%step) return;
 const wind=windAt(s,element,k);
 if(wind.speed===null) return;
 const x=frame.x(time);
 // 가장자리에서 바람깃이 잘리지 않게 양 끝 10 px 안쪽만 그린다.
-if(x<frame.left+10 || x>right-10 || x-lastX<spacing) return;
-lastX=x;
+if(x<frame.left+10 || x>right-10) return;
 out+=barbSvg(x,rowY,wind.speed*1.943844,wind.direction,s.info.color,size);
 });
 });
