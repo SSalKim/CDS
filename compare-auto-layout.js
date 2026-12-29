@@ -201,7 +201,7 @@ root.querySelectorAll(':scope > .compare-row-break').forEach(el=>el.remove());
 root.querySelectorAll(':scope > .compare-image-item').forEach(item=>{
 item.style.removeProperty('width');item.style.removeProperty('height');item.style.removeProperty('order');
 item.classList.remove('justified-placeholder');
-item.querySelectorAll('img').forEach(img=>{img.style.removeProperty('width');img.style.removeProperty('height');});
+item.querySelectorAll('img').forEach(img=>{img.style.removeProperty('width');img.style.removeProperty('height');img.style.removeProperty('filter');});
 });
 }
 
@@ -234,20 +234,47 @@ let maxHeight=Math.max(...measured.filter(info=>!info.placeholder).map(info=>inf
 return measured.map(info=>info.placeholder?{...info,aspect,maxHeight}:info);
 }
 
-// 높이가 1~2px만 다른 그림(기상청 714, 자체 생산 715 등)은 같은 높이로 본다. 낮은 쪽에 맞춰 0.1% 줄이면
-// 글자와 선이 다시 계산돼 그 그림만 흐려진다. 원본 크기로 보일 때는 apply가 각자 제 크기 그대로 둔다.
-const SAME_HEIGHT=2;
+// 높이가 조금만 다른 그림(기상청 KIM 661과 ECMWF 652, 714와 자체 생산 715 등)은 같은 높이로 본다. 낮은 쪽에
+// 맞춰 1%만 줄여도 글자와 선이 다시 계산돼 그 그림만 흐려진다. 원본 크기로 보일 때는 각자 제 크기 그대로 두고,
+// 줄일 때는 같은 비율로 줄인다. 가장 높은 그림이 더 쓰는 높이(over)는 배치를 고를 때 미리 뺀다.
+const SAME_HEIGHT=12;
 function shareHeights(measured){
 let heights=measured.flatMap(info=>(info.images || []).map(img=>img.naturalHeight));
 return measured.map(info=>{
 if(info.placeholder || !info.images?.length) return info;
 let base=img=>Math.min(...heights.filter(height=>height<=img.naturalHeight && img.naturalHeight-height<=SAME_HEIGHT));
+let over=Math.max(...info.images.map(img=>img.naturalHeight-base(img)));
 return {...info,
+over,
+extraH:info.extraH+over,
 aspect:info.images.reduce((sum,img)=>sum+img.naturalWidth/base(img),0),
 maxHeight:Math.min(...info.images.map(base)),
 bases:info.images.map(base)
 };
 });
+}
+
+// 화면 크기: 원본 그대로거나, 같은 비율로 줄여 화소 단위로 맞춘 크기(소수점 크기는 가장자리를 더 흐린다).
+function imageSize(img,base,content){
+let ratio=content/base;
+return Math.abs(content-base)<.01?[img.naturalWidth,img.naturalHeight]:
+[Math.floor(img.naturalWidth*ratio),Math.floor(img.naturalHeight*ratio)];
+}
+
+// 줄여 보이는 그림은 선과 글자가 옅어지므로 약하게 선명 처리한다. 다른 사이트 그림이라 화소를 읽을 수는 없어
+// SVG 필터를 건다(화면 화소에 적용되고 원본·저장 이미지는 그대로다).
+const SHARPEN_ID='cdsChartSharpen';
+const SHARPEN_BELOW=.99;
+const SHARPEN=.18;
+function sharpens(img,width){
+return width*(global.devicePixelRatio || 1)<img.naturalWidth*SHARPEN_BELOW;
+}
+function addSharpenFilter(){
+if(document.getElementById(SHARPEN_ID)) return;
+let side=-SHARPEN,center=1+4*SHARPEN;
+let box=document.createElement('div');
+box.innerHTML=`<svg width="0" height="0" aria-hidden="true" style="position:absolute"><filter id="${SHARPEN_ID}" x="0" y="0" width="1" height="1" color-interpolation-filters="sRGB"><feConvolveMatrix order="3" kernelMatrix="0 ${side} 0 ${side} ${center} ${side} 0 ${side} 0" edgeMode="duplicate" preserveAlpha="true"/></filter></svg>`;
+document.body.append(box.firstChild);
 }
 
 // 상하 맞춤: 고른 줄 나눔 그대로 줄 높이를 늘려 화면 높이를 채운다(원본보다 크게는 안 늘림).
@@ -334,12 +361,12 @@ let info=measured[index];
 let content=row.height;
 item.classList.toggle('justified-placeholder',!!info.placeholder);
 item.style.setProperty('width',(info.aspect*content+info.extraW)+'px','important');
-let sizes=info.images.map((img,i)=>Math.abs(content-info.bases[i])<.01
-?[img.naturalWidth,img.naturalHeight]:[content*img.naturalWidth/info.bases[i],content]);
-item.style.setProperty('height',(Math.max(content,...sizes.map(size=>size[1]))+info.extraH)+'px','important');
+let sizes=info.images.map((img,i)=>imageSize(img,info.bases[i],content));
+item.style.setProperty('height',(Math.max(content,...sizes.map(size=>size[1]))+info.extraH-(info.over || 0))+'px','important');
 info.images.forEach((img,i)=>{
 img.style.setProperty('width',sizes[i][0]+'px','important');
 img.style.setProperty('height',sizes[i][1]+'px','important');
+if(sharpens(img,sizes[i][0])){addSharpenFilter();img.style.setProperty('filter',`url(#${SHARPEN_ID})`);}
 });
 });
 if(rowIndex<result.rows.length-1){
@@ -368,5 +395,5 @@ if(document.readyState==='loading') document.addEventListener('DOMContentLoaded'
 else start();
 }
 
-global.CDSCompareAutoLayout={plan,evaluate,fitPlaceholders,shareHeights,fillHeight,apply,schedule,clear,isEnabled};
+global.CDSCompareAutoLayout={plan,evaluate,fitPlaceholders,shareHeights,imageSize,sharpens,fillHeight,apply,schedule,clear,isEnabled};
 })(typeof window!=='undefined'?window:globalThis);
