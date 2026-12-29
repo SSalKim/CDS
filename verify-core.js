@@ -446,6 +446,14 @@ const last=(days||[]).filter(day=>(day.ranked||[]).length).map(day=>day.date).so
 return filterDays(days,count,last);
 }
 
+/* 하루씩 볼 때 고를 수 있는 초기일 [{date,span}] (이른 순). span은 그날을 볼 때 함께 그리는 기간(30일, 그 앞은 90일)이고,
+   손님을 순위에 넣을지도 그 기간으로 정한다. 그래서 하루 순위가 날짜별 순위 그래프의 점과 늘 같다. */
+function dayChoices(summary,guest){
+const dates=span=>rankedPeriod(withGuest(summary,guest,span).days,span).filter(day=>(day.ranked||[]).length).map(day=>day.date);
+const near=dates(30);
+return [...dates(90).filter(date=>!near.length || date<near[0]).map(date=>({date,span:90})),...near.map(date=>({date,span:30}))];
+}
+
 function filterDays(days,count,endDate){
 const sorted=[...(days||[])].sort((a,b)=>a.date<b.date?-1:1);
 if(!sorted.length) return [];
@@ -580,7 +588,7 @@ guests:summary.guests?{[GUEST]:{leads:part(summary.guests[GUEST].leads)}}:{}};
 }
 
 const api={partsOf,composite,compositeOf,compositeCurve,SONDES,joinStation,standing,TREND_LEADS,dayBias,monthTrend,GUEST,STATION_MIN_EVENTS,withStation,buildStationSample,isUpper,withGuest,guestJoins,guestRankedDays,guestUpperStart,MODEL_ORDER,MODEL_INFO,VARIABLES,STAT_NAMES,modelLabel,orderModels,variableOf,addCells,stat,categorical,higherIsBetter,
-tableKey,dayValues,isRanked,rankValues,rankHistory,winCounts,periodTable,leadCurve,firstRankDate,earlyEnds,filterDays,rankedPeriod,spreadNames,buildSample};
+tableKey,dayValues,isRanked,rankValues,rankHistory,winCounts,periodTable,leadCurve,firstRankDate,earlyEnds,filterDays,rankedPeriod,dayChoices,spreadNames,buildSample};
 
 if(typeof module!=='undefined' && module.exports) module.exports=api;
 else global.VerifyCore=api;

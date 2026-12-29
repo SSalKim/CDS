@@ -75,6 +75,27 @@ test('the period counts back from the last ranked day, not from days still being
   assert.equal(core.rankedPeriod(days.slice(42),7).length,7);
 });
 
+test('one day has the same ranks and scores as its point in the daily rank chart',()=>{
+  const cell=sq=>[10,0,sq,5],date=k=>new Date(Date.UTC(2027,0,1+k)).toISOString().slice(0,10).replace(/-/g,'');
+  // The guest is aloft for the last 30 days only and on the surface every day.
+  const summary={guests:{weathernext:{leads:{}}},days:Array.from({length:40},(_,k)=>({date:date(k),ranked:k<36?['z500','t2m']:[],
+    sums:{z500:{gfs:cell(9),icon:cell(8)},t2m:{gfs:cell(1+k),icon:cell(20)}},
+    guests:{weathernext:{ranked:k<36?(k>=6?['z500','t2m']:['t2m']):[],contingency:{},sums:{...(k>=6?{z500:{gfs:cell(9),icon:cell(8),weathernext:cell(5)}}:{}),
+      t2m:{gfs:cell(1+k),icon:cell(20),weathernext:cell(2)}}}}}))};
+  const choices=core.dayChoices(summary,'weathernext');
+  assert.deepEqual([choices.length,choices[0],choices[5].span,choices[6],choices[35]],
+    [36,{date:date(0),span:90},90,{date:date(6),span:30},{date:date(35),span:30}]);
+  choices.forEach(({date,span})=>['z500','t2m'].forEach(v=>{
+    const metric={v,stat:'rmse'},shown=core.withGuest(summary,'weathernext',span);
+    const point=core.rankHistory(core.rankedPeriod(shown.days,span),metric,true).find(item=>item.date===date);
+    const rows=core.standing(shown.days.filter(day=>day.date===date),metric,true,shown.models).filter(row=>row.rank);
+    assert.deepEqual(Object.fromEntries(rows.map(row=>[row.model,row.rank])),point.ranks);
+    assert.deepEqual(Object.fromEntries(rows.map(row=>[row.model,row.value])),point.values);
+    assert.equal('weathernext' in point.ranks,v==='t2m' || span===30);
+  }));
+  assert.deepEqual(core.dayChoices({days:[]},'weathernext'),[]);
+});
+
 test('sample summary has every metric ranked and leads to each model\'s last lead',()=>{
   const sample=core.buildSample(Date.UTC(2026,11,18));
   assert.equal(sample.days.length,90);
