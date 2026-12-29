@@ -90,3 +90,14 @@ console.log('Compare auto layout: wide-first rows, order kept, portrait rows, no
   const capped=fillHeight(small,plan(small,{width:1900,height:800,gap:2,contain:true}),{height:800,gap:2});
   assert(capped.rows[0].height<=500+1e-6,'Never upscales past the native height');
 }
+
+// 기상청(714)과 자체 생산(715) 그림이 나란히 있어도 둘 다 원본 크기 그대로다(0.1%만 줄여도 흐려진다).
+{
+  const {shareHeights}=context.CDSCompareAutoLayout;
+  const image=(naturalWidth,naturalHeight)=>({aspect:naturalWidth/naturalHeight,maxHeight:naturalHeight,extraW:6,extraH:6,images:[{naturalWidth,naturalHeight}]});
+  const shared=shareHeights([image(893,714),image(893,715),image(902,661)]);
+  assert.deepEqual(Array.from(shared,info=>info.maxHeight),[714,714,661],'Only near-equal heights are shared');
+  const fitted=plan(shared.slice(0,2),{width:1900,height:760,gap:2,contain:true});
+  assert.equal(fitted.rows[0].height,714);
+  assert(shared.slice(0,2).every(info=>Math.abs(info.aspect*714-893)<1e-9),'Both keep their own width');
+}
