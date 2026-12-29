@@ -112,6 +112,11 @@ const settle=()=>new Promise(resolve=>setTimeout(resolve,20));
   objects.set(`ensemble/aifsens/2026122912.${NEXT}.json`,{model:'aifsens',cycle:'2026122912',charts:[...charts,['lrf6','eps',47108,`${DAY}2000-9`]]});
   await store.load();
   assert.deepEqual(plain(store.readyCycles('aifs_ens',product('lrf6'))),['2026122912']);
+  // The timetable: each run's stage, following the index even when the list itself is the same.
+  assert.deepEqual(plain(await store.readEnsembleRuns()),{'2026122912':{complete:true}});
+  clock.value+=61000;
+  objects.set('ensemble/index.json',{cycles:{2026122912:{rev:NEXT,charts:11,complete:false,updated_at:'2026-12-29T19:00:00+00:00'}}});
+  assert.deepEqual(plain(await store.readEnsembleRuns()),{'2026122912':{complete:false,updatedAt:'2026-12-29T19:00:00+00:00'}});
   context.currentMainMenu='forecast';
   assert.equal(evaluate("isModelVisibleInCurrentMenu('aifs_ens')"),false);
   console.log('AIFS-ENS viewer tests passed');

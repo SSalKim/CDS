@@ -339,11 +339,12 @@ const next=new Map();
 await Promise.all(Object.entries(cycles).map(async([cycle,item])=>{
 if(!parseCycle(cycle) || !/^[a-f0-9]{16}$/.test(String(item?.rev))) return;
 const known=ensembleRuns.get(cycle);
-if(known?.rev===item.rev){next.set(cycle,known);return;}
+const stage={complete:item.complete===true,updatedAt:item.updated_at};
+if(known?.rev===item.rev){next.set(cycle,{...known,...stage});return;}
 try{
 const run=await fetchJson(`${r2Origin}ensemble/${ENSEMBLE_FOLDER}/${cycle}.${item.rev}.json`,options);
 if(run?.model!==ENSEMBLE_FOLDER || run.cycle!==cycle || !Array.isArray(run.charts)) throw new Error('Invalid ensemble list');
-next.set(cycle,{rev:item.rev,places:new Map(run.charts.filter(row=>Array.isArray(row) && R2_PACK.test(String(row[3])))
+next.set(cycle,{rev:item.rev,...stage,places:new Map(run.charts.filter(row=>Array.isArray(row) && R2_PACK.test(String(row[3])))
 .map(([kind,variant,place,pack])=>[[kind,variant,place].join('/'),pack]))});
 changed=true;
 }catch(error){
@@ -363,6 +364,13 @@ return changed;
 })();
 try{return await ensemblePending;}
 finally{ensemblePending=null;}
+}
+
+// 시간표용: 메뉴를 열지 않았어도 목록을 읽고, 사이클마다 다 나왔는지와 마지막으로 올린 시각을 준다. 못 읽었으면 null.
+async function readEnsembleRuns(){
+wantEnsemble();
+await loadEnsemble();
+return ensembleStatus==='ready'?Object.fromEntries([...ensembleRuns].map(([cycle,{complete,updatedAt}])=>[cycle,{complete,updatedAt}])):null;
 }
 
 function ensembleUrls({product,runUTC,forecastHour=0,detail}){
@@ -808,7 +816,7 @@ return load();
 }
 
 return {isModel,usesSource,usesForecastHour,ukmoFullCatalog,ukmoCurrent,publicWindowCurrent,publicWindowExpired,isReplacementProduct,supportsReplacement,supportsProduct,ownsProduct,isentropicLevels,supportsZeroAccumulation,hasPublishedCharts,resolveUrls,ecmwfExtension,koreaHiresState,resolveKoreaHires,replacementFallbacks,readyHours,readyCycles,
-isPrivateImageUrl,packedImage,getPrivateState:()=>privateState,getPrivateTimes:()=>privateTimes,
+isPrivateImageUrl,packedImage,readEnsembleRuns,getPrivateState:()=>privateState,getPrivateTimes:()=>privateTimes,
 getPrivateLoginUrl:back=>access.loginUrl(back),isTemporaryProduct,load,startPolling,stopPolling,getRevision:()=>revision,getStatus:modelId=>modelId===ENSEMBLE_MODEL ? (wantEnsemble(),ensembleStatus) : status,getSource:()=>source,getR2Base:()=>r2Origin};
 }
 
