@@ -1009,10 +1009,16 @@ groups.get(key).push({value:station.id,text:`${String(station.stn).padStart(3,'0
 return [...groups].map(([key,options])=>({label:names.has(key)?OFFICES[names.get(key)]||names.get(key):key,options}));
 }
 
+/* 바람깃을 그릴 시간 간격(시간). 자료 시작이 달라도 모든 줄이 같은 시각에 놓이게, 이 간격의 배수인 UTC 시각에만 그린다(12-30 사용자).
+2시간은 3시간 간격 모델과 어긋나므로 쓰지 않는다. */
+function barbStep(hourWidth,gap){
+return [1,3,6,12].find(step=>step*hourWidth>=gap)||24;
+}
+
 const api={GRID_MAGIC,DEM_MAGIC,BOX,FIELDS,DEFAULT_TIE_M,HOUR_MS,relativeHumidity,zoomWindow,panWindow,barsFrom,normalizeOrder,moveInOrder,
 parseGridHeader,parseDemHeader,bisectRight,distanceKm,insideGrid,selectPoint,pointRange,decodePoint,stationHeadPoint,
 demOffset,readInt16,insideBox,windSpeed,windDirection,cycleTime,cycleKey,previousLeads,precipBars,extremeWindows,PERIODS,periodExtremes,ensembleExtremes,leadsAround,mix,leadLabel,LAPSE_RATE,heightCorrection,correctedPair,shiftPeriods,chooseCycle,previousCycles,fromHourZero,
-niceScale,rangeTicks,zoomRange,obsSeries,obsPrecipBins,obsSnowBins,wetBulb,stationPressure,snowWindows,snowDepth,kmaSnowWindow,KMA_SNOW_WINDOW_CUTOVER,accumulate,stationFit,fitWithGuest,encodeGrid,buildSample,SAMPLE_STATIONS,stationGroups};
+niceScale,rangeTicks,zoomRange,obsSeries,obsPrecipBins,obsSnowBins,wetBulb,stationPressure,snowWindows,snowDepth,kmaSnowWindow,KMA_SNOW_WINDOW_CUTOVER,accumulate,stationFit,fitWithGuest,encodeGrid,buildSample,SAMPLE_STATIONS,stationGroups,barbStep};
 
 if(typeof module!=='undefined' && module.exports) module.exports=api;
 else global.MeteogramCore=api;
