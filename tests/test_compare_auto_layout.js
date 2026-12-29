@@ -101,3 +101,21 @@ console.log('Compare auto layout: wide-first rows, order kept, portrait rows, no
   assert.equal(fitted.rows[0].height,714);
   assert(shared.slice(0,2).every(info=>Math.abs(info.aspect*714-893)<1e-9),'Both keep their own width');
 }
+
+// KIM(902x661)과 ECMWF(917x652): 넓은 화면에서는 둘 다 원본 크기, 좁으면 같은 비율로 줄이고 화면을 넘지 않는다.
+{
+  const {shareHeights,imageSize,sharpens}=context.CDSCompareAutoLayout;
+  const image=(naturalWidth,naturalHeight)=>({aspect:naturalWidth/naturalHeight,maxHeight:naturalHeight,extraW:6,extraH:6,images:[{naturalWidth,naturalHeight}]});
+  const pair=shareHeights([image(902,661),image(917,652)]);
+  const size=(info,content)=>Array.from(imageSize(info.images[0],info.bases[0],content));
+  const wide=plan(pair,{width:1895,height:790,gap:2,contain:true}).rows[0].height;
+  assert.deepEqual(pair.map(info=>size(info,wide)),[[902,661],[917,652]]);
+  for(const [width,height] of [[1595,801],[1287,671],[1895,500]]){
+    const result=plan(pair,{width,height,gap:2,contain:true});
+    const rows=result.rows.map(row=>row.indices.map(i=>size(pair[i],row.height)));
+    rows.forEach(row=>assert(row.reduce((sum,[w])=>sum+w+6,0)+2*(row.length-1)<=width));
+    assert(rows.reduce((sum,row)=>sum+Math.max(...row.map(([,h])=>h))+6,0)+2*(rows.length-1)<=height+1e-6);
+    rows.flat().forEach(([w,h],i)=>assert(Math.abs(w/h-pair[i].images[0].naturalWidth/pair[i].images[0].naturalHeight)<.006,'Not stretched'));
+  }
+  assert(!sharpens(pair[0].images[0],902) && sharpens(pair[0].images[0],758));
+}
