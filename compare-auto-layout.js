@@ -234,6 +234,22 @@ let maxHeight=Math.max(...measured.filter(info=>!info.placeholder).map(info=>inf
 return measured.map(info=>info.placeholder?{...info,aspect,maxHeight}:info);
 }
 
+// 높이가 1~2px만 다른 그림(기상청 714, 자체 생산 715 등)은 같은 높이로 본다. 낮은 쪽에 맞춰 0.1% 줄이면
+// 글자와 선이 다시 계산돼 그 그림만 흐려진다. 원본 크기로 보일 때는 apply가 각자 제 크기 그대로 둔다.
+const SAME_HEIGHT=2;
+function shareHeights(measured){
+let heights=measured.flatMap(info=>(info.images || []).map(img=>img.naturalHeight));
+return measured.map(info=>{
+if(info.placeholder || !info.images?.length) return info;
+let base=img=>Math.min(...heights.filter(height=>height<=img.naturalHeight && img.naturalHeight-height<=SAME_HEIGHT));
+return {...info,
+aspect:info.images.reduce((sum,img)=>sum+img.naturalWidth/base(img),0),
+maxHeight:Math.min(...info.images.map(base)),
+bases:info.images.map(base)
+};
+});
+}
+
 // 상하 맞춤: 고른 줄 나눔 그대로 줄 높이를 늘려 화면 높이를 채운다(원본보다 크게는 안 늘림).
 function fillHeight(items,result,{height,gap}){
 let rows=result.rows.map(row=>({
@@ -287,7 +303,7 @@ let height=Math.max(160,(viewer?.clientHeight || global.innerHeight)-viewerPad-G
 // - 좌우: 높이에 막혀 폭이 남으면 같은 줄 나눔으로 폭을 채운다(세로 스크롤).
 // - 상하: 폭에 막혀 아래가 남으면 같은 줄 나눔으로 높이를 채운다(가로 스크롤).
 let axis=(global.CDSViewerFit && global.CDSViewerFit.axis) || 'auto';
-let measured=fitPlaceholders(items.map(measure));
+let measured=fitPlaceholders(shareHeights(items.map(measure)));
 let result=plan(measured,{width,height,gap:GAP,contain:true});
 if(!result) return null;
 if(axis==='width' && result.scale<1){
@@ -318,10 +334,12 @@ let info=measured[index];
 let content=row.height;
 item.classList.toggle('justified-placeholder',!!info.placeholder);
 item.style.setProperty('width',(info.aspect*content+info.extraW)+'px','important');
-item.style.setProperty('height',(content+info.extraH)+'px','important');
-info.images.forEach(img=>{
-img.style.setProperty('height',content+'px','important');
-img.style.setProperty('width',(content*img.naturalWidth/img.naturalHeight)+'px','important');
+let sizes=info.images.map((img,i)=>Math.abs(content-info.bases[i])<.01
+?[img.naturalWidth,img.naturalHeight]:[content*img.naturalWidth/info.bases[i],content]);
+item.style.setProperty('height',(Math.max(content,...sizes.map(size=>size[1]))+info.extraH)+'px','important');
+info.images.forEach((img,i)=>{
+img.style.setProperty('width',sizes[i][0]+'px','important');
+img.style.setProperty('height',sizes[i][1]+'px','important');
 });
 });
 if(rowIndex<result.rows.length-1){
@@ -350,5 +368,5 @@ if(document.readyState==='loading') document.addEventListener('DOMContentLoaded'
 else start();
 }
 
-global.CDSCompareAutoLayout={plan,evaluate,fitPlaceholders,fillHeight,apply,schedule,clear,isEnabled};
+global.CDSCompareAutoLayout={plan,evaluate,fitPlaceholders,shareHeights,fillHeight,apply,schedule,clear,isEnabled};
 })(typeof window!=='undefined'?window:globalThis);
