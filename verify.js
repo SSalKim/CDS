@@ -1,4 +1,4 @@
-/* 수치모델종합검증 페이지: ASOS·레윈존데 기준 모델별 점수(일별 순위 범프 차트, 기간 누적 점수표, 리드타임 곡선).
+/* 수치모델종합검증 페이지: ASOS·레윈존데 기준 모델별 점수(모델 순위 범프 차트, 기간 누적 점수표, 리드타임 곡선).
    자료는 R2 verify/summary.json(전국)과, 지점을 고르면 verify/station/{지점}.json(지상)과 verify/sonde/{지점}.json(고층)(생산 저장소 public_charts/verify). 계산 규칙은 verify-core.js,
    축 눈금은 meteogram-core.js(niceScale)를 같이 쓴다.
    주소 인자: stn=47108(지점, 없으면 전국), v=t2m(요소, 지상인지 고층인지도 정한다, 없으면 지상 종합), s=mae, rs=csi(강수 지표), days=1|7|30|90, date=20261222(하루를 볼 때 초기일, 없으면 최신), corr=1(기온 고도 보정),
@@ -228,7 +228,7 @@ el('nav',{className:'mg-links'},[ui.updated=el('span',{className:'vf-updated',ti
 ...[['meteogram.html','주간예보가이던스'],['./','일기도']].map(([href,text])=>
 el('a',{className:'mg-link',href,target:'_blank',rel:'noopener',title:'새 창으로 열기'},[text,el('i',{'aria-hidden':'true',text:'↗'})]))])])]),
 ui.notice,ui.status,
-ui.bumpPart=section('일별 순위',' ',[el('div',{className:'vf-board'},[
+ui.bumpPart=section('모델 순위',' ',[el('div',{className:'vf-board'},[
 el('div',{className:'vf-board-list'},[el('div',{className:'vf-board-head'},[ui.standingHead=el('h3',{}),ui.dayNav]),ui.standing]),
 el('div',{className:'vf-board-chart'},[ui.bumpHead=el('h3',{}),ui.bump])])]),
 ui.tablePart=section('기간 누적 점수',' ',[ui.table]),
@@ -274,7 +274,7 @@ const corrected=shown=>state.corr && shown?'기온 고도 보정':'';
 const write=(part,items,all=whole)=>{part.querySelector('.vf-part-note').textContent=[place||all,...items].filter(Boolean).join(', ');};
 const period=state.days===1?`${dateLabel(pickedDay())} 초기 하루`:`최근 ${state.days}일`;
 write(ui.bumpPart,[label,corrected(state.name==='t2m'),leads,period]);
-ui.tablePart.querySelector('h2').textContent=state.days===1?'하루 점수':'기간 누적 점수';
+ui.tablePart.querySelector('h2').textContent=state.days===1?'일일 점수':'기간 누적 점수';
 write(ui.tablePart,[`${V.STAT_NAMES[state.stat]} 및 BIAS`,corrected(true),leads,period],'지상·고층 전체');
 write(ui.leadPart,[label,corrected(state.name==='t2m'),'최근 30일']); // 리드 곡선은 늘 30일
 }
@@ -318,7 +318,7 @@ const date=pickedDay();
 return state.summary.days.filter(day=>day.date===date);
 }
 
-/* 날짜별 순위 그래프의 기간. 하루를 볼 때도 앞뒤 날을 함께 그린다. */
+/* 순위 변화 그래프의 기간. 하루를 볼 때도 앞뒤 날을 함께 그린다. */
 function chartSpan(){
 if(state.days!==1) return state.days;
 const found=state.choices.find(choice=>choice.date===state.date);
@@ -361,7 +361,7 @@ ui.dayPrev.disabled=at<=0;
 ui.dayNext.disabled=at>=state.choices.length-1;
 }
 
-/* 일별 순위: 왼쪽은 기간 전체 점수 순 목록, 오른쪽은 초기일마다의 순위. */
+/* 모델 순위: 왼쪽은 기간 전체 점수 순 목록, 오른쪽은 초기일마다의 순위. */
 function renderBump(){
 const metric=metricFor(state.name);
 const oneDay=state.days===1;
@@ -381,8 +381,8 @@ ui.bump.appendChild(el('div',{className:'mg-empty',text:first
 :'이 기간에 모든 모델이 검증된 초기일이 아직 없습니다. 최신 순위일은 실시간보다 7~8일 늦습니다.'}));
 return;
 }
-ui.standingHead.textContent=oneDay?'하루 순위':`최근 ${state.days}일 전체 순위`;
-ui.bumpHead.replaceChildren('날짜별 순위',...(oneDay?[el('small',{text:'날짜를 누르면 그날로 이동'})]:[]));
+ui.standingHead.textContent=oneDay?'일일 순위':`최근 ${state.days}일 순위`;
+ui.bumpHead.replaceChildren('순위 변화');
 renderStanding(metric,history);
 const models=V.orderModels([...new Set(history.flatMap(item=>Object.keys(item.ranks)))]);
 const width=Math.max(300,ui.bump.clientWidth||900);
@@ -392,7 +392,7 @@ const height=row*models.length+22;
 const step=history.length>1?(width-left-right)/(history.length-1):0;
 const x=k=>left+(history.length>1?k*step:(width-left-right)/2);
 const y=rank=>(rank-0.5)*row;
-const chart=svg('svg',{width,height,class:'vf-svg',role:'img','aria-label':`${metricLabel(metric)} 일별 순위`});
+const chart=svg('svg',{width,height,class:'vf-svg',role:'img','aria-label':`${metricLabel(metric)} 순위 변화`});
 const chosen=oneDay?history.findIndex(item=>item.date===pickedDay()):-1; // 이 요소의 순위가 없는 날을 골랐으면 -1
 if(chosen>=0){
 const wide=Math.min(26,Math.max(12,step));
@@ -447,7 +447,7 @@ ui.bump.appendChild(chart);
 /* PC에서는 순위와 누적 점수 표가 스크롤 없이 한 화면에 들어오도록 순위 한 줄의 높이를 창 높이에 맞춘다(12-26 사용자). 이름과
    기관을 두 줄로 쓸 높이보다는 줄이지 않으므로 창이 낮으면 표 끝이 화면 밖으로 나간다. */
 const PHONE=matchMedia('(max-width:760px)');
-const RANK_EXTRA=74; // 일별 순위에서 줄을 뺀 높이: 제목 둘과 날짜 축
+const RANK_EXTRA=74; // 모델 순위에서 줄을 뺀 높이: 제목 둘과 날짜 축
 function fitRows(){
 const root=ui.bumpPart.parentNode;
 root.classList.toggle('vf-tight',innerHeight<840);
@@ -717,14 +717,14 @@ const rows=[
 // 지점 수는 지점 목록에서 센다(12-26 사용자: 관측 장비 이름인 ASOS 대신 지상(SFC) 자료로 적는다).
 ['비교 자료',`국내 지상(SFC) 관측지점 ${state.stationCount?`${state.stationCount}개소 `:''}시간자료와 정규 고층(TEMP) 관측지점 9개소의 00·12UTC 자료. 고층은 모델들의 짧은 예보와 크게 어긋난 오자료를 빼고 씀.`],
 ['순위',`00·12UTC 예보를 초기일마다 1~${days}일치 합쳐 매김. 모든 모델이 검증된 날만 매겨서 ${days}~${days+1}일 늦음. 집계 기간은 순위가 나온 가장 최근 날부터 거꾸로 세고, 누적 점수도 같은 날을 합침.`],
-['1일','예보를 시작한 하루(00·12UTC)의 점수. 날짜는 순위 위의 화살표나 날짜별 순위 그래프에서 고름. 오른쪽 작은 숫자는 함께 그린 30일(그보다 앞선 날은 90일)의 점수. 하루는 사례가 적어 순위가 크게 흔들리고, 고층과 강수는 더 그러함.'],
+['1일','예보를 시작한 하루(00·12UTC)의 점수. 날짜는 순위 위의 화살표나 순위 변화 그래프에서 고름. 오른쪽 작은 숫자는 함께 그린 30일(그보다 앞선 날은 90일)의 점수. 하루는 사례가 적어 순위가 크게 흔들리고, 고층과 강수는 더 그러함.'],
 ['종합오차','다섯 요소의 오차를 각각 모델 평균으로 나누어 같은 비중으로 합친 값(기하평균). 1.00이 모델 평균이고, 0.90은 오차가 평균보다 10% 작다는 뜻. 지상과 고층을 따로 계산하며, 강수는 ETS 대신 강수량 오차를 씀. 자료가 없는 요소는 그날만 빼고 계산(12/18~24 초기의 200/300hPa 바람).'],
 ['RMSE·MAE','오차의 크기로, 작을수록 좋음. RMSE는 크게 틀린 예보를 더 무겁게 봄. 바람은 풍향까지 본 벡터 오차.'],
 ['BIAS','예보에서 관측을 뺀 값의 평균. +면 실제보다 높게(바람은 강하게) 예보. 바람은 풍속만 비교.'],
 ['강수','ETS는 1mm 이상 강수를 맞힌 비율에서 우연히 맞은 몫을 뺀 값, CSI는 빼지 않은 값으로 둘 다 클수록 좋음. 치우침은 예보한 횟수를 관측된 횟수로 나눈 값으로, ×1보다 크면 실제보다 자주 예보.'],
 ['200/300hPa','일기도처럼 11~4월 초기는 300hPa, 5~10월 초기는 200hPa.'],
 ['기온 보정',`켜면 격자와 지점의 고도차 100m마다 ${(rules.lapse_rate_k_per_m||0.0065)*100}°C를 보정. 기본은 모델 값 그대로. 고도차가 ${rules.max_dz_m||300}m를 넘는 지점은 뺌.`],
-['지점별 점수','한 지점은 사례가 적어 일별 순위가 크게 흔들리므로 기간 누적 점수를 함께 볼 것. 관측이 20% 넘게 빠진 날은 순위에서 빼고, 강수는 1mm 이상 관측이 3번 이상일 때만 점수를 냄.'],
+['지점별 점수','한 지점은 사례가 적어 날마다의 순위가 크게 흔들리므로 기간 누적 점수를 함께 볼 것. 관측이 20% 넘게 빠진 날은 순위에서 빼고, 강수는 1mm 이상 관측이 3번 이상일 때만 점수를 냄.'],
 ['리드타임',`모든 모델을 같은 사례로 비교.${ends.length?` 먼저 끝나는 모델: ${ends.join(', ')}.`:''}`],
 ['장기 추이','달마다 합친 RMSE. 겨울에는 어느 모델이나 커지므로 같은 달끼리 비교할 것.'],
 ['WeatherNext3',state.guest?'앙상블 64개의 평균. 2m 기온·이슬점은 관측소 전용 예보(Station Head, 0.05°)라 고도 보정 없이 비교. 평균이라 약한 비는 넓고 강한 비는 약하게 나옴. 순위와 누적 점수는 이 모델도 있는 날만 합침. 원자료 Google DeepMind(CC BY 4.0), 점수는 CDS가 계산.':''],
