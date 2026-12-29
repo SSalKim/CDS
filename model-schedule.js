@@ -46,8 +46,8 @@ const SCHEDULE=[
 [12,'000~180','self','14:45','15:35'],[18,'000~120','self','20:45','21:15']]},
 // WeatherNext 3은 로그인이 확인된 사람에게만 보인다(private-access.js). 시각도 비공개 서버의 목록에서 읽는다(memberTime).
 {model:'WN3',id:'weathernext',member:true,runs:[[0,'006~240','self','08:05','08:15'],[12,'006~240','self','20:05','20:15']]},
-// AIFS-ENS(앙상블 메뉴)는 따로 생산하고 목록도 따로라 생산 쪽 실측 기록에 없다. 시각은 그 목록에서 읽는다(ensembleTime).
-{model:'AIFS-ENS',id:'aifs_ens',ensemble:true,runs:[[0,'000~360','self','06:50','07:05'],[12,'000~360','self','18:50','19:05']]},
+// AIFS_ENS(앙상블 메뉴)는 따로 생산하고 목록도 따로라 생산 쪽 실측 기록에 없다. 시각은 그 목록에서 읽는다(ensembleTime).
+{model:'AIFS_ENS',id:'aifs_ens',ensemble:true,runs:[[0,'000~360','self','06:50','07:05'],[12,'000~360','self','18:50','19:05']]},
 {model:'KIM_RDAPS',status:'kim_rdps',kma:['KIMR1','kim_rdps_erly_asia_gph500_s{fh}_{run}.png',3],runs:[
 [0,'000~120','kma','03:55','05:30'],[6,'000~072','kma','09:45','10:50'],
 [12,'000~120','kma','15:50','17:20'],[18,'000~072','kma','21:45','22:40']]},
@@ -102,7 +102,7 @@ function memberTime(cycleMs,kind){
 return Date.parse(global.CDSPublicCharts?.getPrivateTimes?.()?.[cycleText(cycleMs)]?.[kind]||'');
 }
 
-// AIFS-ENS의 시각. 시작은 첫 예측시간 그림의 업로드 시각, 끝은 목록이 '다 나왔다'고 한 시각이다.
+// AIFS_ENS의 시각. 시작은 첫 예측시간 그림의 업로드 시각, 끝은 목록이 '다 나왔다'고 한 시각이다.
 // 지도가 먼저, 지점 그림(EPSgram)이 마지막에 나오므로 +360h 지도가 나왔어도 끝난 것이 아니다.
 const ENSEMBLE_CHART={category:'stdv',id:'h500'};
 // '2026122900' -> {complete, updatedAt, first}. 목록을 아직 못 읽었으면 null.
