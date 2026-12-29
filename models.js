@@ -10,6 +10,10 @@ const HALF_HOURLY_MODEL_CYCLES=[
 18,18.5,19,19.5,20,20.5,21,21.5,22,22.5,23,23.5
 ];
 
+// AIFS·AIGFS 일기도가 84 h까지 3시간 간격이 되는 첫 사이클(생산 저장소의 policy.AI_3H_CUTOVER와 같아야 한다).
+// public-charts.js의 AI_3H_CUTOVER도 함께 바꾼다.
+const AI_3H_START="2026-12-29T06:00:00Z";
+
 const MODELS={
 
 aifs:{
@@ -17,9 +21,11 @@ name:"ECMWF AIFS-Single (N320)",
 timelineName:"AIFS",
 source:"public_charts",
 cycles:[0,6,12,18],
-forecastRules:[{cycles:[0,6,12,18],from:"2026-11-22T12:00:00Z",max:360},{cycles:[0,6,12,18],max:240}],
+forecastRules:[{cycles:[0,6,12,18],from:AI_3H_START,max:360,stepSchemeKey:"0,6,12,18_3h"},{cycles:[0,6,12,18],from:"2026-11-22T12:00:00Z",max:360},{cycles:[0,6,12,18],max:240}],
 stepSchemeByCycleGroup:{"0,6,12,18":[
 {start:0,end:96,step:6},{start:108,end:360,step:12}
+],"0,6,12,18_3h":[
+{start:0,end:84,step:3},{start:90,end:96,step:6},{start:108,end:360,step:12}
 ]}
 },
 
@@ -39,9 +45,11 @@ name:"NCEP AIGFS (0.25\u00b0)",
 timelineName:"AIGFS",
 source:"public_charts",
 cycles:[0,6,12,18],
-forecastRules:[{cycles:[0,6,12,18],from:"2026-11-22T12:00:00Z",max:360},{cycles:[0,6,12,18],max:240}],
+forecastRules:[{cycles:[0,6,12,18],from:AI_3H_START,max:360,stepSchemeKey:"0,6,12,18_3h"},{cycles:[0,6,12,18],from:"2026-11-22T12:00:00Z",max:360},{cycles:[0,6,12,18],max:240}],
 stepSchemeByCycleGroup:{"0,6,12,18":[
 {start:0,end:96,step:6},{start:108,end:360,step:12}
+],"0,6,12,18_3h":[
+{start:0,end:84,step:3},{start:90,end:96,step:6},{start:108,end:360,step:12}
 ]}
 },
 
