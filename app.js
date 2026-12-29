@@ -372,7 +372,9 @@ return;
 return reloadForecastView();
 }
 
-// 고른 시간을 지키면서 이미지 주소를 다시 만든다.
+// 고른 시간을 지키면서 이미지 주소를 다시 만든다. 예측경향 슬라이더에서는 보던 cycle도 지킨다.
+let trendReloadOffset=0;
+
 function reloadForecastView(){
 let preserveForecastHour=getSelectedTimelineHourForPreserve();
 let previousModel=currentModel;
@@ -380,8 +382,11 @@ invalidateSelectionAsyncWork({latest:false});
 resetForecastImageCache();
 ensureCurrentModelVisibleForMenu();
 if(currentModel!==previousModel) invalidateLatestSearch();
-return refreshView({updateCategories:false,updateProducts:true,updateHours:true,
+trendReloadOffset=typeof isTrendSliderMode==='function' && isTrendSliderMode()?Number(currentForecastList[Number(slider.value || 0)] || 0):0;
+let refreshed=refreshView({updateCategories:false,updateProducts:true,updateHours:true,
 resetSlider:false,preserveForecastHour});
+trendReloadOffset=0;
+return refreshed;
 }
 
 function init(){
@@ -848,7 +853,7 @@ slider.max=currentForecastList.length-1;
 slider.step=1;
 slider.disabled=currentForecastList.length<=1;
 setAllForecastLoadStates(currentForecastList.length,'loading');
-slider.value=String(Math.max(0,forecastTimelineState.indexOfHour(0)));
+slider.value=String([trendReloadOffset,0].map(offset=>forecastTimelineState.indexOfHour(offset)).find(index=>index>=0) ?? 0);
 updateForecastLabel();
 renderForecastTimeline();
 return;
@@ -1753,8 +1758,7 @@ updateCompareTimelineActiveLabels();
 // 두 자료를 한 줄씩 보여 줄 때는 지금 보이는 자료의 줄에만 현재 위치를 칠한다.
 function isShownTimelineRow(source){
 
-return !source || isPanelGridMode() ||
-source===getShownEcmwfSource(getCurrentProduct(),getSelectedUTCDate(),Number(currentForecastList[Number(slider.value || 0)] || 0));
+return !source || isPanelGridMode() || source===getShownEcmwfSlotSource();
 
 }
 

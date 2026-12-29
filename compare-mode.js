@@ -858,7 +858,7 @@ categoryId,
 currentProduct,
 runStamp,
 detailToken || '',
-...(getTimelinePanels().some(panel=>panel.twoSources)?[ecmwfKoreaFine?'0.1':'0.25']:[]),
+...(getTimelinePanels().some(panel=>panel.twoSources || (panel.kind==='trend' && hasEcmwfTwoSources(panel.modelId,panel.product,panel.runUTC)))?[ecmwfKoreaFine?'0.1':'0.25']:[]),
 ...(typeof CDSPublicCharts!=='undefined' && getComparePanels().some(panel=>CDSPublicCharts.usesSource(panel.modelId,panel.runUTC) ||
 CDSPublicCharts.ownsProduct?.(panel.modelId,panel.product))
 ?[CDSPublicCharts.getRevision()]:[])
