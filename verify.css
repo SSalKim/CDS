@@ -60,6 +60,17 @@
 .vf-board h3{margin:0 0 4px;font-size:13px;font-weight:700;letter-spacing:-.02em;}
 .vf-board h3:empty{display:none;}
 .vf-board-chart h3{padding-left:14px;}
+.vf-board h3 small{margin-left:8px;color:var(--mg-soft);font-size:11.5px;font-weight:400;}
+/* 하루를 볼 때 날짜 고르기: 제목 줄의 높이는 그대로 두어 순위 줄이 그래프의 줄과 맞는다 */
+.vf-board-head{position:relative;}
+.vf-day{position:absolute;top:-4px;left:72px;display:flex;align-items:center;gap:2px;height:24px;font-size:13px;font-weight:700;}
+.vf-day[hidden]{display:none;}
+.vf-day button{width:26px;height:24px;padding:0;border:0;border-radius:5px;background:none;color:var(--mg-key);font-size:10px;cursor:pointer;}
+.vf-day button:hover{background:#e8f1ee;}
+.vf-day button:disabled{background:none;color:#c3cacd;cursor:default;}
+.vf-day-on{fill:#dcebe6;}
+.vf-svg .vf-day-label{fill:var(--mg-key);font-weight:800;}
+.vf-pick-day,.vf-pick-day .vf-line{cursor:pointer;}
 .vf-board-list{flex:0 0 min(420px,42%);margin-right:14px;border-right:1px solid var(--mg-rule);}
 .vf-board-list:has(.vf-standing:empty){display:none;}
 .vf-standing{margin:0;padding:0;list-style:none;}
@@ -117,7 +128,7 @@
 #verifyApp .mg-cell .mg-pick-value{font-size:17px;font-weight:700;line-height:28px;letter-spacing:-.03em;}
 #verifyApp .vf-stat,#verifyApp .mg-days,#verifyApp .vf-corr{order:5;margin:5px 0 0;padding:0;text-align:left;font-size:14px;}
 #verifyApp .vf-corr{margin-left:auto;}
-#verifyApp .mg-radio+.mg-radio{margin-left:11px;}
+#verifyApp .mg-radio+.mg-radio{margin-left:8px;}
 #verifyApp .mg-cell .mg-check{font-size:14px;line-height:24px;}
 #verifyApp .vf-corr .mg-check{font-size:13px;font-weight:500;}
 #verifyApp .vf-corr-row{position:relative;}
@@ -126,6 +137,9 @@
 .vf-board{display:block;}
 .vf-board-list{margin:0 0 16px;border-right:0;border-bottom:1px solid var(--mg-rule);}
 .vf-board-chart h3{padding-left:0;}
+.vf-board-head{display:flex;align-items:center;gap:8px;}
+.vf-day{position:static;height:36px;font-size:15px;}
+.vf-day button{width:40px;height:36px;font-size:12px;}
 .vf-standing li{height:46px;padding-right:2px;}
 .vf-place{width:18px;}
 .vf-medal{width:24px;font-size:16px;}

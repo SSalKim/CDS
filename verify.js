@@ -1,7 +1,7 @@
 /* 수치모델종합검증 페이지: ASOS·레윈존데 기준 모델별 점수(일별 순위 범프 차트, 기간 누적 점수표, 리드타임 곡선).
    자료는 R2 verify/summary.json(전국)과, 지점을 고르면 verify/station/{지점}.json(지상)과 verify/sonde/{지점}.json(고층)(생산 저장소 public_charts/verify). 계산 규칙은 verify-core.js,
    축 눈금은 meteogram-core.js(niceScale)를 같이 쓴다.
-   주소 인자: stn=47108(지점, 없으면 전국), v=t2m(요소, 지상인지 고층인지도 정한다, 없으면 지상 종합), s=mae, rs=csi(강수 지표), days=7|30|90, corr=1(기온 고도 보정),
+   주소 인자: stn=47108(지점, 없으면 전국), v=t2m(요소, 지상인지 고층인지도 정한다, 없으면 지상 종합), s=mae, rs=csi(강수 지표), days=1|7|30|90, date=20261222(하루를 볼 때 초기일, 없으면 최신), corr=1(기온 고도 보정),
    sample=1(샘플 자료), base=https://.../(자료 주소 바꾸기) */
 (function(){
 'use strict';
@@ -14,7 +14,7 @@ const STATION_KEY=id=>`verify/station/${id}.json`;
 const SONDE_KEY=id=>`verify/sonde/${id}.json`;
 const GROUPS={surface:'지상',upper:'고층'};
 const STATIONS_KEY='meteogram/stations.json'; // 가이던스의 지점 목록
-const PERIODS=[7,30,90];
+const PERIODS=[1,7,30,90];
 const SVG_NS='http://www.w3.org/2000/svg';
 const params=new URLSearchParams(location.search);
 function defaultDays(){
@@ -34,6 +34,8 @@ name:params.get('v')||(params.get('metric')||'').split('_')[0]||DEFAULTS.surface
 stat:params.get('s')==='mae'?'mae':'rmse',
 rainStat:params.get('rs')==='csi'?'csi':'ets',
 days:PERIODS.includes(Number(params.get('days')))?Number(params.get('days')):defaultDays(),
+date:/^\d{8}$/.test(params.get('date')||'')?params.get('date'):'', // 하루를 볼 때 고른 초기일, 빈 값이면 최신
+choices:[], // 하루를 볼 때 고를 수 있는 초기일(V.dayChoices)
 corr:params.get('corr')==='1',
 trendLead:V.TREND_LEADS[1],
 variables:V.VARIABLES
@@ -164,7 +166,8 @@ return `${Number(date.slice(4,6))}/${Number(date.slice(6,8))}`;
 function setSource(source){
 state.source=source;
 state.guest=Boolean((source.guests||{})[V.GUEST]);
-state.summary=state.guest?V.withGuest(source,V.GUEST,state.days):source;
+state.choices=V.dayChoices(source,V.GUEST);
+state.summary=state.guest?V.withGuest(source,V.GUEST,chartSpan()):source;
 }
 
 function syncUrl(){
@@ -174,6 +177,7 @@ if(state.name!==DEFAULTS.surface) next.set('v',state.name);
 if(state.stat!=='rmse') next.set('s',state.stat);
 if(state.rainStat!=='ets') next.set('rs',state.rainStat);
 if(state.days!==defaultDays()) next.set('days',String(state.days));
+if(state.days===1 && state.date) next.set('date',state.date);
 if(state.corr) next.set('corr','1');
 ['sample','base'].forEach(key=>{if(params.has(key)) next.set(key,params.get(key));});
 const query=next.toString();
@@ -193,7 +197,7 @@ ui.stat=el('div',{className:'mg-radios',role:'radiogroup','aria-label':'지표'}
 fillStations();
 fillMetrics();
 ui.period=el('div',{className:'mg-radios',role:'radiogroup','aria-label':'집계 기간'},PERIODS.map(days=>{
-const input=el('input',{type:'radio',name:'vfDays',value:days,checked:days===state.days,onchange:()=>{if(input.checked){state.days=days;setSource(state.source);syncUrl();render();}}});
+const input=el('input',{type:'radio',name:'vfDays',value:days,checked:days===state.days,onchange:()=>{if(input.checked){state.days=days;state.date='';setSource(state.source);syncUrl();render();}}});
 return el('label',{className:'mg-check mg-radio'},[input,el('span',{text:`${days}일`})]);
 }));
 ui.corr=el('input',{type:'checkbox',checked:state.corr,onchange:()=>{state.corr=ui.corr.checked;syncUrl();render();}});
@@ -201,6 +205,10 @@ ui.status=el('div',{className:'mg-status'});
 ui.spin=el('i',{className:'vf-spin',role:'status'});
 ui.bump=el('div',{className:'vf-chart'});
 ui.standing=el('ol',{className:'vf-standing'});
+ui.day=el('select',{'aria-label':'초기일',onchange:()=>pickDay(ui.day.value)});
+ui.dayPrev=el('button',{type:'button','aria-label':'이전 날',title:'이전 날',text:'◀',onclick:()=>stepDay(-1)});
+ui.dayNext=el('button',{type:'button','aria-label':'다음 날',title:'다음 날',text:'▶',onclick:()=>stepDay(1)});
+ui.dayNav=el('span',{className:'vf-day',hidden:true},[ui.dayPrev,pick(ui.day),ui.dayNext]);
 ui.table=el('div',{className:'vf-table'});
 ui.lead=el('div',{className:'vf-chart'});
 watchFocus();
@@ -221,7 +229,7 @@ el('nav',{className:'mg-links'},[ui.updated=el('span',{className:'vf-updated',ti
 el('a',{className:'mg-link',href,target:'_blank',rel:'noopener',title:'새 창으로 열기'},[text,el('i',{'aria-hidden':'true',text:'↗'})]))])])]),
 ui.notice,ui.status,
 ui.bumpPart=section('일별 순위',' ',[el('div',{className:'vf-board'},[
-el('div',{className:'vf-board-list'},[ui.standingHead=el('h3',{}),ui.standing]),
+el('div',{className:'vf-board-list'},[el('div',{className:'vf-board-head'},[ui.standingHead=el('h3',{}),ui.dayNav]),ui.standing]),
 el('div',{className:'vf-board-chart'},[ui.bumpHead=el('h3',{}),ui.bump])])]),
 ui.tablePart=section('기간 누적 점수',' ',[ui.table]),
 ui.leadPart=section('리드타임별 점수',' ',[ui.lead]),
@@ -264,8 +272,10 @@ const whole=GROUPS[groupOf(state.name)]+' 전체';
 const label=metricLabel(metricFor(state.name)),leads=`예측기간 1~${rankDays()}일`;
 const corrected=shown=>state.corr && shown?'기온 고도 보정':'';
 const write=(part,items,all=whole)=>{part.querySelector('.vf-part-note').textContent=[place||all,...items].filter(Boolean).join(', ');};
-write(ui.bumpPart,[label,corrected(state.name==='t2m'),leads,`최근 ${state.days}일`]);
-write(ui.tablePart,[`${V.STAT_NAMES[state.stat]} 및 BIAS`,corrected(true),leads,`최근 ${state.days}일`],'지상·고층 전체');
+const period=state.days===1?`${dateLabel(pickedDay())} 초기 하루`:`최근 ${state.days}일`;
+write(ui.bumpPart,[label,corrected(state.name==='t2m'),leads,period]);
+ui.tablePart.querySelector('h2').textContent=state.days===1?'하루 점수':'기간 누적 점수';
+write(ui.tablePart,[`${V.STAT_NAMES[state.stat]} 및 BIAS`,corrected(true),leads,period],'지상·고층 전체');
 write(ui.leadPart,[label,corrected(state.name==='t2m'),'최근 30일']); // 리드 곡선은 늘 30일
 }
 
@@ -283,11 +293,11 @@ syncPicks();
 trackView();
 }
 
-/* 이용 통계(통계 페이지의 「수치모델종합검증」): 구분(지상/고층)이나 지점이 바뀔 때 한 번. 요소·지표·집계 기간은 세지 않는다. */
+/* 이용 통계(통계 페이지의 「수치모델종합검증」): 구분(지상/고층)이나 지점이 바뀔 때 한 번. 요소·지표·집계 기간·고른 날짜는 세지 않는다. */
 function trackView(){
 if(state.summary.sample || dataBase()!==R2_BASE || !window.CDSAnalytics) return;
 if(state.station && !state.stationFiles.has(state.station)) return; // 아직 읽는 중
-const date=periodDays().map(day=>day.date).sort().pop();
+const date=chartDays().map(day=>day.date).sort().pop();
 if(!date) return;
 const picked=state.station && ui.station.selectedOptions[0];
 try{
@@ -301,18 +311,67 @@ run_utc:`${date.slice(0,4)}-${date.slice(4,6)}-${date.slice(6,8)}T00:00:00.000Z`
 catch(error){}
 }
 
+/* 순위 목록과 누적 점수가 합치는 날. 1일이면 고른 하루. */
 function periodDays(){
-return V.rankedPeriod(state.summary.days,state.days);
+if(state.days!==1) return chartDays();
+const date=pickedDay();
+return state.summary.days.filter(day=>day.date===date);
+}
+
+/* 날짜별 순위 그래프의 기간. 하루를 볼 때도 앞뒤 날을 함께 그린다. */
+function chartSpan(){
+if(state.days!==1) return state.days;
+const found=state.choices.find(choice=>choice.date===state.date);
+return found?found.span:30;
+}
+
+function chartDays(){
+return V.rankedPeriod(state.summary.days,chartSpan());
+}
+
+function historyOf(days,metric){
+return V.rankHistory(days,metric,state.corr,state.station?V.STATION_MIN_EVENTS:0);
+}
+
+/* 보고 있는 초기일: 고른 날, 없으면 그 요소의 순위가 나온 최신 날 */
+function pickedDay(){
+if(state.choices.some(choice=>choice.date===state.date)) return state.date;
+const last=historyOf(chartDays(),metricFor(state.name)).pop()||state.choices[state.choices.length-1];
+return last?last.date:'';
+}
+
+function pickDay(date){
+state.date=date;
+setSource(state.source);
+syncUrl();
+render();
+}
+
+function stepDay(by){
+const next=state.choices[state.choices.findIndex(choice=>choice.date===pickedDay())+by];
+if(next) pickDay(next.date);
+}
+
+function renderDayNav(){
+ui.dayNav.hidden=state.days!==1 || !state.choices.length;
+if(ui.dayNav.hidden) return;
+const date=pickedDay(),at=state.choices.findIndex(choice=>choice.date===date);
+ui.day.replaceChildren(...state.choices.map(choice=>el('option',{value:choice.date,text:dateLabel(choice.date),selected:choice.date===date})).reverse());
+ui.dayPrev.disabled=at<=0;
+ui.dayNext.disabled=at>=state.choices.length-1;
 }
 
 /* 일별 순위: 왼쪽은 기간 전체 점수 순 목록, 오른쪽은 초기일마다의 순위. */
 function renderBump(){
 const metric=metricFor(state.name);
-const history=V.rankHistory(periodDays(),metric,state.corr,state.station?V.STATION_MIN_EVENTS:0);
+const oneDay=state.days===1;
+const history=historyOf(chartDays(),metric);
 ui.bump.replaceChildren();
 ui.standing.replaceChildren();
 [ui.standingHead,ui.bumpHead].forEach(node=>{node.textContent='';});
+renderDayNav();
 if(!history.length){
+ui.dayNav.hidden=true;
 const first=V.firstRankDate(state.summary.days,rankDays(),V.variableOf(metric.v,state.corr));
 const due=first && first>new Date(Date.now()+9*36e5).toISOString().slice(0,10).replace(/-/g,''); // 나중에 받기 시작한 요소는 지난 날짜가 나온다
 const dry=!first && state.station && Boolean(metric.threshold);
@@ -322,8 +381,8 @@ ui.bump.appendChild(el('div',{className:'mg-empty',text:first
 :'이 기간에 모든 모델이 검증된 초기일이 아직 없습니다. 최신 순위일은 실시간보다 7~8일 늦습니다.'}));
 return;
 }
-ui.standingHead.textContent=`최근 ${state.days}일 전체 순위`;
-ui.bumpHead.textContent='날짜별 순위';
+ui.standingHead.textContent=oneDay?'하루 순위':`최근 ${state.days}일 전체 순위`;
+ui.bumpHead.replaceChildren('날짜별 순위',...(oneDay?[el('small',{text:'날짜를 누르면 그날로 이동'})]:[]));
 renderStanding(metric,history);
 const models=V.orderModels([...new Set(history.flatMap(item=>Object.keys(item.ranks)))]);
 const width=Math.max(300,ui.bump.clientWidth||900);
@@ -334,6 +393,11 @@ const step=history.length>1?(width-left-right)/(history.length-1):0;
 const x=k=>left+(history.length>1?k*step:(width-left-right)/2);
 const y=rank=>(rank-0.5)*row;
 const chart=svg('svg',{width,height,class:'vf-svg',role:'img','aria-label':`${metricLabel(metric)} 일별 순위`});
+const chosen=oneDay?history.findIndex(item=>item.date===pickedDay()):-1; // 이 요소의 순위가 없는 날을 골랐으면 -1
+if(chosen>=0){
+const wide=Math.min(26,Math.max(12,step));
+chart.appendChild(svg('rect',{x:(x(chosen)-wide/2).toFixed(1),y:0,width:wide,height:height-20,rx:3,class:'vf-day-on'}));
+}
 for(let rank=1;rank<=models.length;rank++){
 chart.appendChild(svg('line',{x1:left,x2:width-right,y1:y(rank),y2:y(rank),class:'mg-grid'}));
 chart.appendChild(svg('text',{x:left-14,y:y(rank)+4,class:'mg-ytick','text-anchor':'end'},`${rank}위`));
@@ -341,7 +405,7 @@ chart.appendChild(svg('text',{x:left-14,y:y(rank)+4,class:'mg-ytick','text-ancho
 const every=Math.max(1,Math.ceil(history.length/Math.max(2,Math.floor((width-left-right)/46))));
 const last=history.length-1;
 history.forEach((item,k)=>{ // 마지막 날부터 거꾸로 같은 간격으로 적는다(12-26 사용자)
-if((last-k)%every===0) chart.appendChild(svg('text',{x:x(k),y:height-6,class:'mg-hour','text-anchor':'middle'},dateLabel(item.date)));
+if(k===chosen || (last-k)%every===0 && (chosen<0 || Math.abs(k-chosen)*step>=36)) chart.appendChild(svg('text',{x:x(k),y:height-6,class:k===chosen?'mg-hour vf-day-label':'mg-hour','text-anchor':'middle'},dateLabel(item.date)));
 });
 const ends={}; // 이름은 그 모델의 마지막 순위 옆에 쓰고, 동점이면 위아래로 띄워 점과 짧은 선으로 잇는다(12-26 사용자)
 models.forEach(model=>{
@@ -368,6 +432,15 @@ if(tied) group.appendChild(svg('path',{d:`M${(end[0]+5).toFixed(1)},${end[1].toF
 if(end) group.appendChild(svg('text',{x:end[0]+(tied?15:9),y:nameY[model]+4,class:'vf-end',fill:info.color},V.modelLabel(model,metric.v).short));
 chart.appendChild(group);
 });
+if(oneDay){ // 하루를 볼 때 그래프를 누르면 모델 강조 대신 그 날짜로 간다. 모델은 왼쪽 순위에서 고른다.
+chart.classList.add('vf-pick-day');
+chart.addEventListener('click',event=>{
+if(event.target.closest('.vf-end')) return; // 오른쪽 끝의 이름은 모델 강조
+event.stopPropagation();
+const k=step?Math.round((event.clientX-chart.getBoundingClientRect().left-left)/step):0;
+pickDay(history[Math.max(0,Math.min(last,k))].date);
+});
+}
 ui.bump.appendChild(chart);
 }
 
@@ -389,9 +462,12 @@ root.style.setProperty('--vf-row',`${state.row}px`);
 const MEDALS=['🥇','🥈','🥉'];
 
 function renderStanding(metric,history){
-const wins=V.winCounts(history);
+const wins=V.winCounts(history),minEvents=state.station?V.STATION_MIN_EVENTS:0,oneDay=state.days===1;
+const all=state.summary.models||V.MODEL_ORDER;
+const days=oneDay && !historyOf(periodDays(),metric).length?[]:periodDays(); // 비가 적은 지점처럼 그날 순위가 없으면 비운다
+const whole=oneDay?Object.fromEntries(V.standing(chartDays(),metric,state.corr,all,minEvents).map(row=>[row.model,row.value])):{};
 const unit=metric.threshold?'':varInfo(metric.v).unit;
-const rows=V.standing(periodDays(),metric,state.corr,state.summary.models||V.MODEL_ORDER,state.station?V.STATION_MIN_EVENTS:0);
+const rows=V.standing(days,metric,state.corr,all,minEvents);
 ui.standing.replaceChildren(...rows.map(({model,value,rank})=>{
 const {color}=V.MODEL_INFO[model]||{color:'#64748b'},label=V.modelLabel(model,metric.v);
 return el('li',{'data-model':model},[
@@ -400,12 +476,13 @@ el('span',{className:'vf-medal',text:rank?MEDALS[rank-1]||'':''}),
 el('span',{className:'vf-badge',style:`--c:${color}`,text:label.short}),
 el('span',{className:'vf-who'},[el('b',{text:label.title}),el('small',{text:label.org})]),
 el('span',{className:'vf-score'},[el('b',{text:value===null?'–':`${shown(value,metric)}${unit?` ${unit}`:''}`}),
-el('small',{text:value===null?waiting(model,metric):`1위 ${wins[model]||0}/${history.length}일`})])]);
+el('small',{text:value===null?waiting(model,metric):oneDay?(Number.isFinite(whole[model])?`${chartSpan()}일 ${shown(whole[model],metric)}`:''):`1위 ${wins[model]||0}/${history.length}일`})])]);
 }));
 }
 
 /* 점수가 비어 있는 까닭: 아직 하루도 다 검증되지 않았거나, 검증된 날이 고른 집계 기간을 못 채웠거나(12-26 사용자). */
 function waiting(model,metric){
+if(state.days===1) return '이날 순위 없음';
 return model===V.GUEST && V.guestRankedDays(state.source,V.GUEST,metric.v)?'집계 기간 채우는 중':`${rankDays()}일 예보 검증 중`;
 }
 
@@ -475,7 +552,7 @@ const best=ranked.length?(column.threshold?Math.max(...ranked):Math.min(...ranke
 return {out,best};
 });
 const any=values.some(item=>item.best!==null);
-if(!any){ui.table.innerHTML=`<p class="vf-note">모든 모델이 Day 1~${rankDays()}을 다 검증한 날이 생기면 점수가 채워집니다.</p>`;return;}
+if(!any){ui.table.innerHTML=state.days===1?'<p class="vf-note">이날은 점수를 낼 수 있는 요소가 없습니다.</p>':`<p class="vf-note">모든 모델이 Day 1~${rankDays()}을 다 검증한 날이 생기면 점수가 채워집니다.</p>`;return;}
 const head=`<tr><th>변수</th>${models.map(model=>`<th><i style="background:${(V.MODEL_INFO[model]||{}).color}"></i>${V.modelLabel(model).short}</th>`).join('')}</tr>`;
 const rowOf=(column,k)=>{
 const info=varInfo(column.name);
@@ -640,6 +717,7 @@ const rows=[
 // 지점 수는 지점 목록에서 센다(12-26 사용자: 관측 장비 이름인 ASOS 대신 지상(SFC) 자료로 적는다).
 ['비교 자료',`국내 지상(SFC) 관측지점 ${state.stationCount?`${state.stationCount}개소 `:''}시간자료와 정규 고층(TEMP) 관측지점 9개소의 00·12UTC 자료. 고층은 모델들의 짧은 예보와 크게 어긋난 오자료를 빼고 씀.`],
 ['순위',`00·12UTC 예보를 초기일마다 1~${days}일치 합쳐 매김. 모든 모델이 검증된 날만 매겨서 ${days}~${days+1}일 늦음. 집계 기간은 순위가 나온 가장 최근 날부터 거꾸로 세고, 누적 점수도 같은 날을 합침.`],
+['1일','예보를 시작한 하루(00·12UTC)의 점수. 날짜는 순위 위의 화살표나 날짜별 순위 그래프에서 고름. 오른쪽 작은 숫자는 함께 그린 30일(그보다 앞선 날은 90일)의 점수. 하루는 사례가 적어 순위가 크게 흔들리고, 고층과 강수는 더 그러함.'],
 ['종합오차','다섯 요소의 오차를 각각 모델 평균으로 나누어 같은 비중으로 합친 값(기하평균). 1.00이 모델 평균이고, 0.90은 오차가 평균보다 10% 작다는 뜻. 지상과 고층을 따로 계산하며, 강수는 ETS 대신 강수량 오차를 씀. 자료가 없는 요소는 그날만 빼고 계산(12/18~24 초기의 200/300hPa 바람).'],
 ['RMSE·MAE','오차의 크기로, 작을수록 좋음. RMSE는 크게 틀린 예보를 더 무겁게 봄. 바람은 풍향까지 본 벡터 오차.'],
 ['BIAS','예보에서 관측을 뺀 값의 평균. +면 실제보다 높게(바람은 강하게) 예보. 바람은 풍속만 비교.'],
