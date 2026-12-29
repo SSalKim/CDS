@@ -34,10 +34,10 @@ for(const model of ['aifs','aigfs']){
 // WeatherNext 3은 자기 사이클부터 6~84 h가 3시간 간격이다. 0·3 h는 없다.
 const wn3=read('public-charts.js').match(/const WN3_3H_CUTOVER='(\d{10})'/)[1];
 assert.equal(read('models.js').match(/const WN3_3H_START="([^"]+)"/)[1].replace(/[-T:]/g,'').slice(0,10),wn3,'The two files name one WN3 cutover');
-assert.deepEqual(hours('weathernext','2026-12-29',12).slice(0,3),[6,12,18],'WN3 before its cutover');
-assert.deepEqual(hours('weathernext','2026-12-30',0),[6,...hours('gfs','2026-12-30',0).filter(hour=>hour>6 && hour<=240)],'WN3 from its cutover');
+assert.deepEqual(hours('weathernext','2026-12-29',0).slice(0,3),[6,12,18],'WN3 before its cutover');
+assert.deepEqual(hours('weathernext','2026-12-29',12),[6,...hours('gfs','2026-12-29',12).filter(hour=>hour>6 && hour<=240)],'WN3 from its cutover');
 const wn3Valid=(day,cycle)=>valid('weathernext',day,cycle).filter(hour=>hour>=6);
-for(const [day,cycle] of [['2026-12-29',12],['2026-12-30',0]]) assert.deepEqual(wn3Valid(day,cycle),hours('weathernext',day,cycle),'WN3 both files agree');
+for(const [day,cycle] of [['2026-12-29',0],['2026-12-29',12]]) assert.deepEqual(wn3Valid(day,cycle),hours('weathernext',day,cycle),'WN3 both files agree');
 const shipped=open(stamp,start);
 const first=(day,cycle)=>Array.from(shipped.getForecastHours('aifs',new Date(day+'T00:00:00Z'),cycle)).slice(0,3);
 assert.deepEqual([first('2026-12-29',0),first('2026-12-29',6)],[[0,6,12],[0,3,6]],'3-hourly from 2026122906');

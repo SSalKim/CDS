@@ -30,7 +30,7 @@ return MODEL_INFO[model]||{name:model.toUpperCase(),short:model.toUpperCase().sl
 }
 // 구글 버킷에서 모은 WeatherNext 3(12-23 사용자: 로그인한 사람에게만, 나머지에게는 있는 줄도 모르게). private-access.js가 로그인을 확인하고 읽는다.
 const WN3='weathernext';
-const WN3_NOTE='WeatherNext 3: 원자료 Google WeatherNext 3(앙상블 64개 평균), © 2024-6 Google LLC, 이용 조건. 실험용 AI 예보이며 공식 예보가 아님. 기온·이슬점은 관측소 값으로 학습한 0.05° 예보라 고도 보정을 하지 않음. 습도·습구온도·6시간 강수·적설·누적은 CDS가 계산. 고층과 적설은 00·12Z만 +240 h까지 있음. 고층 원자료는 6시간 간격이며, 2026년 12월 30일 00UTC 자료부터 +84 h까지는 그 사이 시각을 일기도와 같은 기계학습 값으로 채움. 강수는 평균이라 약한 비가 넓고 강한 비가 약하게 나올 수 있음.';
+const WN3_NOTE='WeatherNext 3: 원자료 Google WeatherNext 3(앙상블 64개 평균), © 2024-6 Google LLC, 이용 조건. 실험용 AI 예보이며 공식 예보가 아님. 기온·이슬점은 관측소 값으로 학습한 0.05° 예보라 고도 보정을 하지 않음. 습도·습구온도·6시간 강수·적설·누적은 CDS가 계산. 고층과 적설은 00·12Z만 +240 h까지 있음. 고층 원자료는 6시간 간격이며, 2026년 12월 29일 12UTC 자료부터 +84 h까지는 그 사이 시각을 일기도와 같은 기계학습 값으로 채움. 강수는 평균이라 약한 비가 넓고 강한 비가 약하게 나올 수 있음.';
 const OBS_KEY=day=>`verify/obs/asos/${day}.json.gz`;
 const FIT_KEY='verify/stations.json';
 const FIT_WN3_KEY='verify/stations-weathernext.json';

@@ -14,7 +14,7 @@ const HALF_HOURLY_MODEL_CYCLES=[
 // public-charts.js의 AI_3H_CUTOVER도 함께 바꾼다.
 const AI_3H_START="2026-12-29T06:00:00Z";
 // WeatherNext 3은 이 사이클부터 6~84 h가 3시간 간격이다(생산의 policy.WN3_3H_CUTOVER, public-charts.js의 WN3_3H_CUTOVER와 같다).
-const WN3_3H_START="2026-12-30T00:00:00Z";
+const WN3_3H_START="2026-12-29T12:00:00Z";
 
 const MODELS={
 
