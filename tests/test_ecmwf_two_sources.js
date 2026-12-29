@@ -157,4 +157,63 @@ const single=(index,options)=>{context.slider.value=String(index);const {detail_
 assert.deepEqual([0,2,4].map(index=>single(index,{loadedImages:[{}]})),[['0p1','ECMWF 0.1°'],['0p25','ECMWF 0.25°'],['0p1','ECMWF 0.1°']]);
 assert.deepEqual(single(2),['','']);
 
+// 예측경향: 슬라이더는 cycle마다 한 칸이고 줄은 자료마다 하나, 48시간이 지난 cycle은 0.25도로 채운다.
+{
+  const base=new Date('2026-12-28T00:00:00Z'),ago=runUTC=>(base.getTime()-runUTC.getTime())/3600000;
+  let holes=new Set();
+  Object.assign(context,{getSelectedUTCDate:()=>base,getSelectedTimelineHourForPreserve:()=>24,getCurrentAuxToken:()=>'',
+    getCurrentRunCycleStepHours:()=>6,pad2:value=>String(value).padStart(2,'0'),invalidateSelectionAsyncWork(){},refreshView(){},
+    stopCompareAnimation(){},supportsModelCompareInCurrentMenu:()=>true,document:undefined,
+    getForecastHoursForPanel:panel=>panel.runUTC.getUTCHours()%12?[]:Array.from({length:41},(_,index)=>index*6),
+    isPublicChartModel:(model,runUTC,hour)=>runUTC.getUTCHours()%12!==0 || hour>240});
+  product.patternByModel={ecmwf:'kma_{fh}_{run}.png'};
+  vm.runInContext(fs.readFileSync(path.join(root,'compare-mode.js'),'utf8').match(/function isPanelGridMode[\s\S]*?\n}\n/)[0],context);
+  context.CDSPublicCharts={getRevision:()=>[...holes].join(),supportsProduct:()=>true,supportsReplacement:()=>false,
+    usesSource:(model,runUTC,hour=0)=>runUTC.getUTCHours()%12!==0 || hour>240,
+    publicWindowExpired:(model,runUTC)=>ago(runUTC)>48,
+    koreaHiresState:(item,runUTC)=>item.category!=='hkor'?'none':ago(runUTC)>48?'expired':'ready',
+    ecmwfExtension:(runUTC,hour)=>runUTC.getUTCHours()%12===0 && hour>240,
+    resolveKoreaHires:({runUTC})=>ago(runUTC)<=48 && !holes.has(ago(runUTC))?['fine'+ago(runUTC)]:[],
+    resolveUrls:({runUTC})=>ago(runUTC)<=48 && runUTC.getUTCHours()%12?['low'+ago(runUTC)]:[]};
+  context.forecastTimelineState={getLoadState:()=>'loading',clampIndex:index=>index};
+  evaluate('ecmwfKoreaFine=true;disableViewModes();toggleTrendMode()');
+  const offsets=[...context.buildTrendRunOffsets()];
+  assert.deepEqual(offsets.slice(0,11),[0,-6,-12,-18,-24,-30,-36,-42,-48,-60,-72],'Our 06/18Z runs stop at 48 h, KMA goes on');
+  context.currentForecastList=offsets;
+  const at=index=>{context.slider.value=String(index);const slot=context.getEcmwfSlot();return [ago(slot.runUTC),slot.forecastHour,context.getShownEcmwfSlotSource()];};
+  assert.deepEqual([0,1,8,9].map(at),[[0,24,'fine'],[6,30,'fine'],[48,72,'fine'],[60,84,'low']],'Each cell is its own cycle and lead');
+  assert.equal(context.hasEcmwfSourceRows(),true);
+  assert.deepEqual([0,1,8,9].map(index=>context.getEcmwfRowState('fine',index)),['available','available','available','missing']);
+  assert.deepEqual([0,1,9].map(index=>context.getEcmwfRowState('low',index)),['loading','available','loading']);
+  at(9);
+  assert.deepEqual(['low','fine'].filter(context.isShownTimelineRow),['low'],'An older cycle marks the 0.25 degree row');
+  assert.equal(context.getEcmwfKoreaSourcePanel().state,'expired');
+  assert.equal(context.getEcmwfKoreaSourceState(),'ready','New pictures of the recent cycles still refresh the view');
+  assert.equal(pick('fine',9),false,'No 0.1 degree picture of that cycle');
+  assert.equal(pick('low',1),true);
+  assert.deepEqual([0,1,9].map(index=>at(index)[2]),['low','low','low']);
+  assert.equal(pick('fine',1),true);
+
+  // 0.25도만 비어 있는 06/18Z cycle도 0.1도가 있으면 목록에 남는다.
+  const resolveUrls=context.CDSPublicCharts.resolveUrls;
+  context.CDSPublicCharts.resolveUrls=()=>[];
+  holes=new Set([18]);
+  assert.deepEqual([...context.buildTrendRunOffsets()].slice(0,5),[0,-6,-12,-24,-30]);
+  context.CDSPublicCharts.resolveUrls=resolveUrls;
+
+  // 달력: 칸마다 그 cycle의 주소를 쓰고, 버튼은 두 자료를 모두 고를 수 있는 칸을 따른다.
+  holes=new Set([0]);
+  context.currentForecastList=[0,24,48];context.slider.value='1';
+  context.getComparePanels=()=>context.getTrendPanels();
+  evaluate("trendView='calendar'");
+  assert.equal(context.hasEcmwfSourceRows(),false);
+  const panel=context.getEcmwfKoreaSourcePanel();
+  assert.deepEqual([ago(panel.runUTC),panel.forecastHour,panel.state],[6,30,'ready']);
+  const grids=()=>[...context.getTrendPanels()].slice(0,10).map(item=>context.resolveEcmwfKoreaUrls({modelId:'ecmwf',product,runUTC:item.runUTC,forecastHour:24+item.leadOffset})?.[0] ?? null);
+  assert.deepEqual(grids(),[null,'fine6','fine12','fine18','fine24','fine30','fine36','fine42','fine48',null],'Cycles without it keep 0.25 degrees');
+  evaluate('ecmwfKoreaFine=false');
+  assert.deepEqual(grids(),Array(10).fill(null));
+  evaluate('ecmwfKoreaFine=true;disableViewModes()');
+}
+
 console.log('ECMWF Korea: 0.1 degree default, per-lead fallback, two timeline rows and the choice for this view passed');

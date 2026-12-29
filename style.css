@@ -6865,7 +6865,7 @@ select option.unsupported-option{
 /* 예측경향: [슬라이더|달력|◀ 비교시점 … ▶|?] 한 덩어리 버튼 */
 .trend-controls{order:13;display:inline-flex;align-items:center;height:32px;flex:0 0 auto;min-width:0;}
 .trend-controls[hidden]{display:none !important;}
-/* ECMWF 한반도 이미지 고르기: [● 기상청(0.25°) | ○ 고해상도(0.1°)] (예측경향 버튼과 같은 자리, 함께 나오지 않는다) */
+/* ECMWF 한반도 이미지 고르기: [● 기상청(0.25°) | ○ 고해상도(0.1°)] (예측경향에서는 그 버튼 오른쪽) */
 .ecmwf-source-option{gap:6px;}
 .ecmwf-source-option input{width:13px;height:13px;margin:0;accent-color:#0f2f6b;cursor:inherit;}
 .ecmwf-source-option:has(input:checked){color:#0f2f6b;}
@@ -6935,6 +6935,7 @@ select option.unsupported-option{
 
 @media (max-width: 700px) and (orientation: portrait){
   .app-shell .trend-controls{grid-column:1 / -1;grid-row:3;height:28px;}
+  .app-shell .trend-controls:not([hidden])+.ecmwf-source{grid-row:4;}
   .app-shell .source-timeline-list .compare-timeline-row{min-height:24px !important;}
   .app-shell .source-timeline-list .compare-track::before{inset:-8px 0;}
   .app-shell .trend-control-group{height:28px;width:100%;border-radius:6px;}
