@@ -73,7 +73,7 @@ test('charts made per day match the leads the viewer accepts',()=>{
  const source=viewer('public-charts.js');
  const start=source.indexOf('function validHour('),valid=source.slice(start,source.indexOf('\n}',start)+2);
  const cycle=source.slice(source.indexOf('function cycleFromDate('),source.indexOf('\n}',source.indexOf('function cycleFromDate('))+2);
- const validHour=vm.runInNewContext(`const EXTENSION_CUTOVER='2026112212',AI_3H_CUTOVER='2026122912',FINE_MODEL='ecmwf01';${cycle};${valid};validHour`);
+ const validHour=vm.runInNewContext(`const EXTENSION_CUTOVER='2026112212',AI_3H_CUTOVER='2026122906',FINE_MODEL='ecmwf01';${cycle};${valid};validHour`);
  const leads=(model,hours)=>hours.reduce((sum,hour)=>{const run=new Date(Date.UTC(2026,11,31,hour));let count=0;for(let lead=0;lead<=400;lead++)if(validHour(model,lead,run))count++;return sum+count;},0);
  for(const model of ['aifs','gfs','aigfs','icon']) assert.deepEqual(P.DAILY[model].asia,[leads(model,[0,12]),leads(model,[6,18])],model);
  assert.deepEqual(P.DAILY.cmc.hkor,[leads('cmc',[0,12]),0]);assert.equal(P.DAILY.ukmo.asia[1],leads('ukmo',[6,18]));

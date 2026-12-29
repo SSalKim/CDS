@@ -35,5 +35,5 @@ assert.deepEqual(hours('weathernext','2027-01-02',0).slice(0,3),[6,12,18],'WN3 i
 assert.equal(valid('weathernext','2027-01-02',0).includes(3),false);
 const shipped=open(stamp,start);
 const first=(day,cycle)=>Array.from(shipped.getForecastHours('aifs',new Date(day+'T00:00:00Z'),cycle)).slice(0,3);
-assert.deepEqual([first('2026-12-29',6),first('2026-12-29',12)],[[0,6,12],[0,3,6]],'3-hourly from 2026122912');
+assert.deepEqual([first('2026-12-29',0),first('2026-12-29',6)],[[0,6,12],[0,3,6]],'3-hourly from 2026122906');
 console.log('AI 3-hourly leads OK');
