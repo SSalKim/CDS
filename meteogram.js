@@ -11,15 +11,14 @@ const INDEX_KEY='meteogram/index.json';
 const STATIONS_KEY='meteogram/stations.json';
 const HOUR=C.HOUR_MS;
 const KST=9*HOUR;
-// 카드·그래프·말풍선의 모델 순서(12-19 사용자 고정): 관측, KIM_GDAPS, UKUM, ECMWF, AIFS, GFS, AIGFS, CMC, ICON. WeatherNext 3은 맨 뒤(12-22), AIFS-ENS 평균은 AIFS 다음(12-29)
-const MODEL_ORDER=['obs','kim','ukmo','ecmwf','aifs','aifsens','gfs','aigfs','cmc','icon','weathernext'];
+// 카드·그래프·말풍선의 모델 순서(12-19 사용자 고정): 관측, KIM_GDAPS, UKUM, ECMWF, AIFS, GFS, AIGFS, CMC, ICON. WeatherNext 3은 맨 뒤(12-22)
+const MODEL_ORDER=['obs','kim','ukmo','ecmwf','aifs','gfs','aigfs','cmc','icon','weathernext'];
 const MODEL_INFO={
 obs:{name:'OBS',short:'OBS',color:'#111827'},
 kim:{name:'KIM_GDAPS',short:'KIM',color:'#f97316'},
 ukmo:{name:'UKUM',short:'UKUM',color:'#2563eb'},
 ecmwf:{name:'ECMWF',short:'ECMWF',color:'#e11d2e'},
 aifs:{name:'AIFS',short:'AIFS',color:'#f472b6'},
-aifsens:{name:'AIFS-ENS',short:'A-ENS',color:'#701a75'},
 gfs:{name:'GFS',short:'GFS',color:'#16a34a'},
 aigfs:{name:'AIGFS',short:'AIGFS',color:'#84cc16',estimatedDew:true},
 cmc:{name:'CMC',short:'CMC',color:'#0891b2'},
@@ -1787,7 +1786,6 @@ const rows=[
 ['바람','반깃 5, 깃 10, 삼각기 50 kt.'],
 ['강수·적설','막대는 6시간 합, 선은 누적(오른쪽 축). 적설은 밝은 색 막대. 관측은 가장 먼저 시작하는 모델과 같은 시각부터 쌓음. 모델 적설은 기상청 적설비 식을 일기도와 같은 구간(3·6·12시간)에 적용.'],
 ['▲▼','▲ 낮최고(10~18시), ▼ 아침최저(04~09시). 숫자는 위부터 최고·평균·최저, 「n개」는 남은 모델 수. 모델 하나와 관측은 값이 나온 시각에, 모델 종합은 그 시각들의 평균에 표시.'],
-['AIFS-ENS',state.models.includes('aifsens')?'앙상블 51개의 평균(00·12Z). 강수는 약한 비가 넓고 강한 비가 약하게, 바람은 멤버마다 풍향이 다를수록 약하게 나옴.':''],
 ['별표(*)','그 시각 예보가 없는 모델은 앞뒤 예보를 선형보간한 내삽값을 회색으로 적고, 예측시각에 별표를 붙임.'],
 ['예측력','이 지점의 최근 30일 관측과 1~3일 예보를 비교한 결과.'],
 ['관측','국내 지상(SFC) 시간자료 및 일자료. 몇 시간 늦을 수 있음.'],
