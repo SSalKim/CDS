@@ -41,7 +41,8 @@ label:'전지구확률',
 models:[
 ['kim_epsg','KIM_EPSG'],
 ['ukmo_epsg','UKUM_EPSG'],
-['ecmwf_eps','ECMWF_EPS']
+['ecmwf_eps','ECMWF_EPS'],
+['aifs_ens','AIFS_ENS']
 ]
 },
 
@@ -210,7 +211,7 @@ if(MODELS[modelId]?.source!=='public_charts') return true;
 // WeatherNext 3은 로그인한 사람에게만 보인다.
 if(modelId==='weathernext' && (typeof CDSPublicCharts==='undefined' || (CDSPublicCharts.getPrivateState?.() ?? 'off')==='off')) return false;
 // 자체 생산 모델은 이미지 목록을 기다리지 않고 바로 보여 준다(못 불러오면 버튼만 회색으로 바뀐다).
-return currentMainMenu==='forecast' && typeof CDSPublicCharts!=='undefined';
+return currentMainMenu===(modelId==='aifs_ens'?'ensemble':'forecast') && typeof CDSPublicCharts!=='undefined';
 })
 })).filter(group=>group.models.length>0);
 
@@ -245,7 +246,7 @@ currentModel=fallback;
 // 자체 생산 모델을 지금 쓸 수 없는 이유(쓸 수 있거나 아직 확인 중이면 '').
 function getPublicModelUnavailableReason(modelId){
 if(MODELS[modelId]?.source!=='public_charts' || typeof CDSPublicCharts==='undefined') return '';
-let status=modelId==='weathernext' ? CDSPublicCharts.getPrivateState() : CDSPublicCharts.getStatus?.() || 'ready';
+let status=modelId==='weathernext' ? CDSPublicCharts.getPrivateState() : CDSPublicCharts.getStatus?.(modelId) || 'ready';
 if(status==='login') return '로그인이 끝났습니다. 누르면 다시 로그인합니다.';
 if(status==='loading' || CDSPublicCharts.hasPublishedCharts(modelId)) return '';
 return status==='failed'
@@ -440,6 +441,8 @@ btn.title=cycleUnsupported
 :modelAllowed
 ?'현재 산출물을 지원하는 모델입니다.'
 :'현재 산출물을 지원하지 않습니다. 클릭하여 지원 산출물로 이동할 수 있습니다.';
+// EPSgram과 강수량 그림 안에는 원자료 출처가 없어 여기에 남긴다(안내 줄은 뺐다, 12-29 사용자).
+if(modelId==='aifs_ens') btn.title+='\nData sourced from ECMWF (CC BY 4.0)';
 btn.textContent=label;
 
 applyModelButtonVisualState(btn,{

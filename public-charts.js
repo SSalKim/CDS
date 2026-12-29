@@ -50,6 +50,30 @@ const PRIVATE_CHART=/^(gph200|gph300|gph500|gph700|ept850|ept925|wnd850|wnd925|a
 // 2026122406 사이클부터 비공개 목록에는 다른 모델과 같은 모양의 파일 이름이 그대로 온다.
 const PRIVATE_IMAGE=/^wn3_(asia|hkor)_([a-z0-9]+)_s(\d{3})_(\d{10})_[a-f0-9]{16}$/;
 
+// AIFS-ENS(앙상블 메뉴)는 목록이 따로다: ensemble/index.json이 사이클을, ensemble/aifsens/{사이클}.{rev}.json이 그림을 적는다.
+// 행은 [종류, 변형, 리드 또는 지점, 묶음 자리]. 목록이 커서 이 모델을 처음 물어볼 때부터 읽는다.
+const ENSEMBLE_MODEL='aifs_ens';
+const ENSEMBLE_FOLDER='aifsens';
+const ENSEMBLE_POLL_MS=60000;
+const ENSEMBLE_LAST_HOUR=360;
+const ENSEMBLE_IMAGE=/^aifs_ens_[a-z0-9_]+_\d{10}\.webp$/;
+// 파일 이름은 KIM_EPSG와 같고 앞만 aifs_ens_다(사용자 12-29). 여기 없는 종류는 이름이 종류와 같다.
+const ENSEMBLE_NAMES={days:'rain_days',prob:'prob_rain',spgt:'stdv_spgt',nhem:'nhem_spgt'};
+const ENSEMBLE_STATION_CHART=/^(srf3|mrf6|lrf6)$/;
+const ENSEMBLE_RAIN_CHART=/^(mp03|mp06|mpda|days)$/;
+const ENSEMBLE_LEAD_CHARTS={
+'prep:prep':['prob'],'stdv:mslp':['stdv','mslp'],'stdv:h500':['stdv','h500'],'stdv:t850':['stdv','t850'],
+'spgt:spgt':['spgt'],'nhem:stdv':['nhem','mean'],'nhem:spgt':['nhem']
+};
+
+// 뷰어의 산출물 → 생산 쪽 목록의 [종류, 변형]. 변형이 비면 보조 선택값(지점, 기준값, 등고선)이 정한다. 없는 산출물은 null.
+function ensembleChart(product){
+if(ENSEMBLE_STATION_CHART.test(product?.id) && product.category===product.id) return {kind:product.id,variant:'eps',station:true};
+if(ENSEMBLE_RAIN_CHART.test(product?.id) && product.category===product.id) return {kind:product.id};
+const found=ENSEMBLE_LEAD_CHARTS[product?.category+':'+product?.id];
+return found ? {kind:found[0],variant:found[1],leads:true} : null;
+}
+
 // R2 색인으로 보아 기기 시계가 확실히 틀렸을 때 Date.now()에 더하는 보정값.
 let clockOffsetMs=0;
 
@@ -130,7 +154,7 @@ return cycleFromDate(runUTC)>=UKMO_WINTER_CUTOVER &&
 }
 
 function isModel(modelId){
-return MODEL_IDS.has(modelId);
+return MODEL_IDS.has(modelId) || modelId===ENSEMBLE_MODEL;
 }
 
 function ecmwfExtension(runUTC,forecastHour){
@@ -156,6 +180,7 @@ return modelId==='ecmwf' && product?.category==='isen';
 }
 
 function supportsProduct(modelId,product){
+if(modelId===ENSEMBLE_MODEL) return !!ensembleChart(product);
 if(ownsProduct(modelId,product)) return true;
 if(!SOURCE_MODEL_IDS.has(modelId) || !['asia','hkor'].includes(product?.category)) return false;
 return COMMON_PRODUCTS.has(product.id) ||
@@ -169,6 +194,11 @@ function isTemporaryProduct(modelId,product,runUTC){
 if(modelId==='ecmwf' && product?.category==='isen') return true;
 return supportsProduct(modelId,product) &&
 (usesSource(modelId,runUTC) || !product.patternByModel?.[modelId]);
+}
+
+// 예측시간이 없는 한 장짜리 산출물(EPSgram, 강수량)은 앙상블에만 있다.
+function usesForecastHour(modelId,product){
+return supportsProduct(modelId,product) && (modelId!==ENSEMBLE_MODEL || !!ensembleChart(product).leads);
 }
 
 function parseCycle(cycle){
@@ -251,6 +281,11 @@ let revision=0;
 // 이미지 목록(색인) 상태: 'loading' 처음 불러오는 중, 'ready' 한 번이라도 읽음, 'failed' 한 번도 못 읽음.
 let status='loading';
 let pending=null;
+// 'idle': 아직 아무도 묻지 않음, 그다음은 status와 같다.
+let ensembleStatus='idle';
+let ensembleRuns=new Map();
+let ensemblePending=null;
+let ensembleReadAt=-Infinity;
 let timer=null;
 let lastPollAt=0;
 const listeners=new Set();
@@ -277,8 +312,78 @@ notifyChange();
 return changed;
 }
 
+// 앙상블 메뉴가 이 모델을 처음 물으면 목록을 읽기 시작한다.
+function wantEnsemble(){
+if(ensembleStatus!=='idle') return;
+ensembleStatus='loading';
+Promise.resolve().then(loadEnsemble).catch(()=>{});
+}
+
+async function loadEnsemble(){
+if(ensembleStatus==='idle' || Date.now()-ensembleReadAt<ENSEMBLE_POLL_MS) return ensemblePending || false;
+ensembleReadAt=Date.now();
+ensemblePending=(async()=>{
+const before=ensembleStatus;
+let changed=false;
+try{
+if(!r2Origin) throw new Error('No R2 origin');
+await withTimeout(30000,async options=>{
+const response=await fetchImpl(r2Origin+'ensemble/index.json',{cache:'no-cache',credentials:'omit',...options});
+// 첫 생산 전에는 목록 파일이 없다.
+if(!response.ok && response.status!==404) throw new Error('HTTP '+response.status);
+const cycles=response.ok ? (await response.json())?.cycles || {} : {};
+const next=new Map();
+await Promise.all(Object.entries(cycles).map(async([cycle,item])=>{
+if(!parseCycle(cycle) || !/^[a-f0-9]{16}$/.test(String(item?.rev))) return;
+const known=ensembleRuns.get(cycle);
+if(known?.rev===item.rev){next.set(cycle,known);return;}
+try{
+const run=await fetchJson(`${r2Origin}ensemble/${ENSEMBLE_FOLDER}/${cycle}.${item.rev}.json`,options);
+if(run?.model!==ENSEMBLE_FOLDER || run.cycle!==cycle || !Array.isArray(run.charts)) throw new Error('Invalid ensemble list');
+next.set(cycle,{rev:item.rev,places:new Map(run.charts.filter(row=>Array.isArray(row) && R2_PACK.test(String(row[3])))
+.map(([kind,variant,place,pack])=>[[kind,variant,place].join('/'),pack]))});
+changed=true;
+}catch(error){
+// 새 목록을 못 읽으면 이 런은 읽어 둔 것을 그대로 쓰고 다음 확인 때 다시 읽는다.
+if(known) next.set(cycle,known);
+}
+}));
+changed=changed || next.size!==ensembleRuns.size;
+ensembleRuns=next;
+});
+ensembleStatus='ready';
+}catch(error){
+if(before!=='ready') ensembleStatus='failed';
+}
+if(changed || before!==ensembleStatus) notifyChange();
+return changed;
+})();
+try{return await ensemblePending;}
+finally{ensemblePending=null;}
+}
+
+function ensembleUrls({product,runUTC,forecastHour=0,detail}){
+const chart=ensembleChart(product),cycle=cycleFromDate(runUTC),run=ensembleRuns.get(cycle);
+const variant=chart?.variant || detail;
+if(!run || !variant || chart.station && !detail) return [];
+const place=chart.leads?forecastHour:chart.station?Number(detail):0;
+const pack=run.places.get([chart.kind,variant,place].join('/'));
+const name=[ENSEMBLE_MODEL,ENSEMBLE_NAMES[chart.kind] || chart.kind,chart.station?place:variant,
+...(chart.leads?['s'+String(place).padStart(3,'0')]:[]),cycle].join('_');
+return pack ? [`${r2Origin}charts/pack/${pack}/${name}.webp`] : [];
+}
+
+// 이 런에 나온 예측시간. 한 장짜리 산출물은 [0]. 보조 선택값은 가리지 않는다.
+function ensembleHours({product,runUTC}){
+const chart=ensembleChart(product),run=ensembleRuns.get(cycleFromDate(runUTC));
+if(!chart || !run) return [];
+const found=[...run.places.keys()].map(key=>key.split('/')).filter(([kind,variant])=>kind===chart.kind && (!chart.variant || variant===chart.variant));
+return chart.leads ? [...new Set(found.map(key=>Number(key[2])))].sort((a,b)=>a-b) : found.length?[0]:[];
+}
+
 // R2 조각(fragment)에는 생산 쪽 리드 목록이 있고, Git 매니페스트는 로컬 규칙으로 대신한다.
 function hourAllowed(model,hour,runUTC,leads=leadsByRun){
+if(model===ENSEMBLE_MODEL) return Number.isInteger(hour) && hour>=0 && hour<=ENSEMBLE_LAST_HOUR;
 const runLeads=leads.get(model+'/'+cycleFromDate(runUTC));
 return runLeads ? Number.isInteger(hour) && runLeads.has(hour) : validHour(model,hour,runUTC);
 }
@@ -425,6 +530,7 @@ return [...(found.get(wanted) || found.get([...found.keys()].sort().pop()) || []
 
 function resolveUrls(selection){
 const {modelId,product,runUTC,forecastHour=0}=selection;
+if(modelId===ENSEMBLE_MODEL) return ensembleUrls(selection);
 if(ownsProduct(modelId,product)) return resolveIsentropic(selection);
 if((!usesSource(modelId,runUTC,forecastHour) && !supportsReplacement(modelId,product,runUTC)) || !hourAllowed(modelId,forecastHour,runUTC) ||
 !publicWindowCurrent(modelId,runUTC)) return [];
@@ -484,6 +590,7 @@ return result;
 }
 
 function readyHours(selection){
+if(selection.modelId===ENSEMBLE_MODEL) return ensembleHours(selection);
 const rows=byRun.get(selection.modelId+'/'+cycleFromDate(selection.runUTC)) || [];
 return [...new Set(rows.map(row=>row.hour))].filter(hour=>
 resolveUrls({...selection,forecastHour:hour}).length>0
@@ -491,7 +598,8 @@ resolveUrls({...selection,forecastHour:hour}).length>0
 }
 
 function readyCycles(modelId,product){
-const cycles=new Set();
+if(modelId===ENSEMBLE_MODEL) wantEnsemble();
+const cycles=new Set(modelId===ENSEMBLE_MODEL?ensembleRuns.keys():[]);
 for(const row of entries.values()){
 if(row.model===modelId) cycles.add(row.cycle);
 }
@@ -535,7 +643,7 @@ const base=r2Origin+'charts/pack/';
 if(!r2Origin || typeof value!=='string' || !value.startsWith(base)) return null;
 const parts=value.slice(base.length).split(/[?#]/)[0].split('/');
 const place=R2_PACK.exec(parts.slice(0,3).join('/'));
-return place && parts.length===4 && R2_IMAGE.test(parts[3]) ?
+return place && parts.length===4 && (R2_IMAGE.test(parts[3]) || ENSEMBLE_IMAGE.test(parts[3])) ?
 {url:`${base}${place[1]}.bin`,offset:Number(place[2]),length:Number(place[3])} : null;
 }
 
@@ -652,6 +760,11 @@ return loadGit();
 }
 
 async function load(){
+const [result,ensemble]=await Promise.all([loadCharts(),loadEnsemble()]);
+return ensemble ? {...result,changed:true} : result;
+}
+
+async function loadCharts(){
 expireReplacements();
 if(pending) return pending;
 pending=(async()=>{
@@ -691,9 +804,9 @@ return load();
 return load();
 }
 
-return {isModel,usesSource,ukmoFullCatalog,ukmoCurrent,publicWindowCurrent,publicWindowExpired,isReplacementProduct,supportsReplacement,supportsProduct,ownsProduct,isentropicLevels,supportsZeroAccumulation,hasPublishedCharts,resolveUrls,ecmwfExtension,koreaHiresState,resolveKoreaHires,replacementFallbacks,readyHours,readyCycles,
+return {isModel,usesSource,usesForecastHour,ukmoFullCatalog,ukmoCurrent,publicWindowCurrent,publicWindowExpired,isReplacementProduct,supportsReplacement,supportsProduct,ownsProduct,isentropicLevels,supportsZeroAccumulation,hasPublishedCharts,resolveUrls,ecmwfExtension,koreaHiresState,resolveKoreaHires,replacementFallbacks,readyHours,readyCycles,
 isPrivateImageUrl,packedImage,getPrivateState:()=>privateState,getPrivateTimes:()=>privateTimes,
-getPrivateLoginUrl:back=>access.loginUrl(back),isTemporaryProduct,load,startPolling,stopPolling,getRevision:()=>revision,getStatus:()=>status,getSource:()=>source,getR2Base:()=>r2Origin};
+getPrivateLoginUrl:back=>access.loginUrl(back),isTemporaryProduct,load,startPolling,stopPolling,getRevision:()=>revision,getStatus:modelId=>modelId===ENSEMBLE_MODEL ? (wantEnsemble(),ensembleStatus) : status,getSource:()=>source,getR2Base:()=>r2Origin};
 }
 
 global.CDSPublicCharts=Object.assign(createStore(),{createStore,manifestUrl,browserImageCandidates,clockNow});

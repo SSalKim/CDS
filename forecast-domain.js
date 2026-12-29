@@ -156,7 +156,7 @@ message:''
 function productUsesForecastHour(){
 
 if(typeof CDSPublicCharts!=='undefined' && CDSPublicCharts.usesSource(currentModel,getSelectedUTCDate())){
-return CDSPublicCharts.supportsProduct(currentModel,getCurrentProduct());
+return CDSPublicCharts.usesForecastHour(currentModel,getCurrentProduct());
 }
 
 let patterns=getCurrentPatterns();
@@ -293,7 +293,10 @@ let runDateOnly=parseDateOnly(formatDateInputFromUTCParts(runUTC));
 let cycleHour=runUTC.getUTCHours();
 if(!getAvailableCycles(modelId,runDateOnly).includes(cycleHour)) return [];
 
+if(!CDSPublicCharts.usesForecastHour(modelId,product)) return [0];
 let hours=getForecastHours(modelId,runDateOnly,cycleHour);
+// 6시간 강수확률은 +6h부터 있다.
+if(modelId==='aifs_ens' && product.id==='prep') return hours.filter(hour=>hour!==0);
 return product.id==='acrain' && !CDSPublicCharts.supportsZeroAccumulation(runUTC)
 ? hours.filter(hour=>hour!==0) : hours;
 

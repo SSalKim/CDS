@@ -337,6 +337,18 @@ stepSchemeByCycleGroup:{
 
 
 
+aifs_ens:{
+name:"ECMWF AIFS-ENS (N320 M51)",
+timelineName:"AIFS_ENS",
+source:"public_charts",
+archiveStart:"2026-12-29",
+cycles:[0,12],
+forecastRules:[{cycles:[0,12],max:360}],
+stepSchemeByCycleGroup:{"0,12":[
+{start:0,end:360,step:6}
+]}
+},
+
 ukmo_epsg:{
 name:"EPSG_UKUM",
 folder:"EPSG",
