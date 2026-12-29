@@ -447,7 +447,7 @@ return filterDays(days,count,last);
 }
 
 /* 하루씩 볼 때 고를 수 있는 초기일 [{date,span}] (이른 순). span은 그날을 볼 때 함께 그리는 기간(30일, 그 앞은 90일)이고,
-   손님을 순위에 넣을지도 그 기간으로 정한다. 그래서 하루 순위가 날짜별 순위 그래프의 점과 늘 같다. */
+   손님을 순위에 넣을지도 그 기간으로 정한다. 그래서 일일 순위가 순위 변화 그래프의 점과 늘 같다. */
 function dayChoices(summary,guest){
 const dates=span=>rankedPeriod(withGuest(summary,guest,span).days,span).filter(day=>(day.ranked||[]).length).map(day=>day.date);
 const near=dates(30);
