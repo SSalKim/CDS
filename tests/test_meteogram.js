@@ -337,10 +337,11 @@ test('observed sums start with the forecast: the bars before it are left out',()
   const H=core.HOUR_MS,start=core.cycleTime('2026122012');
   // Winter ASOS: 3-hour amounts at 00, 03, 06 ... UTC, 0 in between. The file starts at 00 UTC, 12 h before the forecast.
   const amounts={3:2.3,6:4.8,9:7.7,12:6.2,15:6.2,18:0.1};
-  const times=[],rn=[],sd3=[];
-  for(let h=0;h<=24;h++){times.push(start+(h-12)*H);rn.push(amounts[h]||0);sd3.push(h%3?null:amounts[h]||0);}
+  const times=[],rn=[],depth=[];
+  let ground=0;
+  for(let h=0;h<=24;h++){times.push(start+(h-12)*H);rn.push(amounts[h]||0);depth.push(ground=Math.round((ground+(amounts[h]||0))*10)/10);}
   const forecast=core.precipBars('2026122012',[0,3,6,9,12],[0,1,1,1,1],6);
-  for(const bins of [core.obsPrecipBins(times,rn,6),core.obsSnowBins(times,sd3,6)]){
+  for(const bins of [core.obsPrecipBins(times,rn,6),core.binBars(core.obsSnow(times,depth,times.map(()=>0)),6)]){
     assert.equal(core.accumulate(bins).at(-1).value,27.3);
     const kept=core.barsFrom(bins,start);
     // Same 6 h intervals as the forecast bars, and the sum starts from 0 at the same time.
@@ -588,6 +589,21 @@ test('observed rain is the hourly step of the daily amount, which starts again a
   const file=(date,columns,row)=>({date,columns,hours:{'00':{'115':row}}});
   assert.deepEqual(core.obsSeries([file('20261226',['rn','rnd'],[0,1.5])],115).rnd,[1.5]);
   assert.equal(core.obsSeries([file('20261225',['rn'],[0]),file('20261226',['rn','rnd'],[0,1.5])],115).rnd,null);
+});
+
+test('observed snow is every hourly rise of the snow depth',()=>{
+  const start=core.cycleTime('2026122600'),at=h=>start+h*core.HOUR_MS;
+  const steps=list=>core.obsSnow(list.map(([h])=>at(h)),list.map(([,value])=>value),list.map(([,,t=-1])=>t)).map(bar=>[(bar.start-start)/core.HOUR_MS,(bar.end-start)/core.HOUR_MS,bar.value]);
+  // Rises count, settling does not; no depth with a temperature is bare ground.
+  assert.deepEqual(steps([[0,null],[1,0.4],[2,3.1],[3,2.8],[4,3]]),[[0,1,0.4],[1,2,2.7],[2,3,0],[3,4,0.2]]);
+  // The sensor stops with 30 cm on the ground and comes back: no new snow but what it adds.
+  assert.deepEqual(steps([[0,30],[1,null],[2,null],[3,30.5]]),[[0,1,0],[1,2,0],[2,3,0.5]]);
+  // A day and more without snow: the next one starts from bare ground.
+  assert.deepEqual(steps([[0,1.2],[1,null],[26,null],[27,1.9]]).at(-1),[26,27,1.9]);
+  // An hour without any report joins the next one.
+  assert.deepEqual(steps([[0,5],[1,null,null],[2,7]]),[[0,2,2]]);
+  const file=columns=>[{date:'20261226',columns,hours:{'00':{'100':columns.map(()=>1)}}}];
+  assert.deepEqual([core.obsSeries(file(['ta','sdt']),100).sdt,core.obsSeries(file(['ta']),100).sdt],[[1],null]);
 });
 
 test('axis numbers keep the digits of their step',()=>{
