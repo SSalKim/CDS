@@ -504,15 +504,15 @@ test('value table: blank without data, a dash only for no rain or snow at all an
     assert.ok(page.includes(from) && page.indexOf(to)>page.indexOf(from),from);
     return page.slice(page.indexOf(from),page.indexOf(to));
   };
-  const {tooltipCell,extremeText}=new Function('C','HOUR','LINE_GAP','barsFor','accFor',
+  const {tooltipCell,extremeText}=new Function('C','HOUR','LINE_GAP','barsFor','ownBars',
     [['function noNegativeZero(','/* 해발고도'],['function compass(','/* ---------- 화면 골격'],['function valueOf(','function windAt('],
       ['function windAt(','\n}\n'],['/* 아침최저·낮최고 칸','/* 모델 이름 옆'],['/* 강수와 적설 칸','function showTooltip(']]
       .map(([from,to])=>to==='\n}\n'?page.slice(page.indexOf(from),page.indexOf(to,page.indexOf(from))+3):between(from,to)).join('\n')
       +'\nreturn {tooltipCell,extremeText};')(
-    core,core.HOUR_MS,6*core.HOUR_MS,(element,s)=>s.bars,(element,s)=>s.bars.map(bar=>({time:bar.end,value:bar.value})));
+    core,core.HOUR_MS,6*core.HOUR_MS,(element,s)=>s.bars,(element,s)=>s.bars);
   const start=core.cycleTime('2026122318'),times=[1,2,3].map(h=>start+h*core.HOUR_MS);
   const series=(list,amount=null,obs=false)=>({obs,times,values:{x:list,u:list,v:list.map(value=>value===null?null:0)},bars:[{start,end:times[2],value:amount}]});
-  const cell=(element,s,k=1,part)=>tooltipCell(element,s,k,times[1],part);
+  const cell=(element,s,k=1,part)=>tooltipCell(element,s,k,times[part==='acc'?2:1],part);
   const temperature={field:'x'},wind={barbsOnly:true,u:'u',v:'v'},snow={bars:'snow'},rain={bars:'precip'},none=[null,null,null];
   // WeatherNext 3 has no upper air and no snow at 06/18 UTC; a gap of the observations is blank too.
   for(const s of [series(none),series([1,null,3],null,true)])
@@ -544,6 +544,48 @@ test('wind barbs of every row stand at the same hours',()=>{
   assert.ok(obs.length>15 && obs.every(hour=>hour%3===0));
   assert.deepEqual(six,obs.filter(hour=>hour%6===0));
   assert.equal(drawn(12,hours(1,1)).length,71);  // one barb per hour where an hour is wide enough
+});
+
+test('running totals follow the data step; between two data times only model rain is interpolated',()=>{
+  const page=fs.readFileSync(path.join(__dirname,'..','meteogram.js'),'utf8');
+  const pick=(from,to)=>page.slice(page.indexOf(from),page.indexOf(to,page.indexOf(from)));
+  const totalText=new Function('C','ownBars',pick('function noNegativeZero(','/* 해발고도')+pick('/* 강수와 적설 칸','function showTooltip(')+'\nreturn totalText;')(core,(element,s)=>s.bars);
+  const start=core.cycleTime('2026122800'),at=h=>start+h*core.HOUR_MS;
+  const model={bars:core.precipBars('2026122800',[0,1,2,3,6,9],[null,0.4,0,1.2,3,null])};
+  const read=(bars,s,hours)=>hours.map(h=>totalText({bars},s,at(h)));
+  assert.deepEqual(read('rain',model,[0,1,2,3,6,7,9,10]),['','0.4','0.4','1.6','4.6','','','']);
+  assert.equal(read('rain',model,[4])[0],'<span class="mg-between">2.6</span>');
+  assert.deepEqual(read('snow',model,[4,5]),['1.6','1.6']);
+  assert.deepEqual(read('rain',{obs:true,bars:model.bars},[4]),['1.6']);
+  // The line stops at a hole and goes on with the sum so far.
+  const holed=core.accumulate([{start:at(0),end:at(1),value:1},{start:at(2),end:at(3),value:2}]);
+  assert.deepEqual(holed.map(point=>point.value),[0,1,null,3]);
+  // Winter ASOS: 3-hour amounts with zeros between them.
+  const times=[1,2,3,4,5,6].map(at);
+  assert.equal(core.obsRainStep(times,[0,0,1.5,0,0,2]),3);
+  assert.equal(core.obsRainStep(times,[0,0.5,1,0,0,2]),1);
+  assert.deepEqual(core.accumulate(core.obsPrecipBins(times,[0,0,1.5,0,0,2],3)).map(point=>point.value),[0,1.5,3.5]);
+});
+
+test('snow is shared by the rain inside each chart window and keeps its sum',()=>{
+  const cycle=core.KMA_SNOW_WINDOW_CUTOVER;
+  const leads=[0,1,2,3,4,5,6,78,81,84,87,90,93,96,102,108],n=leads.length;
+  const rain=leads.map((lead,k)=>lead?[1,0,2][k%3]:null),t=leads.map(()=>-2),td=leads.map(()=>-4),t850=leads.map(()=>-10);
+  t[4]=8;td[4]=6;  // rain, not snow, at +4 h
+  const snow=core.snowWindows(cycle,leads,rain,t,td,t850);
+  assert.deepEqual(snow.own.leads,leads);
+  snow.leads.forEach((end,w)=>{
+    if(!w) return;
+    const sum=snow.own.values.filter((value,k)=>leads[k]>snow.leads[w-1] && leads[k]<=end).reduce((a,b)=>a+b,0);
+    assert.ok(Math.abs(sum-snow.values[w])<1e-9,`window to +${end} h`);
+  });
+  const depth=snow.values[1];
+  assert.ok(depth>0);
+  [0,2/3,1/3].forEach((share,k)=>assert.ok(Math.abs(snow.own.values[k+1]-depth*share)<1e-9));
+  assert.equal(snow.own.values[4],0);
+  assert.ok(snow.own.values[5]>0 || snow.own.values[6]>0);
+  // No upper air: no snow at any lead.
+  assert.ok(core.snowWindows(cycle,leads,rain,t,td,Array(n).fill(null)).own.values.slice(1).every(value=>value===null));
 });
 
 test('value table: time, note and units in the head',()=>{
