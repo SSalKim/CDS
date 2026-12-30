@@ -875,6 +875,8 @@ test('station list: surface stations, then AWS ones inside each office; search b
   assert.deepEqual(names('중구'),['중구','오월드']);
   assert.deepEqual([names('098'),names('4'),names('서울 중구'),names('없는곳')],[['동두천'],['중구'],['중구'],[]]);
   assert.equal(names(' ').length,7);
+  const {inKind}=require('../meteogram-stations.js');
+  assert.deepEqual(['지상','방재','항공','고층'].map(kind=>inKind({stn:885,aws:true,aloft:true},kind)),[false,true,false,true]);
   assert.deepEqual([607,267.05,undefined].map(elevation_m=>require('../meteogram-stations.js').heightOf({elevation_m})),['607m','267m','']);
   assert.deepEqual(all.map(require('../meteogram-stations.js').kindOf).filter(kind=>kind==='방재').length,3);
 });

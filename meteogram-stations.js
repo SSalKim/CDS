@@ -22,8 +22,12 @@ return all.sort((a,b)=>order.indexOf(a.group)-order.indexOf(b.group) || rank(a)-
 }
 
 /* 지상 지점 자료(SFC)에 없는 지점은 항공이 아니면 모두 방재 지점이다(12-31 사용자). */
-const KINDS=['지상','방재','항공'];
+const KINDS=['지상','방재','항공','고층'];
 const kindOf=station=>station.airport?'항공':station.aws?'방재':'지상';
+/* 고층관측을 하는 지점(aloft)은 「고층」 탭에도 함께 나온다. 지점의 분류는 지상이나 방재 그대로다(12-31 사용자). */
+const inKind=(station,kind)=>kind==='고층'?Boolean(station.aloft):kindOf(station)===kind;
+// 몇 곳뿐이라 지방청으로 나누지 않고 번호순으로 적는다.
+const SHORT=['항공','고층'];
 
 /* 목록에 적는 해발고도(12-31 사용자). 정수 m로, 자세한 값은 고른 뒤 해발고도 칸에 나온다. */
 const heightOf=station=>Number.isFinite(station.elevation_m)?`${Math.round(station.elevation_m)}m`:'';
@@ -40,7 +44,7 @@ return words.some(word=>station.name===word || number===word)?3:words.some(word=
 return stations.map((station,k)=>({station,k,score:score(station)})).filter(item=>item.score).sort((a,b)=>b.score-a.score || a.k-b.k).map(item=>item.station);
 }
 
-const api={mergeStations,search,kindOf,heightOf};
+const api={mergeStations,search,kindOf,inKind,heightOf};
 if(typeof module!=='undefined' && module.exports){module.exports=api;return;}
 
 function node(tag,attrs,children){
@@ -72,9 +76,9 @@ active.classList.add('active');
 if(scroll) active.scrollIntoView({block:scroll});
 }
 
-/* 지방청·지청 고르기(12-31 사용자: 목록이 길어 찾기 어려움). 항공은 13곳뿐이라 나누지 않는다. */
+/* 지방청·지청 고르기(12-31 사용자: 목록이 길어 찾기 어려움). */
 function fillOffices(found){
-offices.hidden=kind==='항공';
+offices.hidden=SHORT.includes(kind);
 const some=new Set(found.map(station=>station.group));
 if(offices.hidden || !some.has(office)) office='';
 offices.replaceChildren(...['',...new Set(options.stations().map(station=>station.group))].map(group=>{
@@ -87,7 +91,7 @@ return office?found.filter(station=>station.group===office):found;
 
 function fill(){
 const query=input.value,all=search(options.stations(),query),now=options.current();
-const counts=Object.fromEntries(KINDS.map(name=>[name,all.filter(station=>kindOf(station)===name).length]));
+const counts=Object.fromEntries(KINDS.map(name=>[name,all.filter(station=>inKind(station,name)).length]));
 // 찾은 지점이 다른 쪽에만 있으면 그쪽을 연다.
 if(!counts[kind] && all.length) kind=kindOf(all[0]);
 tabs.forEach(tab=>{
@@ -95,10 +99,9 @@ const name=tab.dataset.kind;
 tab.replaceChildren(document.createTextNode(name),node('i',{text:counts[name]}));
 tab.setAttribute('aria-selected',String(name===kind));
 });
-const found=fillOffices(all.filter(station=>kindOf(station)===kind));
-// 항공은 지방청 구분 없이 번호순으로 적는다(12-31 사용자).
-const plain=Boolean(query.trim()) || Boolean(office) || kind==='항공';
-if(kind==='항공' && !query.trim()) found.sort((a,b)=>a.stn-b.stn);
+const found=fillOffices(all.filter(station=>inKind(station,kind)));
+const plain=Boolean(query.trim()) || Boolean(office) || SHORT.includes(kind);
+if(SHORT.includes(kind) && !query.trim()) found.sort((a,b)=>a.stn-b.stn);
 const rows=[];
 let group=null,chosen=null;
 found.forEach(station=>{
@@ -140,7 +143,7 @@ panel.hidden=false;
 button.setAttribute('aria-expanded','true');
 input.value='';
 const now=options.current(),station=now && now.type==='station'?options.stations().find(item=>item.id===now.id):null;
-if(station){kind=kindOf(station);office=station.group;}   // 지금 지점의 지방청부터 보여 준다
+if(station){if(!inKind(station,kind)) kind=kindOf(station);office=station.group;}   // 지금 지점의 지방청부터 보여 준다
 place();
 fill();
 // 휴대폰에서는 자판이 목록을 가리므로 누를 때만 연다.
