@@ -861,6 +861,7 @@ test('station list: surface stations, then AWS ones inside each office; search b
   assert.deepEqual(names('중구'),['중구','오월드']);
   assert.deepEqual([names('098'),names('4'),names('서울 중구'),names('없는곳')],[['동두천'],['중구'],['중구'],[]]);
   assert.equal(names(' ').length,7);
+  assert.deepEqual(all.map(require('../meteogram-stations.js').kindOf).filter(kind=>kind==='방재').length,3);
 });
 
 test('minimap: AWS stations come with the zoom and take a shorter reach',()=>{

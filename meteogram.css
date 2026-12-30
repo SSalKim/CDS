@@ -108,15 +108,18 @@ h1,h2,p{margin:0;font-size:inherit;font-weight:inherit;}
 .mg-station-button{padding:0;border:0;background:none;text-align:left;}
 .mg-stations{width:340px;padding:0;overflow:hidden;}
 .mg-station-top{display:flex;border-bottom:1px solid var(--mg-rule);}
+.mg-station-tabs{display:flex;gap:18px;padding:0 14px;border-bottom:1px solid var(--mg-rule);}
+.mg-station-tab{height:36px;padding:0;border:0;border-bottom:2px solid transparent;margin-bottom:-1px;background:none;color:var(--mg-soft);font-size:14px;cursor:pointer;}
+.mg-station-tab i{margin-left:4px;color:#98a2a8;font-size:12px;font-style:normal;}
+.mg-station-tab[aria-selected="true"]{border-color:var(--mg-key);color:var(--mg-ink);font-weight:600;}
 .mg-station-close{display:none;}
 .mg-station-search{flex:1;height:42px;padding:0 14px;border:0;border-radius:0;background:none;font-size:14px;outline:0;-webkit-appearance:none;appearance:none;}
 .mg-station-search::placeholder{color:#98a2a8;}
-.mg-station-list{max-height:min(460px,calc(100vh - 150px));padding-bottom:6px;overflow-y:auto;overscroll-behavior:contain;}
+.mg-station-list{max-height:min(424px,calc(100vh - 190px));padding-bottom:6px;overflow-y:auto;overscroll-behavior:contain;}
 .mg-station-office{position:sticky;top:0;padding:9px 14px 4px;background:#fff;color:var(--mg-soft);font-size:12px;}
 .mg-station-row{display:flex;align-items:baseline;gap:8px;padding:4px 14px;font-size:14px;line-height:1.45;white-space:nowrap;cursor:pointer;}
 .mg-station-row b{flex:none;width:26px;color:#7b868d;font-size:12.5px;font-weight:400;}
 .mg-station-row span{flex:none;font-weight:600;}
-.mg-station-row.aws span{font-weight:400;}
 .mg-station-row i{margin-left:auto;padding-left:8px;overflow:hidden;color:#98a2a8;font-size:12px;font-style:normal;text-overflow:ellipsis;}
 .mg-station-row:hover,.mg-station-row.active{background:#eef3f2;}
 .mg-station-row[aria-selected="true"] span{color:var(--mg-key);}
@@ -330,7 +333,8 @@ h1,h2,p{margin:0;font-size:inherit;font-weight:inherit;}
 .mg-stations{width:auto;margin:0 12px;}
 .mg-station-search{height:50px;font-size:16px;}
 .mg-station-close{display:block;height:50px;padding:0 14px;}
-.mg-station-list{max-height:calc(100vh - 76px);max-height:calc(100dvh - 76px);}
+.mg-station-tab{height:44px;font-size:15px;}
+.mg-station-list{max-height:calc(100vh - 120px);max-height:calc(100dvh - 120px);}
 .mg-station-row{padding:10px 14px;font-size:15px;}
 .mg-map-zoom button{width:40px;height:40px;font-size:21px;line-height:38px;}
 .mg-map-close{height:44px;padding:0 6px;color:var(--mg-key);font-size:14px;font-weight:600;}

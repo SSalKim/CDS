@@ -17,6 +17,10 @@ const rank=station=>station.id===station.group?0:station.aws?2:1;
 return all.sort((a,b)=>order.indexOf(a.group)-order.indexOf(b.group) || rank(a)-rank(b) || a.stn-b.stn);
 }
 
+/* 지상 지점 자료(SFC)에 없는 지점은 모두 방재 지점이다(12-31 사용자). */
+const KINDS=[['지상',station=>!station.aws],['방재',station=>Boolean(station.aws)]];
+const kindOf=station=>station.aws?'방재':'지상';
+
 /* 띄어쓴 낱말이 모두 이름, 번호, 주소 가운데 어딘가에 있는 지점. 번호나 이름이 그 글자로 시작하는 곳이 먼저 온다. */
 function search(stations,query){
 const words=query.trim().split(/\s+/).filter(Boolean);
@@ -29,7 +33,7 @@ return words.some(word=>station.name===word || number===word)?3:words.some(word=
 return stations.map((station,k)=>({station,k,score:score(station)})).filter(item=>item.score).sort((a,b)=>b.score-a.score || a.k-b.k).map(item=>item.station);
 }
 
-const api={mergeStations,search};
+const api={mergeStations,search,kindOf};
 if(typeof module!=='undefined' && module.exports){module.exports=api;return;}
 
 function node(tag,attrs,children){
@@ -45,11 +49,12 @@ function create(options){
 const value=node('span',{class:'mg-pick-value'});
 const button=node('button',{type:'button',class:'mg-pick mg-station-button','aria-haspopup':'dialog','aria-expanded':'false','aria-label':'지점 고르기'},[value]);
 const input=node('input',{type:'search',class:'mg-station-search',placeholder:'이름, 번호, 주소로 찾기','aria-label':'지점 찾기',autocomplete:'off',spellcheck:'false'});
+const tabs=KINDS.map(([name])=>node('button',{type:'button',class:'mg-station-tab',role:'tab','data-kind':name}));
 const list=node('div',{class:'mg-station-list',role:'listbox','aria-label':'지점'});
 const close=node('button',{type:'button',class:'mg-map-close mg-station-close',text:'닫기'});
-const panel=node('div',{class:'mg-map mg-stations',role:'dialog','aria-label':'지점 고르기',hidden:''},[node('div',{class:'mg-station-top'},[input,close]),list]);
+const panel=node('div',{class:'mg-map mg-stations',role:'dialog','aria-label':'지점 고르기',hidden:''},[node('div',{class:'mg-station-top'},[input,close]),node('div',{class:'mg-station-tabs',role:'tablist','aria-label':'지점 종류'},tabs),list]);
 const phone=()=>global.matchMedia('(max-width:760px)').matches;
-let active=null;
+let active=null,kind='지상';
 
 function point(row,scroll){
 if(active) active.classList.remove('active');
@@ -60,7 +65,16 @@ if(scroll) active.scrollIntoView({block:scroll});
 }
 
 function fill(){
-const query=input.value,found=search(options.stations(),query),now=options.current();
+const query=input.value,all=search(options.stations(),query),now=options.current();
+const counts=Object.fromEntries(KINDS.map(([name,test])=>[name,all.filter(test).length]));
+// 찾은 지점이 다른 쪽에만 있으면 그쪽을 연다.
+if(!counts[kind] && all.length) kind=kindOf(all[0]);
+tabs.forEach(tab=>{
+const name=tab.dataset.kind;
+tab.replaceChildren(document.createTextNode(name),node('i',{text:counts[name]}));
+tab.setAttribute('aria-selected',String(name===kind));
+});
+const found=all.filter(station=>kindOf(station)===kind);
 const rows=[];
 let group=null,chosen=null;
 found.forEach(station=>{
@@ -69,7 +83,7 @@ group=station.group;
 rows.push(node('div',{class:'mg-station-office',text:options.office(group)}));
 }
 const mine=Boolean(now) && now.type==='station' && now.id===station.id;
-const row=node('div',{class:`mg-station-row${station.aws?' aws':''}`,role:'option','data-id':station.id,'aria-selected':String(mine)},[
+const row=node('div',{class:'mg-station-row',role:'option','data-id':station.id,'aria-selected':String(mine)},[
 node('b',{text:numberOf(station)}),node('span',{text:station.name}),node('i',{text:station.address||'',title:station.address||''})]);
 if(mine) chosen=row;
 rows.push(row);
@@ -100,6 +114,8 @@ function show(){
 panel.hidden=false;
 button.setAttribute('aria-expanded','true');
 input.value='';
+const now=options.current(),station=now && now.type==='station'?options.stations().find(item=>item.id===now.id):null;
+if(station) kind=kindOf(station);
 place();
 fill();
 // 휴대폰에서는 자판이 목록을 가리므로 누를 때만 연다.
@@ -116,9 +132,10 @@ global.removeEventListener('resize',place);
 }
 
 input.addEventListener('input',fill);
+tabs.forEach(tab=>tab.addEventListener('click',()=>{kind=tab.dataset.kind;fill();if(!phone()) input.focus();}));
 panel.addEventListener('keydown',event=>{
 if(event.key==='Escape'){hide();button.focus();}
-else if(event.target===close) return;
+else if(event.target===close || tabs.includes(event.target)) return;
 else if(event.key==='Enter'){event.preventDefault();choose(active);}
 else if(event.key==='ArrowDown' || event.key==='ArrowUp'){
 event.preventDefault();

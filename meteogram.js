@@ -762,11 +762,18 @@ ui.elev.dataset.auto='';
 }
 }
 
+/* 지점 칸의 글자. 작은 제목에 지상인지 방재인지 적는다(12-31 사용자). */
+function showPlace(){
+ui.station.refresh();
+const now=state.location,station=now && now.type==='station'?state.stationById.get(now.id):null;
+ui.station.button.closest('.mg-cell').querySelector('.mg-label').textContent=station?`지점(${window.MeteogramStations.kindOf(station)})`:'지점';
+}
+
 /* 지상(SFC)과 방재(AWS) 지점(12-31 사용자). 방재 지점 목록은 관측 색인이 가리키며, 읽지 못하면 지상 지점만 보인다. */
 function setStations(surface,every){
 state.stations=window.MeteogramStations.mergeStations(surface,every).filter(station=>C.insideBox(station.lat,station.lon,state.index.box));
 state.stationById=new Map(state.stations.map(station=>[station.id,station]));
-ui.station.refresh();
+showPlace();
 ui.map.refresh();
 }
 
@@ -811,7 +818,7 @@ reload();
 function setLocation(location){
 state.pointSeq++;
 state.location=location;
-ui.station.refresh();
+showPlace();
 fillPoint();
 ui.map.refresh();
 reload();
@@ -2028,7 +2035,7 @@ if(match) sources.add(match[1]); else if(text) extra.add(text);
 });
 if(state.location&&state.location.type==='point'&&state.location.elevationSource==='dem'&&state.demAttribution) extra.add(state.demAttribution);
 const rows=[
-['조작','휠은 위아래 이동, Shift+휠은 그래프 세로축 확대. 두 번 누르면 풀림. 그래프 이름 왼쪽 화살표로 순서 바꾸기. 모델 이름 아래 생산시각을 누르면 그 모델만 다른 생산시각으로 볼 수 있음(위의 자료생산시각을 고르면 모두 다시 맞춰짐). 위도·경도·해발고도는 Enter를 누르거나 칸 밖을 누르면 적용. 지점은 이름·번호·주소로 찾기. 지점 옆 지도에서는 지점이나 빈 곳을 눌러 고르기(휠이나 두 손가락으로 확대, 끌어서 이동). 방재 지점은 지도를 확대하면 작은 점으로 나옴.'],
+['조작','휠은 위아래 이동, Shift+휠은 그래프 세로축 확대. 두 번 누르면 풀림. 그래프 이름 왼쪽 화살표로 순서 바꾸기. 모델 이름 아래 생산시각을 누르면 그 모델만 다른 생산시각으로 볼 수 있음(위의 자료생산시각을 고르면 모두 다시 맞춰짐). 위도·경도·해발고도는 Enter를 누르거나 칸 밖을 누르면 적용. 지점은 지상과 방재로 나뉘며 이름·번호·주소로 찾기. 지점 옆 지도에서는 지점이나 빈 곳을 눌러 고르기(휠이나 두 손가락으로 확대, 끌어서 이동). 방재 지점은 지도를 확대하면 작은 점으로 나옴.'],
 ['지난 3일',hasAnalyses()?'생산시각 앞 3일을 관측과 각 모델의 앞선 초기장(+0h)으로 채움. 초기장은 잇지 않고 점으로만 찍음. 6시간(CMC는 12시간) 간격이라 강수·적설과 ▲▼에는 쓰지 않음. 관측의 6시간 강수·적설은 이 기간에도 그리고, 누적은 예보 시작부터 쌓음.':''],
 ['격자','주변 4개 중 지점과 고도가 가장 비슷한 육지 격자.'],
 ['기온',state.corr?`격자와 지점의 고도차 100 m마다 ${C.LAPSE_RATE*100}°C 보정. 역전층이나 분지에서는 틀릴 수 있음.`:'모델 격자 값 그대로.'],
