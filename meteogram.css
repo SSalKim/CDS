@@ -114,13 +114,10 @@ h1,h2,p{margin:0;font-size:inherit;font-weight:inherit;}
 .mg-cycle-pick.own .mg-pick-value{font-weight:700;}
 .mg-grid-cards .late{color:#c2360b;}
 .mg-grid-cards .off{color:#a7afb4;}
-.mg-all{margin-left:9px;padding:0;border:0;background:none;color:var(--mg-soft);font-size:12px;cursor:pointer;}
-.mg-all:hover{color:var(--mg-ink);text-decoration:underline;text-underline-offset:3px;}
-/* PC에서는 아래 줄의 글자와 구별되게 단추 모양으로(12-30 사용자) */
-.mg-columns .mg-all{margin-left:6px;padding:1px 7px;border:1px solid #b9c2c7;border-radius:4px;background:#fff;color:var(--mg-ink);font-size:11.5px;font-weight:500;line-height:17px;}
-.mg-columns .mg-all+.mg-all{margin-left:4px;}
-.mg-columns .mg-all:hover{border-color:var(--mg-key);color:var(--mg-key);text-decoration:none;}
-.mg-columns .mg-all:active{background:#e6eeec;}
+/* 누를 수 있는 글자는 강조색으로 적어 아래 줄 이름과 구별한다(12-30 사용자). 사이는 가는 선. */
+.mg-all{margin-left:10px;padding:0;border:0;background:none;color:var(--mg-key);font-size:12px;font-weight:600;line-height:1.2;cursor:pointer;}
+.mg-all+.mg-all{margin-left:7px;padding-left:7px;border-left:1px solid #c5cccf;}
+.mg-all:hover{text-decoration:underline;text-underline-offset:3px;}
 .mg-model{position:relative;display:block;padding:0;border:0;background:none;color:var(--mg-ink);font-size:14px;font-weight:700;line-height:1.4;letter-spacing:-.01em;text-align:left;white-space:nowrap;cursor:pointer;}
 .mg-model i{display:inline-block;height:3px;vertical-align:middle;}
 .mg-model[aria-pressed="false"]{opacity:.34;}
@@ -253,6 +250,8 @@ h1,h2,p{margin:0;font-size:inherit;font-weight:inherit;}
 /* 윗줄 시각과 같은 너비를 잡아 별표 안내의 오른쪽 끝을 시각에 맞춘다. */
 .mg-tip-place::before{content:attr(data-time);grid-column:1/-1;height:0;visibility:hidden;font-size:11.5px;font-weight:800;}
 .mg-tip-place b{color:#fde68a;font-weight:800;}
+/* 두 칸이 똑같이 늘어나므로 글자를 칸의 오른쪽에 붙여야 윗줄 시각의 끝에 맞는다. */
+.mg-tip-place>span{text-align:right;}
 .mg-tip-unit{color:#94a3b8;font-weight:500;}
 /* 값 표의 아침최저는 하늘빛이 도는 흰색, 낮최고는 붉은빛이 도는 흰색(12-21 사용자) */
 .mg-tooltip .mg-ext-min{color:#cfe6ff;}

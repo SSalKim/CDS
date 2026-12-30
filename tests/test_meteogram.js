@@ -526,6 +526,8 @@ test('value table: blank without data, a dash only for no rain or snow at all an
     assert.deepEqual(amounts.map(value=>cell(element,series(none,value),1,part)),['-','0.0','0.0','0.1','0.1','2.0']);
   assert.deepEqual([0,0.3,0.5,0.6,4].map(speed=>cell(wind,series([speed,speed,speed]))),['- 0.0','- 0.3','- 0.5','서 0.6','서 4.0']);
   assert.deepEqual([0.5,4].map(speed=>cell({...wind,knots:true},series([speed,speed,speed]))),['- 1','서 8']);
+  // Before the forecast there are only analyses 6 or 12 hours apart: nothing is filled in between.
+  assert.equal(cell(temperature,{...series([1,null,3]),begin:times[2]}),'');
   assert.match(cell(wind,series([0.2,null,0.4]),1),/^<span class="mg-between">- 0\.3<i class="mg-star">\*<\/i></);
 });
 
@@ -717,9 +719,19 @@ test('analyses before the forecast stay out of rain, snow and the daily extremes
   ['speed','direction','rh','tw'].forEach(name=>assert.equal(long[name].length,11,name));
   for(const name of ['begin','rain','periodCache','snow','lastLead']) assert.deepEqual(long[name],plain[name],name);
   const at=hours=>leadText(long,long.times.indexOf(long.begin+hours*3600000),long.begin+hours*3600000).replace(/<[^>]+>/g,'');
-  assert.deepEqual([-15,-12,-9,-6,0,3,4].map(at),['00Z','12Z +0h','초기장','18Z +0h','00Z +0h','00Z +3h','00Z +4h']);
+  assert.deepEqual([-15,-12,-9,-6,0,3,4].map(at),['00Z','12Z +0h','00Z','18Z +0h','00Z +0h','00Z +3h','00Z +4h']);
   state.past=false;
   assert.deepEqual((await withAnalyses(make())).leads,leads);
+});
+
+test('analyses before the forecast are dots; the line starts with the forecast',()=>{
+  const page=fs.readFileSync(path.join(__dirname,'..','meteogram.js'),'utf8').replace(/\r\n/g,'\n');
+  const from=page.indexOf('const dashed=element.estimated'),to=page.indexOf('if(dots) out+=',from);
+  const draw=new Function('s','frame','y','C',`const element={},compact=false,state={},right=1000,PREV_OPACITY=[1],LINE_GAP=${12*core.HOUR_MS},HOUR=${core.HOUR_MS},valueOf=(e,s,k)=>s.list[k];let out='';${page.slice(from,to)}return {out,dots};`);
+  const hour=core.HOUR_MS,frame={left:0,x:time=>time/hour*10};
+  const {out,dots}=draw({role:'current',info:{color:'red'},begin:12*hour,times:[0,6,12,15].map(h=>h*hour),list:[1,2,3,4]},frame,value=>value,core);
+  assert.match(out,/ d="M120\.0 3\.0L150\.0 4\.0"/);
+  assert.equal(dots.split('M').length-1,4);
 });
 
 test('minimap zoom keeps the place under the cursor, stays inside the map and ends at its limits',()=>{

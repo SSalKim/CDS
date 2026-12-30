@@ -1480,16 +1480,20 @@ series.slice().reverse().forEach(s=>{
 const dashed=element.estimated && s.info.estimatedDew;
 const fade=s.role==='previous'?PREV_OPACITY[Math.min((s.age||1)-1,PREV_OPACITY.length-1)]:1;
 let path='',dots='',open=false,lastDot=-Infinity,lastTime=null;
-const r=compact?1.5:1.8;
+const small=compact?1.5:1.8;
 s.times.forEach((time,k)=>{
 const value=valueOf(element,s,k);
 // 빈 리드는 건너뛰어 잇고(등압면은 CMC·ICON 6시간, KIM·UKUM 3시간 간격, 12-21), 관측은 3시간·모델은 12시간 넘게 비면 끊는다.
 if(value===null) return;
 if(lastTime!==null && time-lastTime>(s.obs?3*HOUR:LINE_GAP)) open=false;
 const px=frame.x(time),py=y(value);
+// 「지난 3일」의 초기장은 6·12시간 간격이라 잇지 않고 점만 찍는다(12-30 사용자: 직선이면 그 사이의 일변화가 잘려 보인다).
+const past=time<s.begin,r=past?small+.6:small;
+if(!past){
 path+=`${open?'L':'M'}${px.toFixed(1)} ${py.toFixed(1)}`;
 open=true;
 lastTime=time;
+}
 if(!s.obs && s.role==='current' && px>=frame.left-r && px<=right+r && px-lastDot>=4){
 dots+=`M${(px-r).toFixed(1)} ${py.toFixed(1)}a${r} ${r} 0 1 0 ${2*r} 0a${r} ${r} 0 1 0 ${-2*r} 0`;
 lastDot=px;
@@ -1707,8 +1711,8 @@ if(s.obs || s.role!=='current') return;
 firstModel=Math.min(firstModel,s.begin);
 s.times.forEach(t=>{if(time===null || Math.abs(t-raw)<Math.abs(time-raw)) time=t;});
 });
-// 예보 시작 전은 관측 시각에 맞춘다(「지난 3일」이면 초기장 시각에도).
-if(raw<firstModel){
+// 예보 시작 전은 관측 시각에 맞춘다. 「지난 3일」의 초기장 점 가까이(6px)에서는 그 초기장 시각에 맞춘다.
+if(raw<firstModel && !(time<firstModel && Math.abs(frame.x(time)-x)<=6)){
 time=null;
 state.visible.forEach(s=>{
 if(!s.obs && s.role!=='current') return;
@@ -1753,7 +1757,8 @@ return `<span class="mg-between">${text}<i class="mg-star">*</i></span>`;
 
 function betweenText(element,s,time){
 const has=element.barbsOnly?k=>windAt(s,element,k).speed!==null:k=>valueOf(element,s,k)!==null;
-if(s.obs) return '';
+// 관측과 「지난 3일」의 초기장은 사이를 채우지 않는다.
+if(s.obs || time<s.begin) return '';
 const around=C.leadsAround(s.times,time,has,LINE_GAP);
 if(!around) return '';
 const {before,after,ratio}=around;
@@ -1777,8 +1782,8 @@ return `${Number(speed.toFixed(1))<=CALM_SPEED?'-':compass(direction)} ${element
    어느 요소든 값이 있는 리드만 예보로 본다(아직 안 나온 리드나 WeatherNext 3의 빈 +0h에는 리드를 적지 않는다). */
 function leadText(s,k,time){
 const has=n=>Object.values(s.values).some(list=>Number.isFinite(list[n]));
-// 「지난 3일」의 초기장은 그 초기장의 생산시각을 적고, 초기장 사이의 내삽값은 「초기장」이라고만 적는다.
-if(time<s.begin && time>=s.times[0]) return k>=0 && has(k)?`<small class="mg-lead-own">${C.leadLabel(C.cycleKey(time),time,[time,time])}</small>`:'<small>초기장</small>';
+// 「지난 3일」의 초기장은 그 초기장의 생산시각을 적는다.
+if(k>=0 && time<s.begin && has(k)) return `<small class="mg-lead-own">${C.leadLabel(C.cycleKey(time),time,[time,time])}</small>`;
 return `<small${k>=0 && has(k)?' class="mg-lead-own"':''}>${C.leadLabel(s.cycle,time,rangeOf(s,has))}</small>`;
 }
 
@@ -1949,7 +1954,7 @@ if(match) sources.add(match[1]); else if(text) extra.add(text);
 if(state.location&&state.location.type==='point'&&state.location.elevationSource==='dem'&&state.demAttribution) extra.add(state.demAttribution);
 const rows=[
 ['조작','휠은 위아래 이동, Shift+휠은 그래프 세로축 확대. 두 번 누르면 풀림. 그래프 이름 왼쪽 화살표로 순서 바꾸기. 모델 이름 아래 생산시각을 누르면 그 모델만 다른 생산시각으로 볼 수 있음(위의 자료생산시각을 고르면 모두 다시 맞춰짐). 위도·경도·해발고도는 Enter를 누르거나 칸 밖을 누르면 적용. 지점 옆 지도에서는 지점이나 빈 곳을 눌러 고르기(휠이나 두 손가락으로 확대, 끌어서 이동).'],
-['지난 3일',hasAnalyses()?'생산시각 앞 3일을 관측과 각 모델의 앞선 초기장(+0h)으로 채움. 초기장은 6시간(CMC는 12시간) 간격이라 강수·적설과 ▲▼에는 쓰지 않음.':''],
+['지난 3일',hasAnalyses()?'생산시각 앞 3일을 관측과 각 모델의 앞선 초기장(+0h)으로 채움. 초기장은 잇지 않고 점으로만 찍음. 6시간(CMC는 12시간) 간격이라 강수·적설과 ▲▼에는 쓰지 않음.':''],
 ['격자','주변 4개 중 지점과 고도가 가장 비슷한 육지 격자.'],
 ['기온',state.corr?`격자와 지점의 고도차 100 m마다 ${C.LAPSE_RATE*100}°C 보정. 역전층이나 분지에서는 틀릴 수 있음.`:'모델 격자 값 그대로.'],
 ['습도','기온과 이슬점으로 계산. AIGFS는 고층 습도로 추정(점선). 영하에서도 관측과 같은 물 기준. 기상청 KIM 그림은 영하에서 얼음 기준이라 습도가 더 높게 적힘(−2°C에서 약 2%p, −13°C에서 약 9%p). 2026년 12월 29일 06UTC까지의 KIM 자료는 그 그림과 같은 얼음 기준.'],
