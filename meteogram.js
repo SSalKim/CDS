@@ -1459,10 +1459,10 @@ series.forEach((s,slot)=>{
 bars.get(s).forEach(item=>{
 if(item.value===null || item.value<=0 || item.end<=frame.start || item.start>=frame.end) return;
 const x0=frame.x(item.start),x1=frame.x(item.end);
-// 예보 시작 전에는 관측뿐이라 폭을 나누지 않는다.
-const alone=item.end<=state.sumStart,w=alone?x1-x0:(x1-x0)/n;
+// 예보 시작 전에는 관측뿐이라 구간 가운데에 세운다. 굵기는 예보 구간의 막대만큼(12-30 사용자: 가늘게), 모델이 적어도 6px까지.
+const alone=item.end<=state.sumStart,w=alone?Math.min(6,Math.max((x1-x0)/n,(x1-x0)*.2)):(x1-x0)/n;
 const barTop=y(item.value);
-out+=`<rect x="${(x0+(alone?0:slot*w)+0.4).toFixed(1)}" y="${barTop.toFixed(1)}" width="${Math.max(0.8,w-0.8).toFixed(1)}" height="${(y(0)-barTop).toFixed(1)}" ${barPaint(element,s.info.color)}/>`;
+out+=`<rect x="${(x0+(alone?(x1-x0-w)/2:slot*w)+0.4).toFixed(1)}" y="${barTop.toFixed(1)}" width="${Math.max(0.8,w-0.8).toFixed(1)}" height="${(y(0)-barTop).toFixed(1)}" ${barPaint(element,s.info.color)}/>`;
 });
 });
 if(acc){
