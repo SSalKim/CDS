@@ -280,7 +280,7 @@ test('value table label: cycle hour and lead, the star of an interpolated value 
   assert.equal(core.leadLabel(cycle,base+240*H,range),'00Z'); // past the model's last lead
   assert.equal(core.leadLabel(cycle,base+3*H,range),'00Z'); // before its first lead
   const page=fs.readFileSync(path.join(__dirname,'..','meteogram.js'),'utf8');
-  assert.match(page,/<span\$\{note\}>\*선형보간<\/span>/);
+  assert.match(page,/<span class="mg-tip-star[^>]*>\*선형보간<\/span>/);
   // The star hangs outside the number, so the decimal points of a column stay in line.
   const css=fs.readFileSync(path.join(__dirname,'..','meteogram.css'),'utf8');
   assert.match(css,/\.mg-star\{position:absolute;left:100%;/);
@@ -643,9 +643,18 @@ test('value table: time, note and units in the head',()=>{
   const page=fs.readFileSync(path.join(__dirname,'..','meteogram.js'),'utf8');
   const tip=page.slice(page.indexOf('function showTooltip'),page.indexOf('function hideTooltip'));
   assert.match(tip,/<th class="mg-tip-time">\$\{formatKst\(time\)\}<\/th>\$\{head\}.*<th class="mg-tip-note">.*placeName\(\).*\*선형보간.*\$\{units\}/);  // time, place and the note above the model names
-  // The note shows only with a star in the table, and keeps its place without one.
-  assert.match(tip,/const note=rows\.includes\('mg-star'\)\?'':' class="mg-tip-off"';/);
-  assert.match(fs.readFileSync(path.join(__dirname,'..','meteogram.css'),'utf8'),/\.mg-tip-off\{visibility:hidden;\}/);
+  // Without a star in the table the note stays, dimmed, and its brightness changes slowly.
+  assert.match(tip,/const bright=rows\.includes\('mg-star'\)\?1:NOTE_DIM;/);
+  // The table is written anew at every move of the mouse: the fade goes on from where the clock says it is.
+  const shadeNote=new Function(page.slice(page.indexOf('const NOTE_DIM='),page.indexOf('function showTooltip'))+'\nreturn shadeNote;')();
+  const shade=(...args)=>Number(shadeNote(...args).toFixed(3));
+  assert.equal(shade(1,1000,true),1);
+  assert.equal(shade(0.3,1500,false),1);     // the star has just gone: still bright
+  assert.equal(shade(0.3,1600,false),0.65);  // half way after 100 ms, moving or not
+  assert.equal(shade(1,1650,false),0.475);
+  assert.equal(shade(1,1700,false),0.65);    // back up from there
+  assert.equal(shade(1,5000,false),1);
+  assert.equal(shade(0.3,9000,true),0.3);    // a table that opens anew does not fade
   assert.doesNotMatch(tip,/mg-lead-between/);
   assert.match(tip,/mg-tip-unit mg-ext-min">℃.*mg-tip-unit mg-ext-max">℃/);
 });
