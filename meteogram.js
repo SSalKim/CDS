@@ -38,6 +38,8 @@ const FIT_WN3_KEY='verify/stations-weathernext.json';
 const STATION_OBS_KEY='meteogram/obs.json';
 const STATION_OBS_FRESH_MS=5*60000;
 const TASTAT_KEY=day=>`verify/obs/tastat/${day}.json.gz`;
+// 고층관측 9곳(생산 meteogram/sondes.py). 들어오는 대로 새로 쓰이는 작은 파일 하나다.
+const SONDES_KEY='meteogram/sondes.json.gz';
 const PRECIP_HOURS=6;
 // 모델 선은 리드가 이보다 넓게 비면 끊는다. 값 표의 사이 값도 같은 기준이다.
 const LINE_GAP=12*HOUR;
@@ -72,11 +74,11 @@ const ELEMENTS=[
 {id:'precip',title:'강수(6H·누적)',short:'6H강수',accShort:'누적강수',tip:'mm',unit:'mm',on:true,bars:'rain',acc:true,zero:true,minSpan:2},
 // 적설(12-21 사용자): 일기도와 같은 매뉴얼 SR 식과 구간으로 강수·기온·습도·850 hPa 기온에서 계산(meteogram-core snowWindows). OBS는 매시 적설 깊이가 늘어난 양(12-30 사용자).
 {id:'snow',title:'적설(6H·누적)',short:'6H적설',accShort:'누적적설',tip:'cm',unit:'cm',bars:'snow',acc:true,zero:true,minSpan:1},
-{id:'z500',title:'500hPa 고도',short:'Z500',tip:'gpm',unit:'gpm',on:true,minSpan:60,digits:0,field:'z500'},
-{id:'t700',title:'700hPa 기온',short:'T700',tip:'℃',unit:'°C',minSpan:6,field:'t700'},
-{id:'t850',title:'850hPa 기온',short:'T850',tip:'℃',unit:'°C',minSpan:6,field:'t850'},
+{id:'z500',title:'500hPa 고도',sonde:true,short:'Z500',tip:'gpm',unit:'gpm',on:true,minSpan:60,digits:0,field:'z500'},
+{id:'t700',title:'700hPa 기온',sonde:true,short:'T700',tip:'℃',unit:'°C',minSpan:6,field:'t700'},
+{id:'t850',title:'850hPa 기온',sonde:true,short:'T850',tip:'℃',unit:'°C',minSpan:6,field:'t850'},
 {id:'wind850',title:'850hPa 바람',short:'U850',tip:'knots',knots:true,unit:'',barbsOnly:true,u:'u850',v:'v850'},
-{id:'t925',title:'925hPa 기온',short:'T925',tip:'℃',unit:'°C',minSpan:6,field:'t925'},
+{id:'t925',title:'925hPa 기온',sonde:true,short:'T925',tip:'℃',unit:'°C',minSpan:6,field:'t925'},
 {id:'wind925',title:'925hPa 바람',short:'U925',tip:'knots',knots:true,unit:'',barbsOnly:true,u:'u925',v:'v925'}
 ];
 
@@ -441,9 +443,11 @@ async function loadObs(location,start){
 const base={model:'obs',role:'current',obs:true,info:infoOf('obs')};
 const station=location.type==='station'?state.stationById.get(location.id):null;
 if(!station) return {...base,missing:'지점 관측만 표시'};
-const obs=await hourlyObs(station,start).catch(error=>{if(station.aws) throw error;return null;}) || (station.aws?null:await dailyObs(station,start));
+const sondes=C.SONDES[Number(station.stn)]?state.store.gzJson(SONDES_KEY).catch(()=>null):null;
+let obs=await hourlyObs(station,start).catch(error=>{if(station.aws) throw error;return null;}) || (station.aws?null:await dailyObs(station,start));
 if(!obs || !obs.times.length) return {...base,missing:'관측 자료 없음'};
-const series={...base,times:obs.times,rn:obs.rn,rnd:obs.rnd,sdt:obs.sdt,snowKnown:obs.snowKnown,from:start,values:{t2m:obs.t2m,td2m:obs.td2m,mslp:obs.mslp,u10:obs.u10,v10:obs.v10}};
+obs=C.withSondes(obs,await sondes,station.stn,start);
+const series={...base,times:obs.times,rn:obs.rn,rnd:obs.rnd,sdt:obs.sdt,snowKnown:obs.snowKnown,from:start,values:{t2m:obs.t2m,td2m:obs.td2m,mslp:obs.mslp,u10:obs.u10,v10:obs.v10,...obs.aloft}};
 series.rh=obs.rh||series.times.map((time,k)=>C.relativeHumidity(obs.t2m[k],obs.td2m[k]));
 const z=Number(station.elevation_m);
 series.tw=series.times.map((time,k)=>C.wetBulb(obs.t2m[k],obs.td2m[k],C.stationPressure(obs.mslp[k],obs.t2m[k],Number.isFinite(z)?z:null)));
@@ -1552,13 +1556,14 @@ if(value===null) return;
 if(lastTime!==null && time-lastTime>(s.obs?3*HOUR:LINE_GAP)) open=false;
 const px=frame.x(time),py=y(value);
 // 「지난 3일」의 초기장은 6·12시간 간격이라 잇지 않고 점만 찍는다(12-30 사용자: 직선이면 그 사이의 일변화가 잘려 보인다).
-const past=time<s.begin,r=past?small+.6:small;
+// 고층관측도 하루 2~4회라 점으로 찍는다(12-31 사용자).
+const past=time<s.begin || Boolean(s.obs && element.sonde),r=past?small+.6:small;
 if(!past){
 path+=`${open?'L':'M'}${px.toFixed(1)} ${py.toFixed(1)}`;
 open=true;
 lastTime=time;
 }
-if(!s.obs && s.role==='current' && px>=frame.left-r && px<=right+r && px-lastDot>=4){
+if((!s.obs || element.sonde) && s.role==='current' && px>=frame.left-r && px<=right+r && px-lastDot>=4){
 dots+=`M${(px-r).toFixed(1)} ${py.toFixed(1)}a${r} ${r} 0 1 0 ${2*r} 0a${r} ${r} 0 1 0 ${-2*r} 0`;
 lastDot=px;
 }
@@ -2047,6 +2052,7 @@ const rows=[
 ['별표(*)','그 시각 예보가 없는 모델은 앞뒤 예보를 선형보간한 값을 회색으로 적고, 그 값 뒤에 별표를 붙임. 최고·최저와 통계에는 쓰지 않음.'],
 ['예측력','이 지점의 최근 30일 관측과 1~3일 예보를 비교한 결과.'],
 ['관측','국내 지상(SFC)·방재(AWS) 지점의 매시 정시자료. 기상청이 품질관리(MQC)로 뺀 값은 비워 두고, 강수·적설은 그 앞뒤 값의 차로 셈. 아침최저·낮최고는 일 통계. 이슬점은 기온과 습도로 계산.'],
+['고층관측','백령도, 북강릉, 추풍령, 포항, 창원, 흑산도, 한남(태풍센터), 덕적북리, 안마도에서 하루 2회(위험기상 때 4회) 띄우는 존데. 등압면 기온·고도는 점, 바람은 바람깃으로 OBS에 표시하며, 관측시각 뒤 10~70분에 지점마다 따로 들어옴.'],
 ['자료 출처',[...sources].join(', ')],
 ...[...extra].map(text=>['',text])
 ];

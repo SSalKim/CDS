@@ -848,6 +848,18 @@ test('snow depth with real zeros: a withheld hour is unknown, never melted snow 
   assert.equal(core.obsSnow(late,[10,10,null,null,10,10]).reduce((sum,item)=>sum+item.value,0),0);
 });
 
+test('radiosondes join the hourly observations of their station; values found wrong stay out',()=>{
+  const hour=3600000,start=core.cycleTime('2026123011'),obs={times:[start,start+2*hour],t2m:[1,3],rn:null,snowKnown:true};
+  const level=(t,z)=>[t,z,5,-5];
+  const file={stations:{186:{2026122900:{850:level(9,1)},2026123012:{925:level(-1,780),850:level(-3,1500),500:level(-20,5600)},2026123018:{850:level(-4,1480)}}},faults:{2026123018:{186:['mass']}}};
+  const out=core.withSondes(obs,file,885,start);
+  assert.deepEqual(out.times,[start,start+hour,start+2*hour,start+7*hour]);
+  assert.deepEqual([out.t2m,out.rn,out.snowKnown],[[1,null,3,null],null,true]);
+  assert.deepEqual([out.aloft.t925,out.aloft.t850,out.aloft.z500,out.aloft.u850],[[null,-1,null,null],[null,-3,null,null],[null,5600,null,null],[null,5,null,5]]);
+  assert.equal(core.withSondes(obs,file,108,start),obs);
+  assert.equal(core.withSondes(obs,null,885,start),obs);
+});
+
 test('station list: surface stations, then AWS ones inside each office; search by name, number and address',()=>{
   const {mergeStations,search}=require('../meteogram-stations.js');
   const surface=[{id:'47108',stn:108,name:'서울',group:'47108'},{id:'47112',stn:112,name:'인천',group:'47108'},{id:'47143',stn:143,name:'대구',group:'47143'},{id:'47098',stn:98,name:'동두천',group:'47108'}];
