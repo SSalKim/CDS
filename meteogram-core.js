@@ -493,6 +493,11 @@ for(let k=1;k<leads.length;k++){
 intervals.push({start:base+leads[k-1]*HOUR_MS,end:base+leads[k]*HOUR_MS,value:values[k]});
 }
 if(!binHours) return intervals.map(item=>({...item,value:item.value===null || item.value===undefined?null:item.value}));
+return binBars(intervals,binHours);
+}
+
+/* 구간 목록을 UTC binHours 구간으로 합친다. 빈 곳이 있거나 경계에 걸친 구간이 있으면 그 구간은 null. */
+function binBars(intervals,binHours){
 const size=binHours*HOUR_MS;
 const bins=new Map();
 intervals.forEach(item=>{
@@ -738,9 +743,38 @@ const rad=Math.PI/180;
 return {
 times:rows.map(row=>row.time),
 t2m:get('ta'),td2m:get('td'),mslp:get('ps'),rn:get('rn'),sd3:get('sd3'),
+// 일강수량. 열이 없는 옛 파일이 섞이면 null(강수량 rn으로 센다).
+rnd:rows.some(row=>row.rnd===undefined)?null:get('rnd'),
 u10:ws.map((speed,k)=>speed===null||wd[k]===null?null:-speed*Math.sin(wd[k]*rad)),
 v10:ws.map((speed,k)=>speed===null||wd[k]===null?null:-speed*Math.cos(wd[k]*rad))
 };
+}
+
+/* 관측 강수 구간 목록 [{start,end,value}]: 일강수량(RN_DAY)의 차(12-30 사용자). 겨울에도 매시간 나온다.
+   일강수량은 00:01부터 24:00 KST까지 쌓이므로 00시 값은 전날 것이고 01시 값부터 새 날이다.
+   - 빈 시각은 건너뛰고 다음 값까지를 한 구간으로 센다. 자정을 넘겨 비면 자정까지는 모르므로 null, 자정 뒤는 그날 값 그대로다.
+   - 품질검사로 값이 줄었다 다시 늘어도 두 번 세지 않게 그날의 가장 큰 값과의 차로 센다. */
+function obsRain(times,rnd){
+const day=24*HOUR_MS,kst=9*HOUR_MS;
+const out=[];
+let last=null,top=0;
+times.forEach((time,k)=>{
+if(rnd[k]===null) return;
+const start=Math.floor((time+kst-1)/day)*day-kst;
+if(last!==null){
+let from=last;
+if(start>=last){
+if(start>last) out.push({start:last,end:start,value:null});
+from=start;
+top=0;
+}
+out.push({start:from,end:time,value:round(Math.max(0,rnd[k]-top),2)});
+}
+else top=0;
+top=Math.max(top,rnd[k]);
+last=time;
+});
+return out;
 }
 
 /* 관측 매시 강수를 UTC binHours 구간으로 합친다(구간의 매시 값이 다 있어야 표시). */
@@ -1070,7 +1104,7 @@ return [1,3,6,12].find(step=>step*hourWidth>=gap)||24;
 const api={GRID_MAGIC,DEM_MAGIC,BOX,FIELDS,DEFAULT_TIE_M,HOUR_MS,relativeHumidity,zoomWindow,panWindow,barsFrom,normalizeOrder,moveInOrder,
 parseGridHeader,parseDemHeader,bisectRight,distanceKm,insideGrid,selectPoint,pointRange,decodePoint,stationHeadPoint,
 demOffset,readInt16,insideBox,windSpeed,windDirection,cycleTime,cycleKey,previousLeads,precipBars,extremeWindows,PERIODS,periodExtremes,ensembleExtremes,leadsAround,mix,leadLabel,LAPSE_RATE,heightCorrection,correctedPair,shiftPeriods,chooseCycle,previousCycles,fromHourZero,
-niceScale,rangeTicks,zoomRange,obsSeries,obsPrecipBins,obsSnowBins,wetBulb,stationPressure,snowWindows,snowDepth,kmaSnowWindow,KMA_SNOW_WINDOW_CUTOVER,accumulate,stationFit,fitWithGuest,encodeGrid,buildSample,SAMPLE_STATIONS,stationGroups,barbStep,totalAt,obsRainStep};
+niceScale,rangeTicks,zoomRange,obsSeries,obsPrecipBins,obsSnowBins,wetBulb,stationPressure,snowWindows,snowDepth,kmaSnowWindow,KMA_SNOW_WINDOW_CUTOVER,accumulate,stationFit,fitWithGuest,encodeGrid,buildSample,SAMPLE_STATIONS,stationGroups,barbStep,totalAt,obsRain,obsRainStep,binBars};
 
 if(typeof module!=='undefined' && module.exports) module.exports=api;
 else global.MeteogramCore=api;

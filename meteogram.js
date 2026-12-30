@@ -66,9 +66,9 @@ const ELEMENTS=[
 {id:'tw',title:'지상 습구온도',short:'습구',tip:'℃',unit:'°C',minSpan:6,estimated:true,value:(s,k)=>s.tw?s.tw[k]:null},
 {id:'wind10',title:'지상바람',short:'바람',tip:'m/s',unit:'',on:true,barbsOnly:true,u:'u10',v:'v10'},
 {id:'mslp',title:'해면기압',short:'기압',tip:'hPa',unit:'hPa',minSpan:10,field:'mslp'},
-{id:'precip',title:'강수(6H·누적)',short:'6H강수',accShort:'누적강수',tip:'mm',unit:'막대 mm/6h, 선 누적 mm',unitShort:'mm',on:true,bars:'rain',acc:true,zero:true,minSpan:2},
+{id:'precip',title:'강수(6H·누적)',short:'6H강수',accShort:'누적강수',tip:'mm',unit:'mm',on:true,bars:'rain',acc:true,zero:true,minSpan:2},
 // 적설(12-21 사용자): 일기도와 같은 매뉴얼 SR 식과 구간으로 강수·기온·습도·850 hPa 기온에서 계산(meteogram-core snowWindows). OBS는 3시간 신적설.
-{id:'snow',title:'적설(6H·누적)',short:'6H적설',accShort:'누적적설',tip:'cm',unit:'막대 cm/6h, 선 누적 cm',unitShort:'cm',bars:'snow',acc:true,zero:true,minSpan:1},
+{id:'snow',title:'적설(6H·누적)',short:'6H적설',accShort:'누적적설',tip:'cm',unit:'cm',bars:'snow',acc:true,zero:true,minSpan:1},
 {id:'z500',title:'500hPa 고도',short:'Z500',tip:'gpm',unit:'gpm',on:true,minSpan:60,digits:0,field:'z500'},
 {id:'t700',title:'700hPa 기온',short:'T700',tip:'℃',unit:'°C',minSpan:6,field:'t700'},
 {id:'t850',title:'850hPa 기온',short:'T850',tip:'℃',unit:'°C',minSpan:6,field:'t850'},
@@ -356,7 +356,7 @@ for(let day=Math.floor(start/(24*HOUR))*24*HOUR;day<=end;day+=24*HOUR) days.push
 const files=await Promise.all(days.map(day=>cached(state.caches.obs,day,()=>state.store.gzJson(OBS_KEY(day)).catch(()=>null))));
 const obs=C.obsSeries(files,station.stn);
 if(!obs.times.length) return {...base,missing:'관측 자료 없음'};
-const series={...base,times:obs.times,rn:obs.rn,sd3:obs.sd3,from:start,values:{t2m:obs.t2m,td2m:obs.td2m,mslp:obs.mslp,u10:obs.u10,v10:obs.v10}};
+const series={...base,times:obs.times,rn:obs.rn,rnd:obs.rnd,sd3:obs.sd3,from:start,values:{t2m:obs.t2m,td2m:obs.td2m,mslp:obs.mslp,u10:obs.u10,v10:obs.v10}};
 series.rh=series.times.map((time,k)=>C.relativeHumidity(obs.t2m[k],obs.td2m[k]));
 const z=Number(station.elevation_m);
 series.tw=series.times.map((time,k)=>C.wetBulb(obs.t2m[k],obs.td2m[k],C.stationPressure(obs.mslp[k],obs.t2m[k],Number.isFinite(z)?z:null)));
@@ -1029,7 +1029,7 @@ state.full=domain;
 state.sumStart=domain.sumStart;
 const view=domain;
 ui.zoomReset.hidden=!Object.keys(state.yView).length;
-// 누적 꺾은선(강수·적설)의 오른쪽 세로축 자리
+// 6시간 막대(강수·적설)의 오른쪽 세로축 자리. 왼쪽은 누적(12-30 사용자)
 const rightAxis=shown.some(element=>element.acc);
 const frame={width,left:compact?40:50,right:rightAxis?(compact?30:40):(compact?8:14),start:view.start,end:view.end};
 frame.x=time=>frame.left+(time-frame.start)/(frame.end-frame.start)*(frame.width-frame.left-frame.right);
@@ -1135,19 +1135,20 @@ series.barCache=series.barCache||{};
 if(!series.barCache[kind]){
 if(element.bars==='snow') series.barCache[kind]=series.obs?C.barsFrom(C.obsSnowBins(series.times,series.sd3||[],PRECIP_HOURS),state.sumStart)
 :C.precipBars(series.cycle,series.snow.leads,series.snow.values,PRECIP_HOURS);
-else series.barCache[kind]=series.obs?C.barsFrom(C.obsPrecipBins(series.times,series.rn,PRECIP_HOURS),state.sumStart)
+else series.barCache[kind]=series.obs?C.barsFrom(series.rnd?C.binBars(C.obsRain(series.times,series.rnd),PRECIP_HOURS):C.obsPrecipBins(series.times,series.rn,PRECIP_HOURS),state.sumStart)
 :C.precipBars(series.cycle,series.leads,series.values.precip,PRECIP_HOURS);
 }
 return series.barCache[kind];
 }
 
-/* 누적에 쓰는 구간은 자료 간격 그대로다(12-30 사용자: 모델은 1·3·6시간, 관측 강수는 1시간이나 3시간, 관측 신적설은 3시간). */
+/* 누적에 쓰는 구간은 자료 간격 그대로다(12-30 사용자: 모델은 1·3·6시간, 관측 강수는 1시간, 관측 신적설은 3시간). 일강수량이 없는 옛 관측 파일은 1시간이나 3시간 강수량을 쓴다. */
 function ownBars(element,series){
 const kind=barKind(element,series)+'Own';
 series.barCache=series.barCache||{};
 if(!series.barCache[kind]){
 let bars;
-if(series.obs) bars=C.barsFrom(element.bars==='snow'?C.obsSnowBins(series.times,series.sd3||[],3):C.obsPrecipBins(series.times,series.rn,C.obsRainStep(series.times,series.rn)),state.sumStart);
+if(series.obs) bars=C.barsFrom(element.bars==='snow'?C.obsSnowBins(series.times,series.sd3||[],3)
+:series.rnd?C.obsRain(series.times,series.rnd):C.obsPrecipBins(series.times,series.rn,C.obsRainStep(series.times,series.rn)),state.sumStart);
 else if(element.bars==='snow') bars=C.precipBars(series.cycle,series.snow.own.leads,series.snow.own.values);
 else bars=C.precipBars(series.cycle,series.leads,series.values.precip);
 series.barCache[kind]=bars;
@@ -1183,9 +1184,9 @@ const {unit,corrected}=titleParts(element,compact);
 return `<text class="mg-panel-title" x="${frame.left}" y="12">${element.title}${unit?` <tspan class="mg-unit">(${unit})</tspan>`:''}${corrected?` <tspan class="mg-corr">${corrected}</tspan>`:''}${extra?` <tspan class="mg-unit">${extra}</tspan>`:''}</text>`;
 }
 
-/* 좁은 화면에서는 단위와 보정 표시를 줄여 오른쪽 문구 자리를 남긴다. */
+/* 좁은 화면에서는 보정 표시를 줄여 오른쪽 문구 자리를 남긴다. */
 function titleParts(element,compact){
-return {unit:compact?element.unitShort||element.unit:element.unit,corrected:state.corr&&element.id==='t2m'?(compact?'보정':'고도 보정'):''};
+return {unit:element.unit,corrected:state.corr&&element.id==='t2m'?(compact?'보정':'고도 보정'):''};
 }
 
 /* 제목 줄 오른쪽 끝의 예측력 문구. 설명이 뜨도록 마우스를 받는 사각형보다 나중에 그린다. */
@@ -1298,11 +1299,14 @@ const empty=min===Infinity;
 const auto=element.fixed?fixedScale(element.fixed,compact?3:5):element.extremes&&!empty?tightScale(min,max,element.minSpan,compact?3:(plot>140?6:4))
 :C.niceScale(min,max,compact?3:(plot>140?6:4),{zero:element.zero,minSpan:element.minSpan,fallbackMin:0,fallbackMax:element.minSpan||1});
 // Shift+휠로 확대한 y 범위(자동 범위보다 넓어지면 자동으로 돌아간다)
-let scale=auto;
+let scale=auto,zoom=1;
 const zoomed=state.yView[element.id];
 if(zoomed){
 if(zoomed.max-zoomed.min>=auto.max-auto.min) delete state.yView[element.id];
-else scale=C.rangeTicks(zoomed.min,zoomed.max,compact?3:4);
+else{
+zoom=(zoomed.max-zoomed.min)/(auto.max-auto.min);
+scale=C.rangeTicks(zoomed.min,zoomed.max,compact?3:4);
+}
 }
 state.scales[element.id]={min:scale.min,max:scale.max,top,plot,bars:Boolean(element.bars)};
 const y=value=>top+plot-(value-scale.min)/(scale.max-scale.min)*plot;
@@ -1313,22 +1317,26 @@ let accMax=0;
 series.forEach(s=>accFor(element,s).forEach(point=>{
 if(point.value!==null && point.time>=frame.start && point.time<=frame.end+6*HOUR) accMax=Math.max(accMax,point.value);
 }));
-const accScale=C.niceScale(0,accMax,compact?3:4,{zero:true,minSpan:element.minSpan*2,fallbackMin:0,fallbackMax:element.minSpan*2});
+let accScale=C.niceScale(0,accMax,compact?3:4,{zero:true,minSpan:element.minSpan*2,fallbackMin:0,fallbackMax:element.minSpan*2});
+// 확대하면 두 축을 같은 배율로 줄인다.
+if(zoom<1) accScale=C.rangeTicks(0,accScale.max*zoom,compact?3:4);
 acc={scale:accScale,y:value=>top+plot-(value-accScale.min)/(accScale.max-accScale.min)*plot};
 }
 let out=`<svg class="mg-panel" data-panel="${element.id}" width="${frame.width}" height="${height}" role="img" aria-label="${element.title}">`;
 out+=`<defs><clipPath id="mgClip-${element.id}"><rect x="${frame.left}" y="${top}" width="${right-frame.left}" height="${plot}"/></clipPath></defs>`;
 out+=panelTitle(element,frame,compact,empty?'자료 없음':'');
 out+=verticalGrid(frame,top,top+plot);
-scale.ticks.forEach(value=>{
-if(value<scale.min-1e-9 || value>scale.max+1e-9) return;
-const py=y(value).toFixed(1);
+// 왼쪽 눈금과 가로선: 강수·적설은 누적, 나머지는 그 요소.
+const left=acc||{scale,y};
+left.scale.ticks.forEach(value=>{
+if(value<left.scale.min-1e-9 || value>left.scale.max+1e-9) return;
+const py=left.y(value).toFixed(1);
 out+=`<line class="mg-grid" x1="${frame.left}" x2="${right}" y1="${py}" y2="${py}"/>`;
-out+=`<text class="mg-ytick" x="${frame.left-4}" y="${(Number(py)+3.5).toFixed(1)}" text-anchor="end">${formatTick(value,scale.step)}</text>`;
+out+=`<text class="mg-ytick" x="${frame.left-4}" y="${(Number(py)+3.5).toFixed(1)}" text-anchor="end">${formatTick(value,left.scale.step)}</text>`;
 });
-if(acc) acc.scale.ticks.forEach(value=>{
-if(value<acc.scale.min-1e-9 || value>acc.scale.max+1e-9) return;
-out+=`<text class="mg-ytick mg-acc-tick" x="${right+4}" y="${(acc.y(value)+3.5).toFixed(1)}" text-anchor="start">${formatTick(value,acc.scale.step)}</text>`;
+if(acc) scale.ticks.forEach(value=>{
+if(value<scale.min-1e-9 || value>scale.max+1e-9) return;
+out+=`<text class="mg-ytick" x="${right+4}" y="${(y(value)+3.5).toFixed(1)}" text-anchor="start">${formatTick(value,scale.step)}</text>`;
 });
 out+=`<rect class="mg-frame" x="${frame.left}" y="${top}" width="${right-frame.left}" height="${plot}"/>`;
 out+=`<g clip-path="url(#mgClip-${element.id})">`;
@@ -1344,7 +1352,7 @@ out+=`<rect x="${(x0+slot*w+0.4).toFixed(1)}" y="${barTop.toFixed(1)}" width="${
 });
 });
 if(acc){
-// 누적은 막대 위에 꺾은선으로(오른쪽 축). 관측이 맨 위.
+// 누적은 막대 위에 꺾은선으로(왼쪽 축). 관측이 맨 위.
 series.slice().reverse().forEach(s=>{
 let path='',open=false;
 accFor(element,s).forEach(point=>{
@@ -1478,7 +1486,8 @@ return {min,max,step,ticks:Array.from({length:count},(_,k)=>min+k*step)};
 }
 
 function formatTick(value,step){
-const digits=step<1?(step<0.1?2:1):0;
+// 2.5나 0.25 간격도 반올림하지 않게 필요한 자리까지 적는다.
+const digits=[0,1].find(n=>Math.abs(step*10**n-Math.round(step*10**n))<1e-6)??2;
 return noNegativeZero(value.toFixed(digits));
 }
 
@@ -1801,7 +1810,7 @@ const rows=[
 ['기온',state.corr?`격자와 지점의 고도차 100 m마다 ${C.LAPSE_RATE*100}°C 보정. 역전층이나 분지에서는 틀릴 수 있음.`:'모델 격자 값 그대로.'],
 ['습도','기온과 이슬점으로 계산. AIGFS는 고층 습도로 추정(점선). 영하에서도 관측과 같은 물 기준. 기상청 KIM 그림은 영하에서 얼음 기준이라 습도가 더 높게 적힘(−2°C에서 약 2%p, −13°C에서 약 9%p). 2026년 12월 29일 06UTC까지의 KIM 자료는 그 그림과 같은 얼음 기준.'],
 ['바람','반깃 5, 깃 10, 삼각기 50 kt.'],
-['강수·적설','막대는 6시간 합, 선은 자료 간격(1·3·6시간)대로 쌓은 누적(오른쪽 축). 적설은 밝은 색 막대. 관측은 가장 먼저 시작하는 모델과 같은 시각부터 쌓으며, 3시간마다 보고되는 때는 3시간 간격. 모델 적설은 기상청 적설비 식을 일기도와 같은 구간(3·6·12시간)에 적용하고, 누적은 그 값을 구간 안의 강수 비율로 나눠 쌓음.'],
+['강수·적설','선은 자료 간격(1·3·6시간)대로 쌓은 누적(왼쪽 축), 막대는 6시간 합(오른쪽 축). 적설은 밝은 색 막대. 관측은 가장 먼저 시작하는 모델과 같은 시각부터 쌓으며, 강수는 일강수량의 1시간 차, 적설은 3시간 신적설을 더함(녹거나 가라앉은 양은 빼지 않음). 모델 적설은 기상청 적설비 식을 일기도와 같은 구간(3·6·12시간)에 적용하고, 누적은 그 값을 구간 안의 강수 비율로 나눠 쌓음.'],
 ['▲▼','▲ 낮최고(10~18시), ▼ 아침최저(04~09시). 숫자는 위부터 최고·평균·최저, 「n개」는 남은 모델 수. 모델 하나와 관측은 값이 나온 시각에, 모델 종합은 그 시각들의 평균에 표시.'],
 ['3시간 값','AIFS·AIGFS의 원자료는 6시간 간격. 2026년 12월 29일 06UTC 자료부터 84시간까지, 12UTC 자료부터 240시간까지는 그 사이 시각을 일기도와 같은 기계학습 값으로 채우고 ▲▼에도 씀.'],
 ['별표(*)','그 시각 예보가 없는 모델은 앞뒤 예보를 선형보간한 내삽값을 회색으로 적고, 예측시각에 별표를 붙임.'],

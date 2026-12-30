@@ -567,6 +567,37 @@ test('running totals follow the data step; between two data times only model rai
   assert.deepEqual(core.accumulate(core.obsPrecipBins(times,[0,0,1.5,0,0,2],3)).map(point=>point.value),[0,1.5,3.5]);
 });
 
+test('observed rain is the hourly step of the daily amount, which starts again after midnight KST',()=>{
+  // Hours of 26 December KST: 00 KST still holds the day before.
+  const midnight=core.cycleTime('2026122515'),at=h=>midnight+h*core.HOUR_MS;
+  const steps=list=>core.obsRain(list.map(([h])=>at(h)),list.map(([,value])=>value)).map(bar=>[(bar.start-midnight)/core.HOUR_MS,(bar.end-midnight)/core.HOUR_MS,bar.value]);
+  // Ulleungdo: 9.8, 12.9, 15.6 | 1.8, 2.2
+  assert.deepEqual(steps([[-2,9.8],[-1,12.9],[0,15.6],[1,1.8],[2,2.2],[3,2.2]]),[[-2,-1,3.1],[-1,0,2.7],[0,1,1.8],[1,2,0.4],[2,3,0]]);
+  // A day that already has more at 01 KST than the whole day before.
+  assert.deepEqual(steps([[-1,0.2],[0,0.2],[1,3]]).at(-1),[0,1,3]);
+  // A missing hour joins the next one; over midnight only the new day is known.
+  assert.deepEqual(steps([[1,1],[2,null],[3,4]]),[[1,3,3]]);
+  assert.deepEqual(steps([[-1,5],[0,null],[1,null],[2,0.7]]),[[-1,0,null],[0,2,0.7]]);
+  // Quality control took the amount back and gave it again.
+  assert.deepEqual(steps([[1,0.3],[2,0],[3,0.5]]),[[1,2,0],[2,3,0.2]]);
+  // 6 h bars (03, 09, 15, 21 KST): null where an hour is missing across an edge.
+  const hours=Array.from({length:16},(_,h)=>h),bars=skip=>core.binBars(core.obsRain(hours.map(at),hours.map(h=>h===0?9:h===skip?null:h)),6).map(bar=>bar.value);
+  assert.deepEqual(bars(null),[null,6,6]);
+  assert.deepEqual(bars(5),[null,6,6]);
+  assert.deepEqual(bars(9),[null,null,null]);
+  const file=(date,columns,row)=>({date,columns,hours:{'00':{'115':row}}});
+  assert.deepEqual(core.obsSeries([file('20261226',['rn','rnd'],[0,1.5])],115).rnd,[1.5]);
+  assert.equal(core.obsSeries([file('20261225',['rn'],[0]),file('20261226',['rn','rnd'],[0,1.5])],115).rnd,null);
+});
+
+test('axis numbers keep the digits of their step',()=>{
+  const page=fs.readFileSync(path.join(__dirname,'..','meteogram.js'),'utf8');
+  const part=(from,to)=>page.slice(page.indexOf(from),page.indexOf(to,page.indexOf(from)));
+  const source=part('function noNegativeZero(','/* 해발고도')+part('function formatTick(','/* 북반구 바람깃');
+  const formatTick=new Function(source+'return formatTick;')();
+  assert.deepEqual([[12.5,2.5],[10,5],[0.5,0.5],[0.75,0.25],[0.05,0.05],[-0,2]].map(([value,step])=>formatTick(value,step)),['12.5','10','0.5','0.75','0.05','0']);
+});
+
 test('snow is shared by the rain inside each chart window and keeps its sum',()=>{
   const cycle=core.KMA_SNOW_WINDOW_CUTOVER;
   const leads=[0,1,2,3,4,5,6,78,81,84,87,90,93,96,102,108],n=leads.length;
