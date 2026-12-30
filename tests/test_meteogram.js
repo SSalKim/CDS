@@ -888,6 +888,12 @@ test('minimap: the names of the 16 provinces lie inside the map and apart from e
   at.forEach(([x,y],k)=>at.slice(k+1).forEach(([x2,y2],n)=>assert.ok(Math.abs(x-x2)>=24 || Math.abs(y-y2)>=13,`${map.REGIONS[k][0]} ${map.REGIONS[k+1+n][0]}`)));
 });
 
+test('station 262 is written 고흥 on this page',()=>{
+  const {mergeStations}=require('../meteogram-stations.js');
+  const list=mergeStations([{id:'47262',stn:262,name:'나로도',group:'47156'}],[{id:'262',stn:262,name:'고흥',group:'47156',address:'고흥읍'},{id:'790',stn:790,name:'나로도',group:'47156'}]);
+  assert.deepEqual(list.map(station=>[station.id,station.name,Boolean(station.aws)]),[['47262','고흥',false],['790','나로도',true]]);
+});
+
 test('minimap: a written name picks its station',()=>{
   const {named}=require('../meteogram-map.js');
   const names=[{item:'a',box:{x:10,y:0,width:30,height:12}},{item:'b',box:{x:35,y:0,width:30,height:12}}];
