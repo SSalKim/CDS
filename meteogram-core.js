@@ -272,7 +272,8 @@ return !!cycle && cycle>=KMA_SNOW_WINDOW_CUTOVER && (KMA_SNOW_WINDOW_END===null 
    창의 강수는 창 안 리드 강수의 합, 기온·습도·850 hPa 기온은 창 끝 값(850 hPa는 리드 사이 시간 선형 보간,
    고층이 +6h나 +12h부터인 WeatherNext 3은 그 전 창에 첫 값).
    12시간 창의 적설은 6시간 막대를 그릴 수 있게 앞뒤 6시간으로 나눈다(splitSnow). 두 막대의 합은 일기도 구간 적설과 같다.
-   반환 {leads:[0, 창 끝 리드...], values:[0, 창 적설 cm...]} — precipBars(cycle,leads,values,6)로 6시간 합을 낸다. */
+   반환 {leads:[0, 창 끝 리드...], values:[0, 창 적설 cm...]} — precipBars(cycle,leads,values,6)로 6시간 합을 낸다.
+   own은 같은 적설을 모델 리드마다 나눈 것(shareSnow, 누적선용). */
 function snowWindows(cycle,leads,precip,t2m,td2m,t850){
 const whole=kmaSnowWindow(cycle);
 const value=(list,k)=>list && Number.isFinite(list[k])?list[k]:null;
@@ -288,14 +289,17 @@ return before.value+(after.value-before.value)*(lead-before.lead)/(after.lead-be
 };
 const out={leads:[leads[0]],values:[0]};
 let windowStart=leads[0],rain=0,missing=false,parts=[],partRain=0;
+const steps=[];
 for(let k=1;k<leads.length;k++){
 const step=leads[k]-leads[k-1];
 const size=whole && leads[k]>96?12:step>=6 || whole && leads[k]>84?6:3;
 const r=value(precip,k);
 if(r===null) missing=true; else{rain+=r;partRain+=r;}
 const t=value(t2m,k),rh=relativeHumidity(value(t2m,k),value(td2m,k));
+const snowy=t!==null && rh!==null && snowPossible(t,rh);
+steps.push({lead:leads[k],rain:r||0,snow:snowy});
 if(size===12 && leads[k]%6===0){
-parts.push({lead:leads[k],rain:partRain,snow:t!==null && rh!==null && snowPossible(t,rh)});
+parts.push({lead:leads[k],rain:partRain,snow:snowy});
 partRain=0;
 }
 if(leads[k]%size!==0 && k<leads.length-1) continue;
@@ -310,7 +314,28 @@ rain=partRain=0;
 parts=[];
 missing=false;
 }
+out.own=shareSnow(out,steps);
 return out;
+}
+
+/* 창 적설을 그 안의 모델 리드에 강수 비율로 나눈다(12-30 사용자). 창마다 관계식은 한 번만 쓰므로 창의 합은 일기도 적설과 같다.
+   눈 조건인 리드의 강수만 세고, 그런 리드가 없으면 강수 비율로 나눈다. */
+function shareSnow(windows,steps){
+const own={leads:[windows.leads[0]],values:[0]};
+let k=0;
+for(let n=1;n<windows.leads.length;n++){
+const inside=[];
+while(k<steps.length && steps[k].lead<=windows.leads[n]) inside.push(steps[k++]);
+const depth=windows.values[n];
+const snowRain=inside.map(step=>step.snow?step.rain:0);
+const weights=snowRain.some(rain=>rain>0)?snowRain:inside.map(step=>step.rain);
+const total=weights.reduce((sum,rain)=>sum+rain,0);
+inside.forEach((step,m)=>{
+own.leads.push(step.lead);
+own.values.push(depth===null?null:total>0?depth*weights[m]/total:m===inside.length-1?depth:0);
+});
+}
+return own;
 }
 
 /* 12시간 창 적설을 두 6시간에 나눈다. 그 시각이 눈 조건인 쪽의 강수 비율로, 둘 다 아니면 그냥 강수 비율로. */
@@ -337,11 +362,16 @@ const ratio=Math.max(a*Math.log(Math.max(hours===null?rain:rain*3/Math.max(1,hou
 return rain*ratio/10;
 }
 
-/* 6시간 막대 목록 → 누적 꺾은선 점 [{time,value}]: 첫 막대 시작에서 0, 막대 끝마다 합. 빈 막대에서 끊는다(null). */
+/* 구간 목록 → 누적 꺾은선 점 [{time,value}]: 첫 구간 시작에서 0, 구간 끝마다 합. 빈 구간이나 구간 사이가 빈 곳에서 끊는다(null). */
 function accumulate(bars){
 const points=[];
-let total=0,open=false;
+let total=0,open=false,last=null;
 bars.forEach(bar=>{
+if(open && bar.start>last){
+points.push({time:bar.start,value:null});
+open=false;
+}
+last=bar.end;
 if(bar.value===null){
 if(open) points.push({time:bar.end,value:null});
 open=false;
@@ -358,6 +388,28 @@ return points;
 /* 막대 가운데 start부터 시작하는 것만(12-22 사용자: 관측 강수·적설의 막대와 누적을 예보와 같은 시각부터). */
 function barsFrom(bars,start){
 return start===null || start===undefined?bars:bars.filter(bar=>bar.start>=start);
+}
+
+/* 누적선이 그 시각에 지나는 값: 구간 끝이면 {value}, 구간 안이면 {before,after,ratio}, 자료가 없으면 null. */
+function totalAt(bars,time){
+let total=0;
+for(const bar of bars){
+if(time<=bar.start) return null;
+if(time<=bar.end){
+if(bar.value===null) return null;
+// 아주 적은 양이 0(값 표의 '-')이 되지 않게 계산 오차만 지운다.
+const after=round(total+bar.value,6);
+return time===bar.end?{value:after}:{before:round(total,6),after,ratio:(time-bar.start)/(bar.end-bar.start)};
+}
+if(bar.value!==null) total+=bar.value;
+}
+return null;
+}
+
+/* 관측 강수를 쌓을 간격(시간). 겨울 ASOS는 3시간마다(00·03·06 UTC …) 3시간 양을 적고 사이 시각을 0으로 채우므로
+   그 밖의 시각에 비가 없으면 3시간, 매시간 적는 때는 1시간이다. */
+function obsRainStep(times,rn){
+return times.some((time,k)=>rn[k]>0 && time%(3*HOUR_MS))?1:3;
 }
 
 /* 그래프 순서(12-22 사용자: ↑↓로 바꾸기). 저장된 순서에서 모르는 이름과 중복은 빼고, 빠진 요소는 처음 순서의 앞 요소 바로 뒤에 넣는다. */
@@ -458,7 +510,7 @@ bin.covered+=item.end-item.start;
 });
 return [...bins.values()].sort((a,b)=>a.start-b.start).map(bin=>({
 start:bin.start,end:bin.end,
-value:bin.missing || bin.covered!==size?null:round(bin.value,2)
+value:bin.missing || bin.covered!==size?null:round(bin.value,6)
 }));
 }
 
@@ -1018,7 +1070,7 @@ return [1,3,6,12].find(step=>step*hourWidth>=gap)||24;
 const api={GRID_MAGIC,DEM_MAGIC,BOX,FIELDS,DEFAULT_TIE_M,HOUR_MS,relativeHumidity,zoomWindow,panWindow,barsFrom,normalizeOrder,moveInOrder,
 parseGridHeader,parseDemHeader,bisectRight,distanceKm,insideGrid,selectPoint,pointRange,decodePoint,stationHeadPoint,
 demOffset,readInt16,insideBox,windSpeed,windDirection,cycleTime,cycleKey,previousLeads,precipBars,extremeWindows,PERIODS,periodExtremes,ensembleExtremes,leadsAround,mix,leadLabel,LAPSE_RATE,heightCorrection,correctedPair,shiftPeriods,chooseCycle,previousCycles,fromHourZero,
-niceScale,rangeTicks,zoomRange,obsSeries,obsPrecipBins,obsSnowBins,wetBulb,stationPressure,snowWindows,snowDepth,kmaSnowWindow,KMA_SNOW_WINDOW_CUTOVER,accumulate,stationFit,fitWithGuest,encodeGrid,buildSample,SAMPLE_STATIONS,stationGroups,barbStep};
+niceScale,rangeTicks,zoomRange,obsSeries,obsPrecipBins,obsSnowBins,wetBulb,stationPressure,snowWindows,snowDepth,kmaSnowWindow,KMA_SNOW_WINDOW_CUTOVER,accumulate,stationFit,fitWithGuest,encodeGrid,buildSample,SAMPLE_STATIONS,stationGroups,barbStep,totalAt,obsRainStep};
 
 if(typeof module!=='undefined' && module.exports) module.exports=api;
 else global.MeteogramCore=api;
