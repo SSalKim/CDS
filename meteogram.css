@@ -103,6 +103,8 @@ h1,h2,p{margin:0;font-size:inherit;font-weight:inherit;}
 .mg-columns thead th:first-child{padding-top:9px;}
 .mg-grid-cards tbody tr:first-child>*{border-top:0;}
 .mg-grid-cards b{font-weight:600;}
+.mg-cycle-pick .mg-pick-value::after{width:4px;height:4px;margin:0 0 2.5px 3px;}
+.mg-cycle-pick.own .mg-pick-value{font-weight:700;}
 .mg-grid-cards .late{color:#c2360b;}
 .mg-grid-cards .off{color:#a7afb4;}
 .mg-all{margin-left:9px;padding:0;border:0;background:none;color:var(--mg-soft);font-size:12px;cursor:pointer;}
@@ -131,6 +133,8 @@ h1,h2,p{margin:0;font-size:inherit;font-weight:inherit;}
 .mg-grid-cards table{font-size:12.5px;}
 .mg-grid-cards th,.mg-grid-cards td{padding-right:10px;}
 .mg-columns tr>:first-child{width:116px;}
+/* 모델이 열 개면 드롭다운 화살표만큼 띄어쓰기를 줄여 표 폭이 늘지 않게 한다. */
+.mg-columns:has(thead th:nth-child(11)) tbody tr:first-child td{word-spacing:-.16em;}
 .mg-columns .mg-full{margin-right:28px;}
 .mg-making{width:8px;height:8px;margin:6px 0 0 3px;}
 }
@@ -199,6 +203,9 @@ h1,h2,p{margin:0;font-size:inherit;font-weight:inherit;}
 .mg-unit{font-weight:500;fill:var(--mg-muted);}
 .mg-corr{font-weight:700;fill:#b45309;font-size:10.5px;}
 .mg-grid{stroke:#d3dbe6;stroke-width:1;}
+.mg-past{fill:#64748b;fill-opacity:.1;}
+.mg-issued{stroke:#475569;stroke-width:1.2;stroke-dasharray:4 3;}
+.mg-issued-name{font-size:10px;font-weight:700;fill:#475569;paint-order:stroke;stroke:#fff;stroke-width:3px;}
 .mg-frame{fill:none;stroke:#b8c3d1;stroke-width:1;}
 .mg-grid-day{stroke:#94a3b8;stroke-width:1.2;}
 .mg-ytick{font-size:10px;fill:#64748b;}
@@ -212,7 +219,9 @@ h1,h2,p{margin:0;font-size:inherit;font-weight:inherit;}
 .mg-cross{stroke:#0f172a;stroke-width:1;stroke-dasharray:2 2;pointer-events:none;}
 .mg-hit{fill:transparent;cursor:crosshair;}
 .mg-tooltip{position:absolute;z-index:3;pointer-events:none;background:rgba(15,23,42,.93);color:#fff;border-radius:8px;padding:6px 8px;font-size:11.5px;box-shadow:0 6px 18px rgba(15,23,42,.25);}
-.mg-between{color:#94a3b8;}
+.mg-between{position:relative;color:#94a3b8;}
+/* 내삽 별표는 숫자 오른쪽 여백에 걸어 소수점 자리가 어긋나지 않게 한다(12-30 사용자). */
+.mg-tooltip .mg-star{position:absolute;left:100%;top:0;width:auto;height:auto;margin:0;background:none;font-style:normal;}
 .mg-tooltip table{border-collapse:collapse;min-width:100%;}
 .mg-tooltip th,.mg-tooltip td{padding:1px 4px;text-align:right;white-space:nowrap;font-weight:500;line-height:1.3;}
 .mg-tooltip thead th{color:#cbd5e1;font-size:10.5px;}
@@ -227,6 +236,11 @@ h1,h2,p{margin:0;font-size:inherit;font-weight:inherit;}
 /* 모델 이름 열 위의 두 칸: 시각, 별표 안내 */
 .mg-tooltip thead .mg-tip-time{color:#fff;font-size:11.5px;font-weight:800;text-align:left;}
 .mg-tooltip thead .mg-tip-note{color:#94a3b8;text-align:left;}
+.mg-tip-place{display:inline-grid;grid-template-columns:auto auto;justify-content:space-between;align-items:baseline;column-gap:3px;}
+/* 윗줄 시각과 같은 너비를 잡아 별표 안내의 오른쪽 끝을 시각에 맞춘다. */
+.mg-tip-place::before{content:attr(data-time);grid-column:1/-1;height:0;visibility:hidden;font-size:11.5px;font-weight:800;}
+.mg-tip-place span{letter-spacing:-.05em;}
+.mg-tip-place b{color:#fde68a;font-weight:800;}
 .mg-tip-unit{color:#94a3b8;font-weight:500;}
 /* 값 표의 아침최저는 하늘빛이 도는 흰색, 낮최고는 붉은빛이 도는 흰색(12-21 사용자) */
 .mg-tooltip .mg-ext-min{color:#cfe6ff;}
@@ -302,6 +316,9 @@ h1,h2,p{margin:0;font-size:inherit;font-weight:inherit;}
 .open .mg-grid-cards{margin-top:18px;}
 .open .mg-rows{display:table;}
 .mg-rows th,.mg-rows td{height:36px;padding:0 8px 0 0;font-size:12.5px;}
+/* 휴대폰은 폭이 좁아 생산시각과 예측시간을 두 줄로 적는다. */
+.mg-rows .mg-cycle-pick{display:block;width:max-content;line-height:17px;}
+.mg-rows td{line-height:17px;}
 .mg-rows td:last-child,.mg-rows thead th:last-child{padding-right:0;text-align:right;}
 .mg-rows thead th{height:26px;color:var(--mg-soft);font-size:12px;vertical-align:middle;}
 /* 「격자 해발고도」는 자리가 모자라면 두 줄로 */

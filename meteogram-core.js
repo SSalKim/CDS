@@ -650,11 +650,11 @@ function mix(a,b,ratio){
 return a+(b-a)*ratio;
 }
 
-/* 값 표의 모델 이름 옆 글자: 생산시각과 리드(00Z +32h). 내삽한 시각이면 별표를 붙인다(12-22 사용자).
+/* 값 표의 모델 이름 옆 글자: 생산시각과 리드(00Z +32h). 내삽 별표는 값 옆에 붙인다(12-30 사용자: 같은 시각에도 지상은 예보, 고층은 내삽일 수 있다).
    예보가 있는 처음과 마지막 시각 [first,last] 밖에는 리드를 적지 않는다(12-24 사용자). */
-function leadLabel(cycle,time,between,[first,last]){
+function leadLabel(cycle,time,[first,last]){
 const hours=Math.round((time-cycleTime(cycle))/3600000);
-return cycle.slice(8,10)+'Z'+(time<first || time>last?'':` +${hours}h${between?'*':''}`);
+return cycle.slice(8,10)+'Z'+(time<first || time>last?'':` +${hours}h`);
 }
 
 /* 모델별 사용 사이클: target이 없으면 자료가 있는 최신 사이클. 있으면 정확히 그 사이클만(없으면 null, 12-19 사용자: 옛 사이클로 대신하지 않는다).
@@ -667,6 +667,15 @@ const cycle=target?(cycles.includes(target)?target:null):(cycles[cycles.length-1
 if(!cycle) return {cycle:null,previous:null};
 const earlier=cycles.filter(other=>other<cycle);
 return {cycle,previous:earlier.length?earlier[earlier.length-1]:null};
+}
+
+/* 모델마다 따로 고른 생산시각(12-30 사용자). 주소에는 kim.2026122912,gfs.latest처럼 적는다. */
+function parsePicks(text){
+return new Map(String(text||'').split(',').map(item=>item.split('.')).filter(([model,cycle])=>/^[a-z0-9]+$/.test(model) && /^(\d{10}|latest)$/.test(cycle||'')));
+}
+
+function formatPicks(picks){
+return [...picks].map(([model,cycle])=>`${model}.${cycle}`).join(',');
 }
 
 /* 예보가 1시간부터인 모델(WeatherNext 3)에 빈 리드 0을 앞에 붙인다. 첫 강수 구간(0~1시간)의 시작이 된다. */
@@ -1111,7 +1120,7 @@ return [1,3,6,12].find(step=>step*hourWidth>=gap)||24;
 
 const api={GRID_MAGIC,DEM_MAGIC,BOX,FIELDS,DEFAULT_TIE_M,HOUR_MS,relativeHumidity,zoomWindow,panWindow,barsFrom,normalizeOrder,moveInOrder,
 parseGridHeader,parseDemHeader,bisectRight,distanceKm,insideGrid,selectPoint,pointRange,decodePoint,stationHeadPoint,
-demOffset,readInt16,insideBox,windSpeed,windDirection,cycleTime,cycleKey,previousLeads,precipBars,extremeWindows,PERIODS,periodExtremes,ensembleExtremes,leadsAround,mix,leadLabel,LAPSE_RATE,heightCorrection,correctedPair,shiftPeriods,chooseCycle,previousCycles,fromHourZero,
+demOffset,readInt16,insideBox,windSpeed,windDirection,cycleTime,cycleKey,previousLeads,precipBars,extremeWindows,PERIODS,periodExtremes,ensembleExtremes,leadsAround,mix,leadLabel,LAPSE_RATE,heightCorrection,correctedPair,shiftPeriods,chooseCycle,parsePicks,formatPicks,previousCycles,fromHourZero,
 niceScale,rangeTicks,zoomRange,obsSeries,obsPrecipBins,obsSnow,wetBulb,stationPressure,snowWindows,snowDepth,kmaSnowWindow,KMA_SNOW_WINDOW_CUTOVER,accumulate,stationFit,fitWithGuest,encodeGrid,buildSample,SAMPLE_STATIONS,stationGroups,barbStep,totalAt,obsRain,obsRainStep,binBars};
 
 if(typeof module!=='undefined' && module.exports) module.exports=api;

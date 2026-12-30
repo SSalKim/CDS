@@ -270,18 +270,20 @@ test('between leads: the value on the line, none outside the forecast or across 
   assert.equal(core.leadsAround([],0,()=>true,12*H),null);
 });
 
-test('value table label: cycle hour and lead, a star when the lead is interpolated',()=>{
+test('value table label: cycle hour and lead, the star of an interpolated value stands at the value',()=>{
   const H=core.HOUR_MS,cycle='2026122200',base=core.cycleTime(cycle);
   const range=[base+6*H,base+168*H];
-  assert.equal(core.leadLabel(cycle,base+63*H,false,range),'00Z +63h');
-  assert.equal(core.leadLabel(cycle,base+32*H,true,range),'00Z +32h*');
-  assert.equal(core.leadLabel('2026122206',base+6*H,false,range),'06Z +0h');
-  assert.equal(core.leadLabel(cycle,base+168*H,false,range),'00Z +168h');
-  assert.equal(core.leadLabel('2026122206',base,false,range),'06Z'); // before this cycle: no lead
-  assert.equal(core.leadLabel(cycle,base+240*H,false,range),'00Z'); // past the model's last lead
-  assert.equal(core.leadLabel(cycle,base+3*H,false,range),'00Z'); // before its first lead
+  assert.equal(core.leadLabel(cycle,base+63*H,range),'00Z +63h');
+  assert.equal(core.leadLabel('2026122206',base+6*H,range),'06Z +0h');
+  assert.equal(core.leadLabel(cycle,base+168*H,range),'00Z +168h');
+  assert.equal(core.leadLabel('2026122206',base,range),'06Z'); // before this cycle: no lead
+  assert.equal(core.leadLabel(cycle,base+240*H,range),'00Z'); // past the model's last lead
+  assert.equal(core.leadLabel(cycle,base+3*H,range),'00Z'); // before its first lead
   const page=fs.readFileSync(path.join(__dirname,'..','meteogram.js'),'utf8');
-  assert.match(page,/별표\(\*\): 내삽값<\/th>/);
+  assert.match(page,/<span>\*내삽\(선형보간\)<\/span>/);
+  // The star hangs outside the number, so the decimal points of a column stay in line.
+  const css=fs.readFileSync(path.join(__dirname,'..','meteogram.css'),'utf8');
+  assert.match(css,/\.mg-star\{position:absolute;left:100%;/);
 });
 
 test('snow follows the charts: KMA display windows from the cutover cycle, 3 h-equivalent before it',()=>{
@@ -524,7 +526,7 @@ test('value table: blank without data, a dash only for no rain or snow at all an
     assert.deepEqual(amounts.map(value=>cell(element,series(none,value),1,part)),['-','0.0','0.0','0.1','0.1','2.0']);
   assert.deepEqual([0,0.3,0.5,0.6,4].map(speed=>cell(wind,series([speed,speed,speed]))),['- 0.0','- 0.3','- 0.5','서 0.6','서 4.0']);
   assert.deepEqual([0.5,4].map(speed=>cell({...wind,knots:true},series([speed,speed,speed]))),['- 1','서 8']);
-  assert.match(cell(wind,series([0.2,null,0.4]),1),/^<span class="mg-between">- 0\.3</);
+  assert.match(cell(wind,series([0.2,null,0.4]),1),/^<span class="mg-between">- 0\.3<i class="mg-star">\*<\/i></);
 });
 
 test('wind barbs of every row stand at the same hours',()=>{
@@ -550,12 +552,12 @@ test('wind barbs of every row stand at the same hours',()=>{
 test('running totals follow the data step; between two data times only model rain is interpolated',()=>{
   const page=fs.readFileSync(path.join(__dirname,'..','meteogram.js'),'utf8');
   const pick=(from,to)=>page.slice(page.indexOf(from),page.indexOf(to,page.indexOf(from)));
-  const totalText=new Function('C','ownBars',pick('function noNegativeZero(','/* 해발고도')+pick('/* 강수와 적설 칸','function showTooltip(')+'\nreturn totalText;')(core,(element,s)=>s.bars);
+  const totalText=new Function('C','ownBars',pick('function noNegativeZero(','/* 해발고도')+pick('function starred(','function betweenText(')+pick('/* 강수와 적설 칸','function showTooltip(')+'\nreturn totalText;')(core,(element,s)=>s.bars);
   const start=core.cycleTime('2026122800'),at=h=>start+h*core.HOUR_MS;
   const model={bars:core.precipBars('2026122800',[0,1,2,3,6,9],[null,0.4,0,1.2,3,null])};
   const read=(bars,s,hours)=>hours.map(h=>totalText({bars},s,at(h)));
   assert.deepEqual(read('rain',model,[0,1,2,3,6,7,9,10]),['','0.4','0.4','1.6','4.6','','','']);
-  assert.equal(read('rain',model,[4])[0],'<span class="mg-between">2.6</span>');
+  assert.equal(read('rain',model,[4])[0],'<span class="mg-between">2.6<i class="mg-star">*</i></span>');
   assert.deepEqual(read('snow',model,[4,5]),['1.6','1.6']);
   assert.deepEqual(read('rain',{obs:true,bars:model.bars},[4]),['1.6']);
   // The line stops at a hole and goes on with the sum so far.
@@ -638,9 +640,31 @@ test('snow is shared by the rain inside each chart window and keeps its sum',()=
 test('value table: time, note and units in the head',()=>{
   const page=fs.readFileSync(path.join(__dirname,'..','meteogram.js'),'utf8');
   const tip=page.slice(page.indexOf('function showTooltip'),page.indexOf('function hideTooltip'));
-  assert.match(tip,/<th class="mg-tip-time">\$\{formatKst\(time\)\}<\/th>\$\{head\}.*<th class="mg-tip-note">별표\(\*\)[^$]*\$\{units\}/);  // time and the note (always there) above the model names
+  assert.match(tip,/<th class="mg-tip-time">\$\{formatKst\(time\)\}<\/th>\$\{head\}.*<th class="mg-tip-note">.*placeName\(\).*\*내삽\(선형보간\).*\$\{units\}/);  // time, place and the note (always there) above the model names
   assert.doesNotMatch(tip,/mg-lead-between/);
   assert.match(tip,/mg-tip-unit mg-ext-min">℃.*mg-tip-unit mg-ext-max">℃/);
+});
+
+test('each model can have its own cycle; the shade needs one cycle for all',()=>{
+  const picks=core.parsePicks('kim.2026122912,gfs.latest,bad,icon.2026,<b>.latest');
+  assert.deepEqual([...picks],[['kim','2026122912'],['gfs','latest']]);
+  assert.equal(core.formatPicks(picks),'kim.2026122912,gfs.latest');
+  assert.equal(core.parsePicks(null).size,0);
+  const page=fs.readFileSync(path.join(__dirname,'..','meteogram.js'),'utf8').replace(/\r\n/g,'\n');
+  const part=(from,to)=>page.slice(page.indexOf(from),page.indexOf(to,page.indexOf(from)));
+  const state={target:'2026122900',picks};
+  const calls=[];
+  const {targetOf,pickCycle,forecastStart}=new Function('C','state','fillCycles','reload',part('function targetOf(','\n/* ---------- 위치')+part('function forecastStart(','\n/* 생산시각 앞')+'\nreturn {targetOf,pickCycle,forecastStart};')(core,state,()=>calls.push('fill'),()=>calls.push('load'));
+  assert.deepEqual(['kim','gfs','cmc'].map(targetOf),['2026122912','','2026122900']);
+  pickCycle('kim','2026122900');  // back to the common cycle: no longer picked by hand
+  pickCycle('cmc','2026122812');
+  assert.deepEqual([...picks],[['gfs','latest'],['cmc','2026122812']]);
+  assert.deepEqual(calls,['fill','load','fill','load']);
+  const run=(cycle,role='current')=>({role,cycle}),obs={obs:true,role:'current'};
+  assert.equal(forecastStart([obs,run('2026122900'),run('2026122818','previous')]),core.cycleTime('2026122900'));
+  assert.deepEqual([[obs],[obs,run('2026122900'),run('2026122812')]].map(forecastStart),[null,null]);
+  state.target='';
+  assert.equal(forecastStart([obs,run('2026122900')]),null);
 });
 
 test('station groups carry the office names and the list order',()=>{
