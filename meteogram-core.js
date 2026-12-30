@@ -208,6 +208,38 @@ const start=dataOffset+header.lat.length*header.lon.length*header.point_bytes+(j
 return {lat:head.lat[j],lon:head.lon[i],start,end:start+bytes-1,header:{...header,fields}};
 }
 
+/* 전 지점 정시 관측 파일(생산 meteogram/station_obs.py): 지점마다 int16[요소][시각]이 이어져 있어 한 지점만 읽는다. */
+const OBS_MAGIC='CDSMOBS1';
+function parseObsHeader(prefix){
+const result=parseFileHeader(prefix,OBS_MAGIC);
+if(result.header && result.header.format!==1) throw new Error('지원하지 않는 관측 파일 형식');
+return result;
+}
+
+function obsRange(header,dataOffset,stn){
+const k=header.stations.indexOf(Number(stn));
+return k<0?null:{start:dataOffset+k*header.station_bytes,end:dataOffset+(k+1)*header.station_bytes-1};
+}
+
+/* 한 지점의 기록 -> obsSeries와 같은 모양. from(ms)이 든 UTC 날짜부터. 기상청이 품질관리(MQC)로 가린 값은 withheld_below 아래의 수로 들어 있고 빈 값이 된다.
+   이슬점은 기온과 습도에서 거꾸로 셈한다. 적설은 실제 0 cm와 모르는 값이 구분되어 있다(snowKnown). */
+function decodeObs(buffer,header,from){
+const bytes=bytesOf(buffer),view=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
+const first=cycleTime(header.start),day=24*HOUR_MS,rows=[];
+const columns=Object.fromEntries(header.fields.map((field,f)=>[field.name,Array.from({length:header.hours},(_,k)=>{
+const raw=view.getInt16((f*header.hours+k)*2,true);
+return raw<header.withheld_below?null:round(raw*field.scale,2);
+})]));
+for(let k=0;k<header.hours;k++){
+if(first+k*HOUR_MS>=Math.floor(from/day)*day && header.fields.some(field=>columns[field.name][k]!==null)) rows.push(k);
+}
+const get=name=>rows.map(k=>columns[name][k]);
+const ta=get('ta'),hm=get('hm'),ws=get('ws'),wd=get('wd'),rad=Math.PI/180;
+const wind=part=>ws.map((speed,k)=>speed===0?0:speed===null || wd[k]===null?null:-speed*part(wd[k]*rad));
+return {times:rows.map(k=>first+k*HOUR_MS),t2m:ta,rh:hm,td2m:ta.map((t,k)=>dewpoint(t,hm[k])),mslp:get('ps'),rn:null,rnd:get('rnd'),sdt:get('sd'),snowKnown:true,
+u10:wind(Math.sin),v10:wind(Math.cos)};
+}
+
 function demOffset(header,dataOffset,lat,lon){
 const r=Math.floor((lat-header.south)/header.step_deg);
 const c=Math.floor((lon-header.west)/header.step_deg);
@@ -253,6 +285,13 @@ function relativeHumidity(t,td){
 if(t===null || td===null || t===undefined || td===undefined || !Number.isFinite(t) || !Number.isFinite(td)) return null;
 const es=x=>Math.exp(17.625*x/(x+243.04));
 return Math.max(0,Math.min(100,100*es(td)/es(t)));
+}
+
+/* 기온(°C)과 상대습도(%)의 이슬점. relativeHumidity를 거꾸로 푼 것. */
+function dewpoint(t,rh){
+if(!Number.isFinite(t) || !Number.isFinite(rh) || t===null || rh===null || rh<=0) return null;
+const x=Math.log(rh/100)+17.625*t/(t+243.04);
+return 243.04*x/(17.625-x);
 }
 
 /* 지상 습구온도(°C, 12-21 사용자): 건구 t·이슬점 td(°C)와 지점 기압 p(hPa)로 건습계 식
@@ -458,15 +497,16 @@ return next;
 /* 관측 신적설 구간 목록 [{start,end,value}](cm): 매시 적설 깊이가 늘어난 만큼만(12-30 사용자). 줄어든 것(녹음·가라앉음)은 0이다.
    3시간 신적설(SD_HR3)은 대관령·태백 등 여러 지점이 보고하지 않아 쓰지 않는다.
    - 눈이 없으면 깊이가 빈 값으로 온다. 기온이 있으면 0 cm로 보고, 기온도 없으면 그 시각을 건너뛰어 다음 값까지를 한 구간으로 센다.
-   - 깊이가 SNOW_GAP 안에 다시 나오면 비기 전 깊이와 견준다. 센서가 끊겼다 돌아올 때 쌓여 있던 눈을 새 눈으로 세지 않게 한다. */
+   - 깊이가 SNOW_GAP 안에 다시 나오면 비기 전 깊이와 견준다. 센서가 끊겼다 돌아올 때 쌓여 있던 눈을 새 눈으로 세지 않게 한다.
+   - t2m을 주지 않으면 실제 0 cm가 0으로 적힌 자료(decodeObs)로 본다. 빈 값은 모두 모르는 것이라 건너뛰고, 얼마나 비었든 비기 전 깊이와 견준다. */
 const SNOW_GAP=24*HOUR_MS;
 function obsSnow(times,depth,t2m){
 const out=[];
 let last=null,known=null;
 times.forEach((time,k)=>{
 const value=depth[k];
-if(value===null && t2m[k]===null) return;
-const before=known && time-known.time<=SNOW_GAP?known.value:0;
+if(value===null && (!t2m || t2m[k]===null)) return;
+const before=known && (!t2m || time-known.time<=SNOW_GAP)?known.value:0;
 if(last!==null) out.push({start:last,end:time,value:value===null?0:round(Math.max(0,value-before),2)});
 if(value!==null) known={time,value};
 last=time;
@@ -1091,7 +1131,7 @@ elevation.setInt16((r*nlon+c)*2,sampleTerrain(BOX.south+(r+0.5)*step,BOX.west+(c
 const demKey='meteogram/dem.000000000000.bin';
 objects.set(demKey,encodeFile(DEM_MAGIC,{format:1,...BOX,step_deg:step,nlat,nlon,unit:'m',source:'샘플 지형',attribution:'샘플 지형(실제 DEM 아님)'},new Uint8Array(elevation.buffer)));
 index.dem={key:demKey,nlat,nlon};
-// 관측(ASOS) 샘플: 최근 3일 매시, 지점마다 매끈한 곡선 + 흔들림
+// 관측 샘플: 최근 3일 매시, 지점마다 매끈한 곡선 + 흔들림
 const obsColumns=['ta','td','ps','ws','wd','rn'];
 const today=Math.floor(now/(24*HOUR_MS))*24*HOUR_MS;
 for(let day=today-2*24*HOUR_MS;day<=today;day+=24*HOUR_MS){
@@ -1115,15 +1155,53 @@ hours[String(h).padStart(2,'0')]=rows;
 const date=cycleKey(day).slice(0,8);
 objects.set(`verify/obs/asos/${date}.json.gz`,{format:1,date,columns:obsColumns,hours,failed_hours:[]});
 }
+sampleObs(objects,now);
 objects.set('meteogram/index.json',index);
 objects.set('verify/stations.json',sampleStationFit(now));
 return objects;
+}
+
+// 샘플의 방재(AWS) 지점
+const SAMPLE_AWS=[
+{id:'400',stn:400,name:'강남',group:'47108',lat:37.49810,lon:127.08161,elevation_m:15.3,address:'서울특별시 강남구 일원동'},
+{id:'419',stn:419,name:'중구',group:'47108',lat:37.55236,lon:126.98736,elevation_m:267.05,address:'서울특별시 중구 예장동'},
+{id:'350',stn:350,name:'조침령',group:'47104',lat:37.99534,lon:128.49556,elevation_m:607,address:'(산지)강원특별자치도 인제군 기린면 진동리'}
+];
+
+/* 전 지점 관측 파일의 샘플. 적설은 하루 전에 6시간 동안 쌓인 뒤 조금씩 가라앉는다. */
+function sampleObs(objects,now){
+const hours=18*24,last=Math.floor(now/HOUR_MS)*HOUR_MS,first=last-(hours-1)*HOUR_MS;
+const places=[...SAMPLE_STATIONS,...SAMPLE_AWS].sort((a,b)=>a.stn-b.stn);
+const fields=['ta','hm','ps','ws','wd','rnd','sd'].map(name=>({name,scale:0.1}));
+const body=new Int16Array(places.length*fields.length*hours);
+places.forEach((station,n)=>{
+const random=seededRandom(station.stn);
+let rain=0;
+for(let k=0;k<hours;k++){
+const time=first+k*HOUR_MS,hourKst=(new Date(time).getUTCHours()+9)%24,since=(time-last)/HOUR_MS;
+if(hourKst===1) rain=0;
+rain+=Math.max(0,Math.sin(since/9+n)-0.8)*2;
+const snow=station.elevation_m<200?0:since<-24?0:since<-18?(since+24)*1.5:9-(since+18)*0.1;
+const ta=8-(station.lat-33)*2.2-station.elevation_m*0.0065+Math.sin(since/40+n)*3-Math.cos((hourKst-5)/24*2*Math.PI)*5+random()-0.5;
+[ta,60+Math.sin(since/23+n)*30,1016+Math.sin(since/50)*6,2+random()*5,(250+random()*80)%360,rain,snow]
+.forEach((value,f)=>{body[(n*fields.length+f)*hours+k]=Math.round(value*10);});
+}
+});
+const key='meteogram/obs/000000000000.bin',list='meteogram/obs/stations.000000000000.json';
+objects.set(key,encodeFile(OBS_MAGIC,{format:1,start:cycleKey(first),hours,stations:places.map(station=>station.stn),fields,missing:-32768,withheld:-3000,withheld_below:-2000,
+station_bytes:fields.length*hours*2},body));
+objects.set(list,{format:1,stations:places});
+objects.set('meteogram/obs.json',{format:1,key,stations:list});
 }
 
 // 지점 목록의 묶음 이름은 지방청으로 적는다(12-22 사용자).
 const OFFICES={'서울':'수도권청','북강릉':'강원청','청주':'청주지청','대전':'대전청','전주':'전주지청','광주':'광주청','대구':'대구청','부산':'부산청','제주':'제주청'};
 
 /* 지점 선택 목록 [{label, options:[{value,text}]}] (주간예보가이던스와 검증 페이지가 같이 쓴다) */
+function officeName(representative){
+return OFFICES[representative]||representative;
+}
+
 function stationGroups(stations){
 const names=new Map(stations.map(station=>[station.id,station.name]));
 const groups=new Map();
@@ -1132,7 +1210,7 @@ const key=station.group||station.id;
 if(!groups.has(key)) groups.set(key,[]);
 groups.get(key).push({value:station.id,text:`${String(station.stn).padStart(3,'0')} ${station.name}`});
 });
-return [...groups].map(([key,options])=>({label:names.has(key)?OFFICES[names.get(key)]||names.get(key):key,options}));
+return [...groups].map(([key,options])=>({label:names.has(key)?officeName(names.get(key)):key,options}));
 }
 
 /* 바람깃을 그릴 시간 간격(시간). 자료 시작이 달라도 모든 줄이 같은 시각에 놓이게, 이 간격의 배수인 UTC 시각에만 그린다(12-30 사용자).
@@ -1142,7 +1220,7 @@ return [1,3,6,12].find(step=>step*hourWidth>=gap)||24;
 }
 
 const api={GRID_MAGIC,DEM_MAGIC,BOX,FIELDS,DEFAULT_TIE_M,HOUR_MS,relativeHumidity,zoomWindow,panWindow,barsFrom,normalizeOrder,moveInOrder,
-parseGridHeader,parseDemHeader,bisectRight,distanceKm,insideGrid,selectPoint,pointRange,decodePoint,parseAnalysisHeader,analysisRange,analysesBefore,stationHeadPoint,
+parseGridHeader,parseDemHeader,bisectRight,distanceKm,insideGrid,selectPoint,pointRange,decodePoint,parseAnalysisHeader,analysisRange,parseObsHeader,obsRange,decodeObs,dewpoint,officeName,analysesBefore,stationHeadPoint,
 demOffset,readInt16,insideBox,windSpeed,windDirection,cycleTime,cycleKey,previousLeads,precipBars,extremeWindows,PERIODS,periodExtremes,ensembleExtremes,leadsAround,mix,leadLabel,LAPSE_RATE,heightCorrection,correctedPair,shiftPeriods,chooseCycle,parsePicks,formatPicks,previousCycles,fromHourZero,
 niceScale,rangeTicks,zoomRange,obsSeries,obsPrecipBins,obsSnow,wetBulb,stationPressure,snowWindows,snowDepth,kmaSnowWindow,KMA_SNOW_WINDOW_CUTOVER,accumulate,stationFit,fitWithGuest,encodeGrid,buildSample,SAMPLE_STATIONS,stationGroups,barbStep,totalAt,obsRain,obsRainStep,binBars};
 

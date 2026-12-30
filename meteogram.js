@@ -1,5 +1,5 @@
 /* 주간예보가이던스(Meteogram) 단독 페이지: 지점(사이드 패널 지점 묶음) 또는 사용자 위경도(격자 파일 Range 읽기)의
-   모델별 시계열과 ASOS 관측을 SVG로 그린다. 계산 규칙은 meteogram-core.js에 있다.
+   모델별 시계열과 지상·방재 관측을 SVG로 그린다. 계산 규칙은 meteogram-core.js에 있다.
    주소 인자: stn=47108 | lat=..&lon=..[&elev=..], cycle=YYYYMMDDHH, off=aifs,cmc,obs, days=15, order=t2m,rh,...(그래프 순서),
    show=t2m,rh,...(표출 요소), corr=0, prev=1, past=1(지난 3일), ext=0, sample=1(샘플 자료), base=https://.../(자료 주소 바꾸기) */
 (function(){
@@ -34,6 +34,9 @@ const WN3_NOTE='WeatherNext 3: 원자료 Google WeatherNext 3(앙상블 64개 �
 const OBS_KEY=day=>`verify/obs/asos/${day}.json.gz`;
 const FIT_KEY='verify/stations.json';
 const FIT_WN3_KEY='verify/stations-weathernext.json';
+// 전 지점 정시 관측(12-31 사용자). 지금 파일과 지점 목록을 적은 색인이라 잠시 뒤에는 다시 읽는다.
+const STATION_OBS_KEY='meteogram/obs.json';
+const STATION_OBS_FRESH_MS=5*60000;
 const TASTAT_KEY=day=>`verify/obs/tastat/${day}.json.gz`;
 const PRECIP_HOURS=6;
 // 모델 선은 리드가 이보다 넓게 비면 끊는다. 값 표의 사이 값도 같은 기준이다.
@@ -293,14 +296,17 @@ return null;
 /* 로그인해서 읽는 한 지점. 기온·이슬점은 관측소 값으로 학습한 0.05° 예보라 고도 보정을 하지 않는다(격자 고도를 비워 둔다). */
 async function wn3Point(cycle,location){
 const entry=state.index.models[WN3].cycles[cycle];
-if(location.type==='station'){
+if(hasPack(location)){
 const pack=await cached(state.caches.json,`${WN3}/${cycle}`,()=>CDSPrivate.request(`${cycle}.json`));
 const station=pack.stations && pack.stations[location.id];
-if(!station) return {missing:'이 지점 자료 없음'};
+if(station){
 const values={};
 C.FIELDS.forEach(field=>{values[field.name]=station[field.name]||[];});
 return {...C.fromHourZero(pack.leads,values),grid:station.grid,coarse:station.grid_0p1};
 }
+}
+location=placeOf(location);
+if(!location) return {missing:'이 지점 자료 없음'};
 if(!entry.grid) return {missing:'격자 보관 기간 지남'};
 const read=(first,last)=>CDSPrivate.request(`${cycle}.bin`,{range:[first,last],read:'arrayBuffer'});
 const {header,dataOffset}=await cached(state.caches.grid,`${WN3}/${cycle}`,()=>readHeader(cycle,C.parseGridHeader,65536,read));
@@ -358,19 +364,34 @@ function hasAnalyses(){
 return state.models.some(model=>state.index.models[model].analysis);
 }
 
+/* 모델 값을 미리 뽑아 둔 지점 파일에 있는 지점인지. 방재(AWS) 지점은 없어서 위경도로 고른 곳처럼 격자에서 읽는다(12-31 사용자). */
+function hasPack(location){
+const station=location.type==='station'?state.stationById.get(location.id):null;
+return Boolean(station) && !station.aws;
+}
+
+function placeOf(location){
+if(location.type!=='station') return location;
+const station=state.stationById.get(location.id);
+return station?{type:'point',lat:station.lat,lon:station.lon,elevation:station.elevation_m}:null;
+}
+
 async function loadSeries(model,cycle,location,role){
 if(model===WN3) return loadWeatherNext(cycle,location,role);
 const entry=state.index.models[model].cycles[cycle];
 const base={model,cycle,role,info:infoOf(model)};
-if(location.type==='station'){
+if(hasPack(location)){
 const pack=await loadJson(entry.stations);
 if(!pack) throw new Error(`${entry.stations}: HTTP 404`);
 const station=pack.stations && pack.stations[location.id];
-if(!station) return {...base,missing:'이 지점 자료 없음'};
+if(station){
 const values={};
 C.FIELDS.forEach(field=>{values[field.name]=station[field.name]||[];});
 return withAnalyses(finish({...base,leads:pack.leads,values,extremeStart:pack.extreme_start||null,grid:station.grid,attribution:pack.attribution}));
 }
+}
+location=placeOf(location);
+if(!location) return {...base,missing:'이 지점 자료 없음'};
 const {header,dataOffset}=await gridHeader(entry.grid);
 if(!C.insideGrid(header,location.lat,location.lon)) return {...base,missing:'격자 영역 밖'};
 const chosen=C.selectPoint(header,location.lat,location.lon,location.elevation);
@@ -382,19 +403,48 @@ return withAnalyses(finish({...base,leads:header.leads,values:C.decodePoint(buff
 attribution:header.attribution,note:header.grid_note}));
 }
 
-/* ASOS 관측: 표시 기간(가장 이른 모델 사이클 ~ 지금)의 UTC 날짜 파일을 읽어 한 지점만 뽑는다. */
+/* 전 지점 관측 파일의 색인. 아직 없으면 null. */
+function stationObsIndex(again){
+const old=state.obsIndex;
+if(old && !again && Date.now()-old.at<STATION_OBS_FRESH_MS) return old.read;
+const read=state.store.json(STATION_OBS_KEY,true).catch(()=>{state.obsIndex=null;return null;});
+state.obsIndex={at:Date.now(),read};
+return read;
+}
+
+/* 한 지점의 정시 관측(지상·방재, 12-31 사용자). 파일이 없거나 이 지점이 없으면 null. */
+async function hourlyObs(station,start,again){
+const index=await stationObsIndex(again);
+if(!index || !index.key) return null;
+try{
+const {header,dataOffset}=await cached(state.caches.obs,index.key,()=>readHeader(index.key,C.parseObsHeader,8192));
+const range=C.obsRange(header,dataOffset,station.stn);
+if(!range) return null;
+return C.decodeObs(await cached(state.caches.obs,`${index.key}#${range.start}`,()=>state.store.range(index.key,range.start,range.end)),header,start);
+}
+catch(error){
+// 매시 새 파일로 바뀌고 앞의 파일은 한 시간 뒤에 지워진다.
+if(!again && /HTTP 404$/.test(error.message)) return hourlyObs(station,start,true);
+throw error;
+}
+}
+
+/* 지상 지점의 옛 관측 파일(ASOS 시간자료): 전 지점 파일을 읽지 못할 때만 쓴다. */
+async function dailyObs(station,start){
+const days=[];
+for(let day=Math.floor(start/(24*HOUR))*24*HOUR;day<=Date.now();day+=24*HOUR) days.push(C.cycleKey(day).slice(0,8));
+return C.obsSeries(await Promise.all(days.map(day=>cached(state.caches.obs,day,()=>state.store.gzJson(OBS_KEY(day)).catch(()=>null)))),station.stn);
+}
+
+/* 표시 기간(가장 이른 모델 사이클 ~ 지금)의 관측 */
 async function loadObs(location,start){
 const base={model:'obs',role:'current',obs:true,info:infoOf('obs')};
 const station=location.type==='station'?state.stationById.get(location.id):null;
 if(!station) return {...base,missing:'지점 관측만 표시'};
-const days=[];
-const end=Date.now();
-for(let day=Math.floor(start/(24*HOUR))*24*HOUR;day<=end;day+=24*HOUR) days.push(C.cycleKey(day).slice(0,8));
-const files=await Promise.all(days.map(day=>cached(state.caches.obs,day,()=>state.store.gzJson(OBS_KEY(day)).catch(()=>null))));
-const obs=C.obsSeries(files,station.stn);
-if(!obs.times.length) return {...base,missing:'관측 자료 없음'};
-const series={...base,times:obs.times,rn:obs.rn,rnd:obs.rnd,sdt:obs.sdt,from:start,values:{t2m:obs.t2m,td2m:obs.td2m,mslp:obs.mslp,u10:obs.u10,v10:obs.v10}};
-series.rh=series.times.map((time,k)=>C.relativeHumidity(obs.t2m[k],obs.td2m[k]));
+const obs=await hourlyObs(station,start).catch(error=>{if(station.aws) throw error;return null;}) || (station.aws?null:await dailyObs(station,start));
+if(!obs || !obs.times.length) return {...base,missing:'관측 자료 없음'};
+const series={...base,times:obs.times,rn:obs.rn,rnd:obs.rnd,sdt:obs.sdt,snowKnown:obs.snowKnown,from:start,values:{t2m:obs.t2m,td2m:obs.td2m,mslp:obs.mslp,u10:obs.u10,v10:obs.v10}};
+series.rh=obs.rh||series.times.map((time,k)=>C.relativeHumidity(obs.t2m[k],obs.td2m[k]));
 const z=Number(station.elevation_m);
 series.tw=series.times.map((time,k)=>C.wetBulb(obs.t2m[k],obs.td2m[k],C.stationPressure(obs.mslp[k],obs.t2m[k],Number.isFinite(z)?z:null)));
 series.lastTime=obs.times[obs.times.length-1];
@@ -580,9 +630,9 @@ return button;
 
 function buildShell(){
 const root=document.getElementById('meteogramApp');
-ui.station=el('select',{id:'mgStation','aria-label':'지점',onchange:()=>{
-if(ui.station.value) setLocation({type:'station',id:ui.station.value});
-}});
+ui.station=window.MeteogramStations.create({stations:()=>state.stations,current:()=>state.location,
+office:group=>{const head=state.stationById.get(group);return head?C.officeName(head.name):'기타';},
+onStation:id=>setLocation({type:'station',id})});
 // 「보기」 단추 없이 Enter를 누르거나 세 칸을 벗어나면 적용한다(12-22 사용자).
 const pointInput=(label,attrs,oninput)=>el('input',{type:'number',step:'any',inputmode:'decimal','aria-label':label,title:'Enter를 누르거나 칸 밖을 누르면 적용',...attrs,
 oninput:()=>{oninput();state.pointSeq++;ui.triedPoint=null;}});
@@ -663,7 +713,6 @@ ui.elev.dataset.auto='';
 ui.triedPoint=pointValues().join();
 submitPoint();
 }});
-const stationText=option=>!option.value && state.location && state.location.type==='point'?'사용자 지점':option.textContent;
 ui.scroller=el('div',{className:'mg-scroll'},[ui.axis,ui.charts,ui.tooltip,
 el('details',{className:'mg-help'},[el('summary',{text:'도움말 · 자료 출처'}),ui.footer])]);
 root.replaceChildren(
@@ -673,7 +722,7 @@ el('div',{className:'mg-cell mg-title'},[
 el('div',{},[el('h1',{text:'주간예보가이던스'}),el('span',{className:'mg-sub',text:'Forecast Meteogram'})]),
 el('a',{className:'mg-link mg-phone',href:'index.html',text:'일기도'}),el('a',{className:'mg-link mg-phone',href:'verify.html',text:'종합검증'}),foldButton()]),
 cell('자료생산시각',pick(ui.cycle),'mg-cyc'),cell('예보기간',pick(ui.days),'mg-days'),
-cell('지점',el('div',{className:'mg-stn-line'},[pick(ui.station,stationText),ui.map.button]),'mg-stn'),pointForm,
+cell('지점',el('div',{className:'mg-stn-line'},[ui.station.button,ui.map.button]),'mg-stn'),pointForm,
 el('nav',{className:'mg-links'},[['./','일기도'],['verify.html','종합검증']].map(([href,text])=>
 el('a',{className:'mg-link',href,target:'_blank',rel:'noopener',title:'새 창으로 열기'},[el('span',{text}),el('i',{'aria-hidden':'true',text:'↗'})])))]),
 ui.gridCards,
@@ -683,7 +732,7 @@ optionGroup('표시',[extLabel,ui.extModelField,corrLabel,ui.pastLabel,ui.prevLa
 el('span',{className:'mg-wheel-note',text:'Y축 조절: Shift + 휠'})])
 ]),
 ui.notice,ui.status,
-el('section',{className:'mg-chart-wrap'},[ui.scroller]),ui.map.panel);
+el('section',{className:'mg-chart-wrap'},[ui.scroller]),ui.map.panel,ui.station.panel);
 bindZoom(ui.charts);
 ui.charts.addEventListener('click',event=>{
 const button=event.target.closest('[data-move]');
@@ -713,13 +762,24 @@ ui.elev.dataset.auto='';
 }
 }
 
-function fillStations(){
-ui.station.replaceChildren(el('option',{value:'',text:state.stations.length?'지점 선택':'지점 목록 없음'}));
-C.stationGroups(state.stations).forEach(({label,options})=>{
-const group=el('optgroup',{label});
-options.forEach(option=>group.appendChild(el('option',option)));
-ui.station.appendChild(group);
-});
+/* 지점 칸의 글자. 작은 제목에 지상인지 방재인지 적는다(12-31 사용자). */
+function showPlace(){
+ui.station.refresh();
+const now=state.location,station=now && now.type==='station'?state.stationById.get(now.id):null;
+ui.station.button.closest('.mg-cell').querySelector('.mg-label').textContent=station?`지점(${window.MeteogramStations.kindOf(station)})`:'지점';
+}
+
+/* 지상(SFC)과 방재(AWS) 지점(12-31 사용자). 방재 지점 목록은 관측 색인이 가리키며, 읽지 못하면 지상 지점만 보인다. */
+function setStations(surface,every){
+state.stations=window.MeteogramStations.mergeStations(surface,every).filter(station=>C.insideBox(station.lat,station.lon,state.index.box));
+state.stationById=new Map(state.stations.map(station=>[station.id,station]));
+showPlace();
+ui.map.refresh();
+}
+
+async function everyStation(){
+const index=await stationObsIndex(),file=index&&index.stations?await state.store.json(index.stations).catch(()=>null):null;
+return file&&file.stations||[];
 }
 
 function fillCycles(){
@@ -758,7 +818,7 @@ reload();
 function setLocation(location){
 state.pointSeq++;
 state.location=location;
-ui.station.value=location.type==='station'?location.id:'';
+showPlace();
 fillPoint();
 ui.map.refresh();
 reload();
@@ -981,7 +1041,7 @@ renderFit();
 function fitText(element,room,compact){
 const key=FIT_ELEMENTS[element.id];
 const loc=state.location;
-if(!key || !loc || loc.type!=='station') return '';
+if(!key || !loc || !hasPack(loc)) return '';   // 방재(AWS) 지점은 검증하지 않는다
 const group=(C.stationFit(state.fitFile,loc.id,state.corr)||[]).find(item=>item.key===FIT_GROUP);
 if(!group) return '';
 const fits=text=>textWidth(text)<=room;
@@ -1213,7 +1273,7 @@ return element.bars+(series.obs?`@${state.sumStart}@${state.barStart}`:'');
 }
 
 function obsSnowSteps(series){
-return series.sdt?C.obsSnow(series.times,series.sdt,series.values.t2m):[];
+return series.sdt?C.obsSnow(series.times,series.sdt,series.snowKnown?null:series.values.t2m):[];
 }
 
 /* 6시간 막대(강수 mm 또는 적설 cm). 관측은 예보와 같은 시각부터(12-22 사용자). 시리즈마다 한 번만 계산한다. */
@@ -1975,7 +2035,7 @@ if(match) sources.add(match[1]); else if(text) extra.add(text);
 });
 if(state.location&&state.location.type==='point'&&state.location.elevationSource==='dem'&&state.demAttribution) extra.add(state.demAttribution);
 const rows=[
-['조작','휠은 위아래 이동, Shift+휠은 그래프 세로축 확대. 두 번 누르면 풀림. 그래프 이름 왼쪽 화살표로 순서 바꾸기. 모델 이름 아래 생산시각을 누르면 그 모델만 다른 생산시각으로 볼 수 있음(위의 자료생산시각을 고르면 모두 다시 맞춰짐). 위도·경도·해발고도는 Enter를 누르거나 칸 밖을 누르면 적용. 지점 옆 지도에서는 지점이나 빈 곳을 눌러 고르기(휠이나 두 손가락으로 확대, 끌어서 이동).'],
+['조작','휠은 위아래 이동, Shift+휠은 그래프 세로축 확대. 두 번 누르면 풀림. 그래프 이름 왼쪽 화살표로 순서 바꾸기. 모델 이름 아래 생산시각을 누르면 그 모델만 다른 생산시각으로 볼 수 있음(위의 자료생산시각을 고르면 모두 다시 맞춰짐). 위도·경도·해발고도는 Enter를 누르거나 칸 밖을 누르면 적용. 지점은 지상과 방재로 나뉘며 이름·번호·주소로 찾기. 지점 옆 지도에서는 지점이나 빈 곳을 눌러 고르기(휠이나 두 손가락으로 확대, 끌어서 이동). 방재 지점은 지도를 확대하면 작은 점으로 나옴.'],
 ['지난 3일',hasAnalyses()?'생산시각 앞 3일을 관측과 각 모델의 앞선 초기장(+0h)으로 채움. 초기장은 잇지 않고 점으로만 찍음. 6시간(CMC는 12시간) 간격이라 강수·적설과 ▲▼에는 쓰지 않음. 관측의 6시간 강수·적설은 이 기간에도 그리고, 누적은 예보 시작부터 쌓음.':''],
 ['격자','주변 4개 중 지점과 고도가 가장 비슷한 육지 격자.'],
 ['기온',state.corr?`격자와 지점의 고도차 100 m마다 ${C.LAPSE_RATE*100}°C 보정. 역전층이나 분지에서는 틀릴 수 있음.`:'모델 격자 값 그대로.'],
@@ -1986,7 +2046,7 @@ const rows=[
 ['3시간 값','AIFS·AIGFS의 원자료는 6시간 간격. 2026년 12월 29일 06UTC 자료부터 84시간까지, 12UTC 자료부터 240시간까지는 그 사이 시각을 일기도와 같은 기계학습 값으로 채우고 ▲▼에도 씀.'],
 ['별표(*)','그 시각 예보가 없는 모델은 앞뒤 예보를 선형보간한 값을 회색으로 적고, 그 값 뒤에 별표를 붙임. 최고·최저와 통계에는 쓰지 않음.'],
 ['예측력','이 지점의 최근 30일 관측과 1~3일 예보를 비교한 결과.'],
-['관측','국내 지상(SFC) 시간자료 및 일자료. 몇 시간 늦을 수 있음.'],
+['관측','국내 지상(SFC)·방재(AWS) 지점의 매시 정시자료. 기상청이 품질관리(MQC)로 뺀 값은 비워 두고, 강수·적설은 그 앞뒤 값의 차로 셈. 아침최저·낮최고는 일 통계. 이슬점은 기온과 습도로 계산.'],
 ['자료 출처',[...sources].join(', ')],
 ...[...extra].map(text=>['',text])
 ];
@@ -2032,16 +2092,16 @@ ui.notice.innerHTML='WeatherNext 3 로그인이 끝났습니다. <a id="mg-wn3-l
 document.getElementById('mg-wn3-login').href=CDSPrivate.loginUrl(location.href);
 }
 state.models=models.sort((a,b)=>(MODEL_ORDER.indexOf(a)+1||99)-(MODEL_ORDER.indexOf(b)+1||99));
+let surface=[];
 try{
 const stations=await state.store.json(index.stations||STATIONS_KEY,true);
-// panel:false는 검증용으로 더한 ASOS 지점(목록에는 사이드 패널 지점만 보인다).
-state.stations=(stations&&stations.stations||[]).filter(station=>station.panel!==false && C.insideBox(station.lat,station.lon,index.box));
+surface=stations&&stations.stations||[];
 }
-catch(error){
-state.stations=[];
-}
-state.stations.forEach(station=>state.stationById.set(station.id,station));
-fillStations();
+catch(error){}
+setStations(surface,[]);
+// 방재 지점을 여는 주소가 아니면 그 목록을 기다리지 않고 먼저 그린다.
+const every=everyStation().then(list=>setStations(surface,list));
+if(params.get('stn') && !state.stationById.has(params.get('stn')) || !surface.length) await every;
 fillCycles();
 syncPicks();
 renderGridCards();
