@@ -775,7 +775,8 @@ ui.station.button.closest('.mg-cell').querySelector('.mg-label').textContent=sta
 
 /* 지상(SFC)과 방재(AWS) 지점(12-31 사용자). 방재 지점 목록은 관측 색인이 가리키며, 읽지 못하면 지상 지점만 보인다. */
 function setStations(surface,every){
-state.stations=window.MeteogramStations.mergeStations(surface,every).filter(station=>C.insideBox(station.lat,station.lon,state.index.box));
+state.stations=window.MeteogramStations.mergeStations(surface,every).filter(station=>C.insideBox(station.lat,station.lon,state.index.box))
+.map(station=>C.SONDES[Number(station.stn)]?{...station,aloft:true}:station);
 state.stationById=new Map(state.stations.map(station=>[station.id,station]));
 showPlace();
 ui.map.refresh();
