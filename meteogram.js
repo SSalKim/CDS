@@ -1829,6 +1829,19 @@ const station=loc.type==='station'?state.stationById.get(loc.id):null;
 return station?`${String(station.stn).padStart(3,'0')} ${station.name}`:'사용자 지점';
 }
 
+/* 별표 안내의 밝기. 표에 별표가 없으면 흐리게 남긴다(12-30 사용자: 켜졌다 꺼졌다 하면 거슬림).
+   표는 마우스를 옮길 때마다 새로 쓰므로, 지난 시간만큼 옮긴 밝기에서 이어서 서서히 바꾼다. */
+const NOTE_DIM=0.3,NOTE_FADE_MS=200;
+const noteShade={value:1,goal:1,at:0};
+function shadeNote(goal,now,fresh){
+const step=(now-noteShade.at)/NOTE_FADE_MS*(1-NOTE_DIM);
+const way=noteShade.goal-noteShade.value;
+noteShade.value=fresh?goal:noteShade.value+Math.sign(way)*Math.min(Math.abs(way),step);
+noteShade.goal=goal;
+noteShade.at=now;
+return noteShade.value;
+}
+
 function showTooltip(time,event,svg){
 const shown=TIP_ORDER.map(id=>ELEMENTS.find(element=>element.id===id)).filter(element=>state.show.has(element.id));
 // 강수·적설은 6H와 누적을 따로 한 칸씩.
@@ -1845,11 +1858,11 @@ columns.map(column=>`<td>${tooltipCell(column.element,s,k,time,column.part)}</td
 const extra=state.ext&&state.show.has('t2m');
 const head=columns.map(column=>`<th>${column.head}</th>`).join('')+(extra?'<th class="mg-ext-min">아침최저</th><th class="mg-ext-max">낮최고</th>':'');
 const units=columns.map(column=>`<th class="mg-tip-unit">${column.element.tip||''}</th>`).join('')+(extra?'<th class="mg-tip-unit mg-ext-min">℃</th><th class="mg-tip-unit mg-ext-max">℃</th>':'');
-// 별표 안내는 표에 별표가 있을 때만 보인다(12-30 사용자). 자리는 남겨 두어 시각을 옮겨도 표 너비가 바뀌지 않는다.
-const note=rows.includes('mg-star')?'':' class="mg-tip-off"';
+const bright=rows.includes('mg-star')?1:NOTE_DIM;
+const shade=shadeNote(bright,performance.now(),ui.tooltip.hidden);
 // 지점은 왼쪽에, 별표 안내는 윗줄 시각의 오른쪽 끝에 맞춘다(12-30 사용자).
 // 시각과 별표 안내는 모델 이름 열 위의 빈 두 칸(항목 줄, 단위 줄)에 넣어 표를 한 줄 줄인다(12-24 사용자).
-ui.tooltip.innerHTML=`<table><thead><tr><th class="mg-tip-time">${formatKst(time)}</th>${head}</tr><tr><th class="mg-tip-note"><span class="mg-tip-place" data-time="${formatKst(time)}"><b>${escapeHtml(placeName())}</b><span${note}>*선형보간</span></span></th>${units}</tr></thead><tbody>${rows}</tbody></table>`;
+ui.tooltip.innerHTML=`<table><thead><tr><th class="mg-tip-time">${formatKst(time)}</th>${head}</tr><tr><th class="mg-tip-note"><span class="mg-tip-place" data-time="${formatKst(time)}"><b>${escapeHtml(placeName())}</b><span class="mg-tip-star" style="opacity:${shade}">*선형보간</span></span></th>${units}</tr></thead><tbody>${rows}</tbody></table>`;
 ui.tooltip.hidden=false;
 // 툴팁은 스크롤하는 그래프 창 안에 있으므로 스크롤한 만큼 더해 위치를 잡는다.
 const scroller=ui.scroller;
@@ -1857,6 +1870,10 @@ const wrap=scroller.getBoundingClientRect();
 const box=svg.getBoundingClientRect();
 const tipWidth=ui.tooltip.offsetWidth;
 const tipHeight=ui.tooltip.offsetHeight;
+// 앞의 크기 읽기로 처음 밝기가 정해졌으니, 이제 목표 밝기를 주면 남은 만큼 서서히 바뀐다.
+const note=ui.tooltip.querySelector('.mg-tip-star');
+note.style.transition=`opacity ${Math.round(Math.abs(bright-shade)/(1-NOTE_DIM)*NOTE_FADE_MS)}ms linear`;
+note.style.opacity=bright;
 const x=state.frame.x(time);
 let left=x+14;
 if(left+tipWidth>scroller.clientWidth) left=Math.max(0,x-14-tipWidth);
