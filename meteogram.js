@@ -620,7 +620,7 @@ return el('label',{className:'mg-check'},[box,el('span',{text:SHORT_TITLES[id]||
 ui.prev=el('input',{type:'checkbox',checked:state.prev,onchange:()=>{state.prev=ui.prev.checked;reload();}});
 ui.prevLabel=el('label',{className:'mg-check',title:'모델을 하나만 켠 상태에서 그 모델의 앞선 사이클 예보를 겹쳐 보입니다. 오래된 사이클일수록 연하게 그립니다.'},[ui.prev,el('span',{text:'직전 사이클 겹쳐 보기'})]);
 ui.past=el('input',{type:'checkbox',checked:state.past,onchange:()=>{state.past=ui.past.checked;reload();}});
-ui.pastLabel=el('label',{className:'mg-check',hidden:true,title:'생산시각 앞 3일을 관측과 각 모델의 앞선 초기장(+0h)으로 채웁니다. 초기장은 6시간(CMC는 12시간) 간격이라 강수·적설과 아침최저·낮최고에는 쓰지 않습니다.'},[ui.past,el('span',{text:'지난 3일'})]);
+ui.pastLabel=el('label',{className:'mg-check',hidden:true,title:'생산시각 앞 3일을 관측과 각 모델의 앞선 초기장(+0h)으로 채웁니다. 초기장은 6시간(CMC는 12시간) 간격이라 강수·적설과 아침최저·낮최고에는 쓰지 않습니다. 관측은 6시간 강수·적설도 보이고, 누적은 예보 시작부터 쌓습니다.'},[ui.past,el('span',{text:'지난 3일'})]);
 ui.corr=el('input',{type:'checkbox',checked:state.corr,onchange:()=>{state.corr=ui.corr.checked;syncUrl();renderAll();}});
 ui.ext=el('input',{type:'checkbox',checked:state.ext,onchange:()=>{state.ext=ui.ext.checked;syncUrl();renderAll();}});
 ui.extModel=el('select',{'aria-label':'극값 표시 모델',onchange:()=>{state.extModel=ui.extModel.value;syncUrl();renderCharts();}});
@@ -1066,13 +1066,15 @@ const obs=list.find(series=>series.obs && series.times && series.times.length);
 if(!obs) return null;
 const end=obs.times[obs.times.length-1];
 const start=end-state.days*24*HOUR,size=PRECIP_HOURS*HOUR;
-return {start,end,sumStart:Math.ceil(start/size)*size,obsOnly:true};
+const sumStart=Math.ceil(start/size)*size;
+return {start,end,sumStart,barStart:sumStart,obsOnly:true};
 }
 const start=Math.min(...current.map(series=>series.begin));
 const latest=Math.max(...current.map(series=>series.times[series.times.length-1]));
 // 관측이 있거나 「지난 3일」을 켰으면 예보 시작 전 pastHours만큼을 함께 보인다. 관측 강수·적설은 예보 시작부터 센다(sumStart).
+// 「지난 3일」에서는 6시간 막대만 그 앞에도 그린다(barStart, 12-30 사용자: 누적은 기간이 애매해 그대로 둔다).
 const past=pastOn() || list.some(series=>series.obs && series.times && series.times.length)?pastHours()*HOUR:0;
-return {start:start-past,end:Math.min(latest,start+state.days*24*HOUR),sumStart:start};
+return {start:start-past,end:Math.min(latest,start+state.days*24*HOUR),sumStart:start,barStart:pastOn()?start-past:start};
 }
 
 /* OBS만 켠 경우 「예보기간」만큼의 관측이 없으면 더 앞의 관측 파일을 읽어 다시 그린다(12-21 사용자). */
@@ -1108,6 +1110,7 @@ const width=Math.max(320,ui.charts.clientWidth||document.documentElement.clientW
 const compact=width<640;
 state.full=domain;
 state.sumStart=domain.sumStart;
+state.barStart=domain.barStart;
 const view=domain;
 ui.zoomReset.hidden=!Object.keys(state.yView).length;
 // 6시간 막대(강수·적설)의 오른쪽 세로축 자리. 왼쪽은 누적(12-30 사용자)
@@ -1206,7 +1209,7 @@ return out+'</svg>';
 
 /* 관측 막대를 세기 시작하는 시각이 모델을 켜고 끌 때 달라질 수 있어 그 시각까지 이름에 넣어 기억한다. */
 function barKind(element,series){
-return element.bars+(series.obs?`@${state.sumStart}`:'');
+return element.bars+(series.obs?`@${state.sumStart}@${state.barStart}`:'');
 }
 
 function obsSnowSteps(series){
@@ -1218,9 +1221,9 @@ function barsFor(element,series){
 const kind=barKind(element,series);
 series.barCache=series.barCache||{};
 if(!series.barCache[kind]){
-if(element.bars==='snow') series.barCache[kind]=series.obs?C.barsFrom(C.binBars(obsSnowSteps(series),PRECIP_HOURS),state.sumStart)
+if(element.bars==='snow') series.barCache[kind]=series.obs?C.barsFrom(C.binBars(obsSnowSteps(series),PRECIP_HOURS),state.barStart)
 :C.precipBars(series.cycle,series.snow.leads,series.snow.values,PRECIP_HOURS);
-else series.barCache[kind]=series.obs?C.barsFrom(series.rnd?C.binBars(C.obsRain(series.times,series.rnd),PRECIP_HOURS):C.obsPrecipBins(series.times,series.rn,PRECIP_HOURS),state.sumStart)
+else series.barCache[kind]=series.obs?C.barsFrom(series.rnd?C.binBars(C.obsRain(series.times,series.rnd),PRECIP_HOURS):C.obsPrecipBins(series.times,series.rn,PRECIP_HOURS),state.barStart)
 :C.precipBars(series.cycle,series.rain.leads,series.rain.values,PRECIP_HOURS);
 }
 return series.barCache[kind];
@@ -1456,9 +1459,10 @@ series.forEach((s,slot)=>{
 bars.get(s).forEach(item=>{
 if(item.value===null || item.value<=0 || item.end<=frame.start || item.start>=frame.end) return;
 const x0=frame.x(item.start),x1=frame.x(item.end);
-const w=(x1-x0)/n;
+// 예보 시작 전에는 관측뿐이라 구간 가운데에 세운다. 굵기는 예보 구간의 막대만큼(12-30 사용자: 가늘게), 모델이 적어도 6px까지.
+const alone=item.end<=state.sumStart,w=alone?Math.min(6,Math.max((x1-x0)/n,(x1-x0)*.2)):(x1-x0)/n;
 const barTop=y(item.value);
-out+=`<rect x="${(x0+slot*w+0.4).toFixed(1)}" y="${barTop.toFixed(1)}" width="${Math.max(0.8,w-0.8).toFixed(1)}" height="${(y(0)-barTop).toFixed(1)}" ${barPaint(element,s.info.color)}/>`;
+out+=`<rect x="${(x0+(alone?(x1-x0-w)/2:slot*w)+0.4).toFixed(1)}" y="${barTop.toFixed(1)}" width="${Math.max(0.8,w-0.8).toFixed(1)}" height="${(y(0)-barTop).toFixed(1)}" ${barPaint(element,s.info.color)}/>`;
 });
 });
 if(acc){
@@ -1954,7 +1958,7 @@ if(match) sources.add(match[1]); else if(text) extra.add(text);
 if(state.location&&state.location.type==='point'&&state.location.elevationSource==='dem'&&state.demAttribution) extra.add(state.demAttribution);
 const rows=[
 ['조작','휠은 위아래 이동, Shift+휠은 그래프 세로축 확대. 두 번 누르면 풀림. 그래프 이름 왼쪽 화살표로 순서 바꾸기. 모델 이름 아래 생산시각을 누르면 그 모델만 다른 생산시각으로 볼 수 있음(위의 자료생산시각을 고르면 모두 다시 맞춰짐). 위도·경도·해발고도는 Enter를 누르거나 칸 밖을 누르면 적용. 지점 옆 지도에서는 지점이나 빈 곳을 눌러 고르기(휠이나 두 손가락으로 확대, 끌어서 이동).'],
-['지난 3일',hasAnalyses()?'생산시각 앞 3일을 관측과 각 모델의 앞선 초기장(+0h)으로 채움. 초기장은 잇지 않고 점으로만 찍음. 6시간(CMC는 12시간) 간격이라 강수·적설과 ▲▼에는 쓰지 않음.':''],
+['지난 3일',hasAnalyses()?'생산시각 앞 3일을 관측과 각 모델의 앞선 초기장(+0h)으로 채움. 초기장은 잇지 않고 점으로만 찍음. 6시간(CMC는 12시간) 간격이라 강수·적설과 ▲▼에는 쓰지 않음. 관측의 6시간 강수·적설은 이 기간에도 그리고, 누적은 예보 시작부터 쌓음.':''],
 ['격자','주변 4개 중 지점과 고도가 가장 비슷한 육지 격자.'],
 ['기온',state.corr?`격자와 지점의 고도차 100 m마다 ${C.LAPSE_RATE*100}°C 보정. 역전층이나 분지에서는 틀릴 수 있음.`:'모델 격자 값 그대로.'],
 ['습도','기온과 이슬점으로 계산. AIGFS는 고층 습도로 추정(점선). 영하에서도 관측과 같은 물 기준. 기상청 KIM 그림은 영하에서 얼음 기준이라 습도가 더 높게 적힘(−2°C에서 약 2%p, −13°C에서 약 9%p). 2026년 12월 29일 06UTC까지의 KIM 자료는 그 그림과 같은 얼음 기준.'],
