@@ -5,7 +5,7 @@
 
 const numberOf=station=>String(station.stn).padStart(3,'0');
 
-/* 공항 지점(12-31 사용자). 기상청 목록의 '김포(공)'을 '김포공항'으로 적고, 방재와 따로 모은다. */
+/* 항공 지점(12-31 사용자). 기상청 목록의 '김포(공)'을 '김포공항'으로 적고, 방재와 따로 모은다. 분류 이름은 '항공'이다. */
 const AIRPORTS=new Set([92,110,113,128,139,142,151,153,158,161,163,167,182]);
 const asAirport=station=>AIRPORTS.has(Number(station.stn))?{...station,airport:true,name:station.name.replace(/\(공\)$/,'공항')}:station;
 
@@ -21,9 +21,9 @@ const rank=station=>station.id===station.group?0:station.aws?2:1;
 return all.sort((a,b)=>order.indexOf(a.group)-order.indexOf(b.group) || rank(a)-rank(b) || a.stn-b.stn);
 }
 
-/* 지상 지점 자료(SFC)에 없는 지점은 공항이 아니면 모두 방재 지점이다(12-31 사용자). */
-const KINDS=['지상','방재','공항'];
-const kindOf=station=>station.airport?'공항':station.aws?'방재':'지상';
+/* 지상 지점 자료(SFC)에 없는 지점은 항공이 아니면 모두 방재 지점이다(12-31 사용자). */
+const KINDS=['지상','방재','항공'];
+const kindOf=station=>station.airport?'항공':station.aws?'방재':'지상';
 
 /* 목록에 적는 해발고도(12-31 사용자). 정수 m로, 자세한 값은 고른 뒤 해발고도 칸에 나온다. */
 const heightOf=station=>Number.isFinite(station.elevation_m)?`${Math.round(station.elevation_m)}m`:'';
@@ -72,9 +72,9 @@ active.classList.add('active');
 if(scroll) active.scrollIntoView({block:scroll});
 }
 
-/* 지방청·지청 고르기(12-31 사용자: 목록이 길어 찾기 어려움). 공항은 13곳뿐이라 나누지 않는다. */
+/* 지방청·지청 고르기(12-31 사용자: 목록이 길어 찾기 어려움). 항공은 13곳뿐이라 나누지 않는다. */
 function fillOffices(found){
-offices.hidden=kind==='공항';
+offices.hidden=kind==='항공';
 const some=new Set(found.map(station=>station.group));
 if(offices.hidden || !some.has(office)) office='';
 offices.replaceChildren(...['',...new Set(options.stations().map(station=>station.group))].map(group=>{

@@ -762,7 +762,7 @@ ui.elev.dataset.auto='';
 }
 }
 
-/* 지점 칸의 글자. 작은 제목에 지상, 방재, 공항 가운데 무엇인지 적는다(12-31 사용자). */
+/* 지점 칸의 글자. 작은 제목에 지상, 방재, 항공 가운데 무엇인지 적는다(12-31 사용자). */
 function showPlace(){
 ui.station.refresh();
 const now=state.location,station=now && now.type==='station'?state.stationById.get(now.id):null;

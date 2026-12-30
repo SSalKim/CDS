@@ -106,7 +106,7 @@ function describe(target){
 const now=target||options.current();
 if(!now) return '지점이나 빈 곳을 누르세요';
 const place=now.type==='station'?stationById(now.id):now.name?now:null;
-return place?`${place.airport?'공항':place.aws?'방재':'지상'} ${nameOf(place)}`+(place.address?` · ${place.address}`:''):coordinates(now.lat,now.lon,2);
+return place?`${place.airport?'항공':place.aws?'방재':'지상'} ${nameOf(place)}`+(place.address?` · ${place.address}`:''):coordinates(now.lat,now.lon,2);
 }
 
 function label(place,className){
