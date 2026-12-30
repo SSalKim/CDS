@@ -1,4 +1,6 @@
 /* 수치모델종합검증(verify.html). 설정 줄·모델 단추·도움말은 meteogram.css에 있다. */
+/* 세로 스크롤바 자리를 처음부터 둔다. 그리는 도중에 생기면 먼저 잰 폭보다 좁아져 그래프 오른쪽 끝(ECMWF, D7)이 잘린다(12-30 사용자). */
+html{overflow-y:scroll;}
 #verifyApp{min-height:100vh;padding-bottom:40px;}
 /* PC 상단은 주간예보가이던스와 같은 높이와 글자 크기(meteogram.css의 #meteogramApp 규칙과 같은 값, 12-26 사용자) */
 .vf-updated{margin-right:18px;color:#8a949b;font-size:12px;}
