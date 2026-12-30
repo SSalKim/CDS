@@ -8,6 +8,7 @@ const DATA_URL='meteogram-map.json';
 const SVG_NS='http://www.w3.org/2000/svg';
 // 이 거리(px) 안에서는 가장 가까운 지점을 고른 것으로 본다. 손가락은 더 넓게.
 const REACH={mouse:9,touch:15};
+const ON_DOT=4;   // px, 점 위로 보는 거리
 
 function projection(box,width){
 const shrink=Math.cos((box.south+box.north)/2*Math.PI/180);
@@ -26,6 +27,12 @@ const d=Math.hypot(view.x(place.lon)-x,view.y(place.lat)-y);
 if(d<=distance && (!place.aws || d<=reach*AWS.reach)){best=place;distance=d;}
 });
 return best;
+}
+
+/* 그 자리에 적힌 이름의 지점(12-31 사용자: 점이 아니라 글자를 눌러도 고르게). names: [{item, box}], 겹치면 나중에 그린 것. */
+function named(names,x,y){
+const found=names.filter(({box})=>x>=box.x && x<=box.x+box.width && y>=box.y && y<=box.y+box.height).pop();
+return found?found.item:null;
 }
 
 /* 0.01도(약 1 km)로 맞춘 위치. 범위 밖으로는 나가지 않는다. */
@@ -64,7 +71,7 @@ return zoomed(base,k,(view.ox+x)*ratio-x,(view.oy+y)*ratio-y);
 const REGIONS=[['서울',37.68,127.02],['인천',37.45,126.42],['경기',37.27,127.38],['강원',37.72,128.4],['충북',36.83,127.83],['세종',36.6,127.24],['대전',36.32,127.42],['충남',36.45,126.72],
 ['전북',35.72,127.13],['전남광주',34.98,126.98],['경북',36.38,128.78],['대구',35.8,128.42],['울산',35.5,129.62],['경남',35.38,128.15],['부산',34.97,129.2],['제주',33.38,126.56]];
 
-const api={projection,nearest,shownAt,REGIONS,positionAt,zoomed,zoomAt,ZOOM_MAX,REACH};
+const api={projection,nearest,shownAt,REGIONS,positionAt,zoomed,zoomAt,ZOOM_MAX,REACH,named};
 if(typeof module!=='undefined' && module.exports){module.exports=api;return;}
 
 function node(tag,attrs,children){
@@ -97,6 +104,7 @@ const where=node('span',{class:'mg-map-where'});
 const close=node('button',{type:'button',class:'mg-map-close',text:'닫기'});
 const panel=node('div',{class:'mg-map',role:'dialog','aria-label':'지도에서 지점 고르기',hidden:''},[stage,node('div',{class:'mg-map-foot'},[where,close])]);
 let view=null,marks=null,data=null,base=null,place=null;
+let written=[],marked=[];   // 지도에 적힌 이름과 그 자리
 const phone=()=>global.matchMedia('(max-width:760px)').matches;
 const stationById=id=>options.stations().find(place=>place.id===id);
 const nameOf=place=>`${String(place.stn).padStart(3,'0')} ${place.name}`;
@@ -106,7 +114,7 @@ function describe(target){
 const now=target||options.current();
 if(!now) return '지점이나 빈 곳을 누르세요';
 const place=now.type==='station'?stationById(now.id):now.name?now:null;
-return place?`${place.aws?'방재':'지상'} ${nameOf(place)}`+(place.address?` · ${place.address}`:''):coordinates(now.lat,now.lon,2);
+return place?`${place.airport?'항공':place.aws?'방재':'지상'} ${nameOf(place)}`+(place.address?` · ${place.address}`:''):coordinates(now.lat,now.lon,2);
 }
 
 function label(place,className){
@@ -117,16 +125,21 @@ return node('text',{class:className,x:(right?x+8:x-8).toFixed(1),y:(y+4).toFixed
 /* 지금 위치와 마우스 아래 지점. 이름은 이 둘만 적는다. */
 function mark(hover){
 if(!marks) return;
-const now=options.current(),items=[];
+const now=options.current(),items=[],labels=[];
+const write=(item,className)=>{const text=label(item,className);items.push(text);labels.push({item,text});};
 const place=now&&now.type==='station'?stationById(now.id):null;
 const spot=place||(now&&now.type==='point'?now:null);
 if(spot){
 const at={cx:view.x(spot.lon).toFixed(1),cy:view.y(spot.lat).toFixed(1)};
 items.push(node('circle',{class:'mg-map-ring',r:7.5,...at}),node('circle',{class:'mg-map-now',r:3.6,...at}));
-if(place && !(hover && hover!==place)) items.push(label(place,'mg-map-name now'));
+if(place && !(hover && hover!==place)) write(place,'mg-map-name now');
 }
-if(hover && hover!==place) items.push(node('circle',{class:'mg-map-hover',r:4.4,cx:view.x(hover.lon).toFixed(1),cy:view.y(hover.lat).toFixed(1)}),label(hover,'mg-map-name'));
+if(hover && hover!==place){
+items.push(node('circle',{class:'mg-map-hover',r:4.4,cx:view.x(hover.lon).toFixed(1),cy:view.y(hover.lat).toFixed(1)}));
+write(hover,'mg-map-name');
+}
 marks.replaceChildren(...items);
+marked=labels.map(({item,text})=>({item,box:text.getBBox()}));
 }
 
 function draw(){
@@ -143,6 +156,7 @@ const land=node('g',{},[node('path',{class:'mg-map-far',d:data.neighbors}),node(
 const regions=node('g',{'pointer-events':'none'}),dots=node('g'),names=node('g',{'pointer-events':'none'});
 const svg=node('svg',{class:'mg-map-svg',width:view.width,height:Math.round(view.height)},[
 land,regions,dots,names,marks]);
+let boxes=()=>[];
 // 배율이나 위치가 바뀌면 지도와 지점만 옮긴다. 점과 글자의 크기, 선의 굵기는 그대로다.
 place=next=>{
 view=next;
@@ -150,7 +164,10 @@ land.setAttribute('transform',`translate(${(-view.ox).toFixed(2)} ${(-view.oy).t
 const shown=shownAt(options.stations(),view.k).filter(item=>{const x=view.x(item.lon),y=view.y(item.lat);return x>=-4 && y>=-4 && x<=view.width+4 && y<=view.height+4;});
 regions.replaceChildren(...REGIONS.map(([name,lat,lon])=>node('text',{class:'mg-map-region','text-anchor':'middle',x:view.x(lon).toFixed(1),y:(view.y(lat)+4).toFixed(1),text:name})));
 dots.replaceChildren(...shown.map(item=>node('circle',{class:item.aws?'mg-map-dot aws':'mg-map-dot',r:item.aws?1.9:2.6,cx:view.x(item.lon).toFixed(1),cy:view.y(item.lat).toFixed(1)})));
-names.replaceChildren(...shown.filter(item=>view.k>=(item.aws?AWS.namesFrom:NAMES_FROM)).map(item=>label(item,item.aws?'mg-map-name all aws':'mg-map-name all')));
+const texts=shown.filter(item=>view.k>=(item.aws?AWS.namesFrom:NAMES_FROM)).map(item=>({item,text:label(item,item.aws?'mg-map-name all aws':'mg-map-name all')}));
+names.replaceChildren(...texts.map(({text})=>text));
+written=null;
+boxes=()=>written||(written=texts.map(({item,text})=>({item,box:text.getBBox()})));
 zoomIn.disabled=view.k>=ZOOM_MAX;
 zoomOut.disabled=view.k<=1;
 svg.classList.toggle('zoomed',view.k>1);
@@ -158,7 +175,9 @@ mark(null);
 };
 const at=event=>{
 const rect=svg.getBoundingClientRect(),x=event.clientX-rect.left,y=event.clientY-rect.top;
-const place=nearest(shownAt(options.stations(),view.k),view,x,y,event.pointerType==='touch'?REACH.touch:REACH.mouse);
+const places=shownAt(options.stations(),view.k);
+// 점 바로 위가 아니면 글자가 먼저다. 글자 옆에 다른 지점의 점이 있어도 읽은 이름의 지점을 고른다.
+const place=nearest(places,view,x,y,ON_DOT)||named([...boxes(),...marked],x,y)||nearest(places,view,x,y,event.pointerType==='touch'?REACH.touch:REACH.mouse);
 return place||{type:'point',...positionAt(box,view,x,y)};
 };
 // 끌어 옮기기와 두 손가락 확대. 조금이라도 끌었으면 손을 뗄 때 지점을 고르지 않는다.
