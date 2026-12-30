@@ -280,7 +280,7 @@ test('value table label: cycle hour and lead, the star of an interpolated value 
   assert.equal(core.leadLabel(cycle,base+240*H,range),'00Z'); // past the model's last lead
   assert.equal(core.leadLabel(cycle,base+3*H,range),'00Z'); // before its first lead
   const page=fs.readFileSync(path.join(__dirname,'..','meteogram.js'),'utf8');
-  assert.match(page,/<span>\*선형보간<\/span>/);
+  assert.match(page,/<span\$\{note\}>\*선형보간<\/span>/);
   // The star hangs outside the number, so the decimal points of a column stay in line.
   const css=fs.readFileSync(path.join(__dirname,'..','meteogram.css'),'utf8');
   assert.match(css,/\.mg-star\{position:absolute;left:100%;/);
@@ -642,7 +642,10 @@ test('snow is shared by the rain inside each chart window and keeps its sum',()=
 test('value table: time, note and units in the head',()=>{
   const page=fs.readFileSync(path.join(__dirname,'..','meteogram.js'),'utf8');
   const tip=page.slice(page.indexOf('function showTooltip'),page.indexOf('function hideTooltip'));
-  assert.match(tip,/<th class="mg-tip-time">\$\{formatKst\(time\)\}<\/th>\$\{head\}.*<th class="mg-tip-note">.*placeName\(\).*\*선형보간.*\$\{units\}/);  // time, place and the note (always there) above the model names
+  assert.match(tip,/<th class="mg-tip-time">\$\{formatKst\(time\)\}<\/th>\$\{head\}.*<th class="mg-tip-note">.*placeName\(\).*\*선형보간.*\$\{units\}/);  // time, place and the note above the model names
+  // The note shows only with a star in the table, and keeps its place without one.
+  assert.match(tip,/const note=rows\.includes\('mg-star'\)\?'':' class="mg-tip-off"';/);
+  assert.match(fs.readFileSync(path.join(__dirname,'..','meteogram.css'),'utf8'),/\.mg-tip-off\{visibility:hidden;\}/);
   assert.doesNotMatch(tip,/mg-lead-between/);
   assert.match(tip,/mg-tip-unit mg-ext-min">℃.*mg-tip-unit mg-ext-max">℃/);
 });
