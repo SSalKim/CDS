@@ -9,12 +9,15 @@ const numberOf=station=>String(station.stn).padStart(3,'0');
 const AIRPORTS=new Set([92,110,113,128,139,142,151,153,158,161,163,167,182]);
 const asAirport=station=>AIRPORTS.has(Number(station.stn))?{...station,airport:true,name:station.name.replace(/\(공\)$/,'공항')}:station;
 
+/* 이 페이지에서만 바꿔 적는 이름(12-31 사용자). 지점 파일은 검증 페이지도 쓰므로 그대로 둔다. 나로도는 방재 790에 따로 있다. */
+const RENAMED={262:'고흥'};
+
 /* 지점 파일의 지상 지점과 관측 지점 목록을 하나로. 지방청 순서는 지점 파일대로, 청 안에서는 대표 지점, 지상, 방재 순서이고 번호순.
    방재 지점(aws)은 지점 파일이 없어 모델 값을 격자에서 읽는다. */
 function mergeStations(surface,every){
 const known=new Map(surface.map(station=>[Number(station.stn),station]));
 const address=new Map(every.map(station=>[Number(station.stn),station.address]));
-const all=[...surface.map(station=>({...station,address:address.get(Number(station.stn))||''})),
+const all=[...surface.map(station=>({...station,name:RENAMED[station.stn]||station.name,address:address.get(Number(station.stn))||''})),
 ...every.filter(station=>!known.has(Number(station.stn))).map(station=>asAirport({...station,aws:true}))];
 const order=[...new Set(all.map(station=>station.group))];
 const rank=station=>station.id===station.group?0:station.aws?2:1;
