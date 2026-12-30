@@ -874,6 +874,12 @@ test('minimap: the names of the 16 provinces lie inside the map and apart from e
   at.forEach(([x,y],k)=>at.slice(k+1).forEach(([x2,y2],n)=>assert.ok(Math.abs(x-x2)>=24 || Math.abs(y-y2)>=13,`${map.REGIONS[k][0]} ${map.REGIONS[k+1+n][0]}`)));
 });
 
+test('minimap: a written name picks its station',()=>{
+  const {named}=require('../meteogram-map.js');
+  const names=[{item:'a',box:{x:10,y:0,width:30,height:12}},{item:'b',box:{x:35,y:0,width:30,height:12}}];
+  assert.deepEqual([[12,5],[38,5],[60,11],[80,5],[12,20]].map(([x,y])=>named(names,x,y)),['a','b','b',null,null]);
+});
+
 test('minimap: AWS stations come with the zoom and take a shorter reach',()=>{
   const {shownAt,nearest}=require('../meteogram-map.js');
   const places=[{lon:0,lat:0},{lon:20,lat:0,aws:true}],view={x:lon=>lon,y:lat=>lat};
