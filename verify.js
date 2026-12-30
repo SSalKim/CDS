@@ -75,9 +75,10 @@ return node;
 
 /* 겉은 글자, 누르면 기기의 원래 선택창이 뜬다. 값을 코드로 바꾼 뒤에는 syncPicks()로 글자를 맞춘다. */
 const picks=[];
+const optionName=option=>option?option.textContent.replace(/^- /,''):''; // 대표 지점 밑의 지점은 목록에서만 '- '를 앞에 쓴다(12-30 사용자)
 function pick(select){
 const value=el('span',{className:'mg-pick-value'});
-const sync=()=>{const option=select.options[select.selectedIndex];value.textContent=option?option.textContent:'';};
+const sync=()=>{value.textContent=optionName(select.options[select.selectedIndex]);};
 select.addEventListener('change',()=>setTimeout(sync));
 picks.push(sync);
 return el('label',{className:'mg-pick'},[value,select]);
@@ -242,9 +243,12 @@ window.addEventListener('resize',()=>{clearTimeout(timer);timer=setTimeout(rende
 function fillStations(){
 const group=ui.group.value=groupOf(state.name);
 const option=({value,text})=>el('option',{value,text,selected:value===state.station});
+const centres=new Set(state.stations.map(station=>station.group));
 ui.station.replaceChildren(option({value:'',text:'전체'}),el('hr'),...(group==='upper'
 ?V.SONDES.map(({id,name})=>option({value:id,text:`${id} ${name}`}))
-:M.stationGroups(state.stations).map(({label,options})=>el('optgroup',{label},options.map(option)))));
+:M.stationGroups(state.stations).map(({label,options})=>el('optgroup',{label}, // 청마다 대표 지점(108 서울 등) 다음에 지점번호 순(12-30 사용자)
+options.sort((a,b)=>centres.has(b.value)-centres.has(a.value) || Number(a.value)-Number(b.value))
+.map(({value,text})=>option({value,text:centres.has(value)?text:`- ${text}`}))))));
 }
 
 /* 누적 점수 표의 요소(12-26 사용자: 지상과 고층을 한 번에). 한쪽에만 있는 지점은 그쪽만 나온다. */
@@ -267,7 +271,7 @@ return el('label',{className:'mg-check mg-radio'},[input,el('span',{text:V.STAT_
 
 /* 제목 옆 설명: 어디, 무엇, 예측기간, 집계 기간 순서(12-26 사용자, OWB와 같은 방식) */
 function renderNotes(){
-const place=state.station && ui.station.selectedIndex>=0?ui.station.options[ui.station.selectedIndex].textContent:'';
+const place=state.station && ui.station.selectedIndex>=0?optionName(ui.station.options[ui.station.selectedIndex]):'';
 const whole=GROUPS[groupOf(state.name)]+' 전체';
 const label=metricLabel(metricFor(state.name)),leads=`예측기간 1~${rankDays()}일`;
 const corrected=shown=>state.corr && shown?'기온 고도 보정':'';
@@ -304,7 +308,7 @@ try{
 window.CDSAnalytics.trackVerifyView({
 group:groupOf(state.name),
 station_id:state.station||'',
-station_label:picked?picked.textContent:'',
+station_label:optionName(picked),
 run_utc:`${date.slice(0,4)}-${date.slice(4,6)}-${date.slice(6,8)}T00:00:00.000Z`
 });
 }
@@ -744,7 +748,7 @@ try{
 const response=await fetch(dataBase()+STATIONS_KEY,{cache:'no-cache'});
 const all=response.ok?((await response.json()).stations||[]):[];
 state.stationCount=all.length;
-return all.filter(station=>station.panel!==false);
+return all; // 가이던스 목록에 없는 지점(panel:false)도 고른다(12-30 사용자)
 }
 catch(error){return [];}
 }
