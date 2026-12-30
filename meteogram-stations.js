@@ -5,21 +5,25 @@
 
 const numberOf=station=>String(station.stn).padStart(3,'0');
 
+/* 공항 지점(12-31 사용자). 기상청 목록의 '김포(공)'을 '김포공항'으로 적고, 방재와 따로 모은다. */
+const AIRPORTS=new Set([92,110,113,128,139,142,151,153,158,161,163,167,182]);
+const asAirport=station=>AIRPORTS.has(Number(station.stn))?{...station,airport:true,name:station.name.replace(/\(공\)$/,'공항')}:station;
+
 /* 지점 파일의 지상 지점과 관측 지점 목록을 하나로. 지방청 순서는 지점 파일대로, 청 안에서는 대표 지점, 지상, 방재 순서이고 번호순.
    방재 지점(aws)은 지점 파일이 없어 모델 값을 격자에서 읽는다. */
 function mergeStations(surface,every){
 const known=new Map(surface.map(station=>[Number(station.stn),station]));
 const address=new Map(every.map(station=>[Number(station.stn),station.address]));
 const all=[...surface.map(station=>({...station,address:address.get(Number(station.stn))||''})),
-...every.filter(station=>!known.has(Number(station.stn))).map(station=>({...station,aws:true}))];
+...every.filter(station=>!known.has(Number(station.stn))).map(station=>asAirport({...station,aws:true}))];
 const order=[...new Set(all.map(station=>station.group))];
 const rank=station=>station.id===station.group?0:station.aws?2:1;
 return all.sort((a,b)=>order.indexOf(a.group)-order.indexOf(b.group) || rank(a)-rank(b) || a.stn-b.stn);
 }
 
-/* 지상 지점 자료(SFC)에 없는 지점은 모두 방재 지점이다(12-31 사용자). */
-const KINDS=[['지상',station=>!station.aws],['방재',station=>Boolean(station.aws)]];
-const kindOf=station=>station.aws?'방재':'지상';
+/* 지상 지점 자료(SFC)에 없는 지점은 공항이 아니면 모두 방재 지점이다(12-31 사용자). */
+const KINDS=['지상','방재','공항'];
+const kindOf=station=>station.airport?'공항':station.aws?'방재':'지상';
 
 /* 목록에 적는 해발고도(12-31 사용자). 정수 m로, 자세한 값은 고른 뒤 해발고도 칸에 나온다. */
 const heightOf=station=>Number.isFinite(station.elevation_m)?`${Math.round(station.elevation_m)}m`:'';
@@ -52,12 +56,13 @@ function create(options){
 const value=node('span',{class:'mg-pick-value'});
 const button=node('button',{type:'button',class:'mg-pick mg-station-button','aria-haspopup':'dialog','aria-expanded':'false','aria-label':'지점 고르기'},[value]);
 const input=node('input',{type:'search',class:'mg-station-search',placeholder:'이름, 번호, 주소로 찾기','aria-label':'지점 찾기',autocomplete:'off',spellcheck:'false'});
-const tabs=KINDS.map(([name])=>node('button',{type:'button',class:'mg-station-tab',role:'tab','data-kind':name}));
+const tabs=KINDS.map(name=>node('button',{type:'button',class:'mg-station-tab',role:'tab','data-kind':name}));
+const offices=node('div',{class:'mg-station-offices',role:'group','aria-label':'지방청'});
 const list=node('div',{class:'mg-station-list',role:'listbox','aria-label':'지점'});
 const close=node('button',{type:'button',class:'mg-map-close mg-station-close',text:'닫기'});
-const panel=node('div',{class:'mg-map mg-stations',role:'dialog','aria-label':'지점 고르기',hidden:''},[node('div',{class:'mg-station-top'},[input,close]),node('div',{class:'mg-station-tabs',role:'tablist','aria-label':'지점 종류'},tabs),list]);
+const panel=node('div',{class:'mg-map mg-stations',role:'dialog','aria-label':'지점 고르기',hidden:''},[node('div',{class:'mg-station-top'},[input,close]),node('div',{class:'mg-station-tabs',role:'tablist','aria-label':'지점 종류'},tabs),offices,list]);
 const phone=()=>global.matchMedia('(max-width:760px)').matches;
-let active=null,kind='지상';
+let active=null,kind='지상',office='';   // office: 고른 지방청의 대표 지점, 빈 글자는 전체
 
 function point(row,scroll){
 if(active) active.classList.remove('active');
@@ -67,9 +72,22 @@ active.classList.add('active');
 if(scroll) active.scrollIntoView({block:scroll});
 }
 
+/* 지방청·지청 고르기(12-31 사용자: 목록이 길어 찾기 어려움). 공항은 13곳뿐이라 나누지 않는다. */
+function fillOffices(found){
+offices.hidden=kind==='공항';
+const some=new Set(found.map(station=>station.group));
+if(offices.hidden || !some.has(office)) office='';
+offices.replaceChildren(...['',...new Set(options.stations().map(station=>station.group))].map(group=>{
+const item=node('button',{type:'button','data-office':group,'aria-pressed':String(group===office),text:group?options.office(group):'전체'});
+item.disabled=Boolean(group) && !some.has(group);
+return item;
+}));
+return office?found.filter(station=>station.group===office):found;
+}
+
 function fill(){
 const query=input.value,all=search(options.stations(),query),now=options.current();
-const counts=Object.fromEntries(KINDS.map(([name,test])=>[name,all.filter(test).length]));
+const counts=Object.fromEntries(KINDS.map(name=>[name,all.filter(station=>kindOf(station)===name).length]));
 // 찾은 지점이 다른 쪽에만 있으면 그쪽을 연다.
 if(!counts[kind] && all.length) kind=kindOf(all[0]);
 tabs.forEach(tab=>{
@@ -77,11 +95,11 @@ const name=tab.dataset.kind;
 tab.replaceChildren(document.createTextNode(name),node('i',{text:counts[name]}));
 tab.setAttribute('aria-selected',String(name===kind));
 });
-const found=all.filter(station=>kindOf(station)===kind);
+const found=fillOffices(all.filter(station=>kindOf(station)===kind));
 const rows=[];
 let group=null,chosen=null;
 found.forEach(station=>{
-if(!query.trim() && station.group!==group){
+if(!query.trim() && !office && station.group!==group){
 group=station.group;
 rows.push(node('div',{class:'mg-station-office',text:options.office(group)}));
 }
@@ -119,7 +137,7 @@ panel.hidden=false;
 button.setAttribute('aria-expanded','true');
 input.value='';
 const now=options.current(),station=now && now.type==='station'?options.stations().find(item=>item.id===now.id):null;
-if(station) kind=kindOf(station);
+if(station){kind=kindOf(station);office=station.group;}   // 지금 지점의 지방청부터 보여 준다
 place();
 fill();
 // 휴대폰에서는 자판이 목록을 가리므로 누를 때만 연다.
@@ -135,11 +153,20 @@ document.removeEventListener('pointerdown',outside);
 global.removeEventListener('resize',place);
 }
 
-input.addEventListener('input',fill);
+// 찾을 때는 모든 지방청에서 찾는다. 찾은 뒤 지방청을 고르면 그 안으로 좁힌다.
+input.addEventListener('input',()=>{office='';fill();});
+offices.addEventListener('click',event=>{
+const item=event.target.closest('button');
+if(!item) return;
+office=item.dataset.office;
+fill();
+if(phone()) return;
+input.focus();
+});
 tabs.forEach(tab=>tab.addEventListener('click',()=>{kind=tab.dataset.kind;fill();if(!phone()) input.focus();}));
 panel.addEventListener('keydown',event=>{
 if(event.key==='Escape'){hide();button.focus();}
-else if(event.target===close || tabs.includes(event.target)) return;
+else if(event.target===close || tabs.includes(event.target) || offices.contains(event.target)) return;
 else if(event.key==='Enter'){event.preventDefault();choose(active);}
 else if(event.key==='ArrowDown' || event.key==='ArrowUp'){
 event.preventDefault();

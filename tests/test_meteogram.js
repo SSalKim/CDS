@@ -853,6 +853,8 @@ test('station list: surface stations, then AWS ones inside each office; search b
   const surface=[{id:'47108',stn:108,name:'서울',group:'47108'},{id:'47112',stn:112,name:'인천',group:'47108'},{id:'47143',stn:143,name:'대구',group:'47143'},{id:'47098',stn:98,name:'동두천',group:'47108'}];
   const every=[{id:'98',stn:98,name:'동두천',group:'47108',address:'경기도 동두천시 생연동'},{id:'846',stn:846,name:'신암',group:'47143',address:'대구광역시 동구 신암동'},
     {id:'419',stn:419,name:'중구',group:'47108',address:'서울특별시 중구 예장동'},{id:'642',stn:642,name:'오월드',group:'47143',address:'대전광역시 중구 사정동'}];
+  const airport=mergeStations(surface,[...every,{id:'110',stn:110,name:'김포(공)',group:'47108',address:'서울특별시 강서구 공항동'}]).find(item=>item.stn===110);
+  assert.deepEqual([airport.name,require('../meteogram-stations.js').kindOf(airport),airport.aws],['김포공항','공항',true]);
   const all=mergeStations(surface,every);
   assert.deepEqual(all.map(item=>item.id),['47108','47098','47112','419','47143','642','846']);
   assert.deepEqual(all.map(item=>Boolean(item.aws)),[false,false,false,true,false,true,true]);
