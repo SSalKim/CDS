@@ -76,9 +76,15 @@ h1,h2,p{margin:0;font-size:inherit;font-weight:inherit;}
 .mg-map-button:hover,.mg-map-button[aria-expanded="true"]{color:var(--mg-key);}
 .mg-map-button:focus-visible,.mg-map-close:focus-visible{outline:2px solid currentColor;outline-offset:3px;}
 .mg-map{position:fixed;z-index:40;padding:6px 6px 0;border-radius:8px;background:#fff;box-shadow:0 0 0 1px rgba(20,24,27,.08),0 14px 36px rgba(20,24,27,.18);}
-.mg-map-stage{min-width:240px;min-height:120px;border-radius:4px;overflow:hidden;background:#eaf0f1;}
-.mg-map-svg{display:block;cursor:crosshair;touch-action:manipulation;user-select:none;-webkit-user-select:none;}
+.mg-map-stage{position:relative;min-width:240px;min-height:120px;border-radius:4px;overflow:hidden;background:#eaf0f1;}
+.mg-map-svg{display:block;cursor:crosshair;touch-action:none;user-select:none;-webkit-user-select:none;}
 .mg-map-svg.on-station{cursor:pointer;}
+.mg-map-zoom{position:absolute;top:8px;right:8px;display:grid;border-radius:5px;overflow:hidden;background:#fff;box-shadow:0 0 0 1px rgba(20,24,27,.16);}
+.mg-map-zoom button{width:28px;height:28px;padding:0;border:0;background:none;color:var(--mg-ink);font-size:17px;line-height:26px;cursor:pointer;}
+.mg-map-zoom button+button{border-top:1px solid #dbe1e3;}
+.mg-map-zoom button:hover{background:#eef3f2;color:var(--mg-key);}
+.mg-map-zoom button:disabled{background:none;color:#c3cbd0;cursor:default;}
+.mg-map-zoom button:focus-visible{outline:2px solid var(--mg-key);outline-offset:-2px;}
 .mg-map-svg path{stroke-width:.8;stroke-linejoin:round;vector-effect:non-scaling-stroke;}
 .mg-map-far{fill:#f2f5f5;stroke:#ccd4d7;}
 .mg-map-land{fill:#fff;stroke:#a3aeb4;}
@@ -88,6 +94,7 @@ h1,h2,p{margin:0;font-size:inherit;font-weight:inherit;}
 .mg-map-ring{fill:var(--mg-key);fill-opacity:.16;}
 .mg-map-hover{fill:var(--mg-ink);}
 .mg-map-name{font-size:12px;font-weight:700;fill:var(--mg-ink);paint-order:stroke;stroke:#fff;stroke-width:3px;stroke-linejoin:round;pointer-events:none;}
+.mg-map-name.all{font-size:11px;font-weight:500;fill:#46525a;}
 .mg-map-name.now{fill:var(--mg-key);}
 .mg-map-foot{display:flex;align-items:center;justify-content:space-between;height:36px;padding:0 6px;font-size:13px;font-weight:600;}
 .mg-map-close{padding:0;border:0;background:none;color:var(--mg-soft);font-size:13px;font-weight:500;cursor:pointer;}
@@ -109,6 +116,11 @@ h1,h2,p{margin:0;font-size:inherit;font-weight:inherit;}
 .mg-grid-cards .off{color:#a7afb4;}
 .mg-all{margin-left:9px;padding:0;border:0;background:none;color:var(--mg-soft);font-size:12px;cursor:pointer;}
 .mg-all:hover{color:var(--mg-ink);text-decoration:underline;text-underline-offset:3px;}
+/* PC에서는 아래 줄의 글자와 구별되게 단추 모양으로(12-30 사용자) */
+.mg-columns .mg-all{margin-left:6px;padding:1px 7px;border:1px solid #b9c2c7;border-radius:4px;background:#fff;color:var(--mg-ink);font-size:11.5px;font-weight:500;line-height:17px;}
+.mg-columns .mg-all+.mg-all{margin-left:4px;}
+.mg-columns .mg-all:hover{border-color:var(--mg-key);color:var(--mg-key);text-decoration:none;}
+.mg-columns .mg-all:active{background:#e6eeec;}
 .mg-model{position:relative;display:block;padding:0;border:0;background:none;color:var(--mg-ink);font-size:14px;font-weight:700;line-height:1.4;letter-spacing:-.01em;text-align:left;white-space:nowrap;cursor:pointer;}
 .mg-model i{display:inline-block;height:3px;vertical-align:middle;}
 .mg-model[aria-pressed="false"]{opacity:.34;}
@@ -133,7 +145,8 @@ h1,h2,p{margin:0;font-size:inherit;font-weight:inherit;}
 .mg-grid-cards table{font-size:12.5px;}
 .mg-grid-cards th,.mg-grid-cards td{padding-right:10px;}
 .mg-columns tr>:first-child{width:116px;}
-/* 모델이 열 개면 드롭다운 화살표만큼 띄어쓰기를 줄여 표 폭이 늘지 않게 한다. */
+/* 모델이 열 개면 드롭다운 화살표만큼 띄어쓰기와 칸 사이를 줄여 표 폭이 늘지 않게 한다. */
+.mg-columns:has(thead th:nth-child(11)) :is(th,td){padding-right:8px;}
 .mg-columns:has(thead th:nth-child(11)) tbody tr:first-child td{word-spacing:-.16em;}
 .mg-columns .mg-full{margin-right:28px;}
 .mg-making{width:8px;height:8px;margin:6px 0 0 3px;}
@@ -156,7 +169,7 @@ h1,h2,p{margin:0;font-size:inherit;font-weight:inherit;}
 .mg-status.error{color:#a3160f;}
 .mg-notice{padding:9px 28px;background:#fff3c9;color:#4a3500;font-size:13px;line-height:1.5;}
 .mg-notice a{color:inherit;}
-.instant-tip{position:fixed;z-index:60;padding:4px 8px;border-radius:4px;background:var(--mg-ink);color:#fff;font-size:12px;line-height:1.4;white-space:nowrap;pointer-events:none;}
+.instant-tip{position:fixed;z-index:60;padding:4px 8px;border-radius:4px;background:var(--mg-ink);color:#fff;font-size:12px;line-height:1.4;white-space:pre;pointer-events:none;}
 
 /* ---------- 도움말 ---------- */
 .mg-help{font-size:13px;}
@@ -236,10 +249,9 @@ h1,h2,p{margin:0;font-size:inherit;font-weight:inherit;}
 /* 모델 이름 열 위의 두 칸: 시각, 별표 안내 */
 .mg-tooltip thead .mg-tip-time{color:#fff;font-size:11.5px;font-weight:800;text-align:left;}
 .mg-tooltip thead .mg-tip-note{color:#94a3b8;text-align:left;}
-.mg-tip-place{display:inline-grid;grid-template-columns:auto auto;justify-content:space-between;align-items:baseline;column-gap:3px;}
+.mg-tip-place{display:inline-grid;grid-template-columns:auto auto;justify-content:space-between;align-items:baseline;column-gap:6px;}
 /* 윗줄 시각과 같은 너비를 잡아 별표 안내의 오른쪽 끝을 시각에 맞춘다. */
 .mg-tip-place::before{content:attr(data-time);grid-column:1/-1;height:0;visibility:hidden;font-size:11.5px;font-weight:800;}
-.mg-tip-place span{letter-spacing:-.05em;}
 .mg-tip-place b{color:#fde68a;font-weight:800;}
 .mg-tip-unit{color:#94a3b8;font-weight:500;}
 /* 값 표의 아침최저는 하늘빛이 도는 흰색, 낮최고는 붉은빛이 도는 흰색(12-21 사용자) */
@@ -294,6 +306,7 @@ h1,h2,p{margin:0;font-size:inherit;font-weight:inherit;}
 .mg-map-button{margin-left:14px;}
 .mg-map{top:12px;right:0;left:0;width:max-content;margin:0 auto;}
 .mg-map-foot{height:44px;}
+.mg-map-zoom button{width:40px;height:40px;font-size:21px;line-height:38px;}
 .mg-map-close{height:44px;padding:0 6px;color:var(--mg-key);font-size:14px;font-weight:600;}
 #meteogramApp .mg-stn .mg-pick-value{font-size:25px;font-weight:700;line-height:1.15;letter-spacing:-.03em;}
 .mg-sheet .mg-days{order:3;grid-column:2 / 3;padding-bottom:2px;text-align:right;}
@@ -311,7 +324,7 @@ h1,h2,p{margin:0;font-size:inherit;font-weight:inherit;}
 #meteogramApp .mg-cyc,#meteogramApp .mg-point,#meteogramApp .mg-opts{display:none;}
 /* 펼친 설정 */
 #meteogramApp>.mg-sheet.open{flex:1 1 auto;align-content:start;padding-bottom:28px;border-bottom:0;overflow-y:auto;}
-#meteogramApp>.mg-sheet.open~*{display:none;}
+#meteogramApp>.mg-sheet.open~:not(.mg-map){display:none;}
 .open .mg-columns{display:none;}
 .open .mg-grid-cards{margin-top:18px;}
 .open .mg-rows{display:table;}
@@ -332,7 +345,7 @@ h1,h2,p{margin:0;font-size:inherit;font-weight:inherit;}
 #meteogramApp .open .mg-opts .mg-group{display:block;margin:18px 0 0;}
 .mg-opts .mg-group-name,.open .mg-label{display:block;margin:0 0 4px;font-size:12px;line-height:1.4;}
 #meteogramApp .mg-group-list{display:grid;grid-template-columns:repeat(3,1fr);gap:0 8px;line-height:36px;}
-#meteogramApp .mg-group:last-child .mg-group-list{grid-template-columns:repeat(2,1fr);}
+#meteogramApp .mg-group:last-of-type .mg-group-list{grid-template-columns:repeat(2,1fr);}
 .mg-group-list>*{margin:0;}
 /* 펼치면 PC와 같은 순서: 자료생산시각·예보기간, 지점, 위도·경도·해발고도 */
 #meteogramApp .open .mg-cyc{order:2;display:block;}

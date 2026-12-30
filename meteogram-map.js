@@ -34,7 +34,29 @@ const fit=(value,low,high)=>Math.min(high,Math.max(low,Math.round(value*100)/100
 return {lat:fit(view.lat(y),box.south,box.north),lon:fit(view.lon(x),box.west,box.east)};
 }
 
-const api={projection,nearest,positionAt,REACH};
+const ZOOM_MAX=8;
+// 이 배율부터 보이는 지점의 이름을 모두 적는다.
+const NAMES_FROM=3;
+
+/* 확대한 지도(12-30 사용자). base는 전체 지도, k는 배율, (ox,oy)는 화면 왼쪽 위가 확대한 지도에서 놓인 자리(px). */
+function zoomed(base,k,ox,oy){
+const size=Math.min(ZOOM_MAX,Math.max(1,k));
+const fit=(value,length)=>Math.min(length*(size-1),Math.max(0,value));
+const x0=fit(ox,base.width),y0=fit(oy,base.height);
+return {width:base.width,height:base.height,scale:base.scale*size,k:size,ox:x0,oy:y0,
+x:lon=>base.x(lon)*size-x0,
+y:lat=>base.y(lat)*size-y0,
+lon:x=>base.lon((x+x0)/size),
+lat:y=>base.lat((y+y0)/size)};
+}
+
+/* 화면의 (x,y)에 있던 곳을 그 자리에 둔 채 factor배 */
+function zoomAt(base,view,factor,x,y){
+const k=Math.min(ZOOM_MAX,Math.max(1,view.k*factor)),ratio=k/view.k;
+return zoomed(base,k,(view.ox+x)*ratio-x,(view.oy+y)*ratio-y);
+}
+
+const api={projection,nearest,positionAt,zoomed,zoomAt,ZOOM_MAX,REACH};
 if(typeof module!=='undefined' && module.exports){module.exports=api;return;}
 
 function node(tag,attrs,children){
@@ -60,10 +82,13 @@ const icon=node('svg',{viewBox:'0 0 20 20',width:20,height:20,'aria-hidden':'tru
 node('path',{d:'M2.8 5.2 7.6 3.3 12.4 5.2 17.2 3.3V14.8L12.4 16.7 7.6 14.8 2.8 16.7Z'}),node('path',{d:'M7.6 3.3V14.8M12.4 5.2V16.7'})]);
 const button=node('button',{type:'button',class:'mg-map-button','aria-label':'지도에서 고르기','aria-haspopup':'dialog','aria-expanded':'false',title:'지도에서 고르기'},[icon]);
 const stage=node('div',{class:'mg-map-stage'});
+const zoomIn=node('button',{type:'button','aria-label':'지도 확대',title:'확대',text:'+'});
+const zoomOut=node('button',{type:'button','aria-label':'지도 축소',title:'축소',text:'−'});
+const zoomBox=node('div',{class:'mg-map-zoom'},[zoomIn,zoomOut]);
 const where=node('span',{class:'mg-map-where'});
 const close=node('button',{type:'button',class:'mg-map-close',text:'닫기'});
 const panel=node('div',{class:'mg-map',role:'dialog','aria-label':'지도에서 지점 고르기',hidden:''},[stage,node('div',{class:'mg-map-foot'},[where,close])]);
-let view=null,marks=null,data=null;
+let view=null,marks=null,data=null,base=null,place=null;
 const phone=()=>global.matchMedia('(max-width:760px)').matches;
 const stationById=id=>options.stations().find(place=>place.id===id);
 const nameOf=place=>`${String(place.stn).padStart(3,'0')} ${place.name}`;
@@ -102,33 +127,78 @@ const box=options.box(),small=phone();
 const top=small?0:button.getBoundingClientRect().bottom+10;
 const room=small?{width:global.innerWidth-24,height:global.innerHeight-76}:{width:400,height:global.innerHeight-top-64};
 const ratio=projection(box,1).height;
-view=projection(box,Math.round(Math.max(240,Math.min(room.width,room.height/ratio))));
-const zoom=`scale(${(view.scale/data.units_per_degree).toFixed(6)})`;
+base=projection(box,Math.round(Math.max(240,Math.min(room.width,room.height/ratio))));
+view=zoomed(base,1,0,0);
 // 표시는 마우스가 움직일 때마다 새로 그린다. 눌린 대상이 되면 손이 조금만 흔들려도 클릭이 사라지므로 마우스를 받지 않는다.
 marks=node('g',{'pointer-events':'none'});
+const land=node('g',{},[node('path',{class:'mg-map-far',d:data.neighbors}),node('path',{class:'mg-map-land',d:data.land}),node('path',{class:'mg-map-border',d:data.borders})]);
+const dots=node('g'),names=node('g',{'pointer-events':'none'});
 const svg=node('svg',{class:'mg-map-svg',width:view.width,height:Math.round(view.height)},[
-node('g',{transform:zoom},[node('path',{class:'mg-map-far',d:data.neighbors}),node('path',{class:'mg-map-land',d:data.land}),node('path',{class:'mg-map-border',d:data.borders})]),
-node('g',{},options.stations().map(place=>node('circle',{class:'mg-map-dot',r:2.6,cx:view.x(place.lon).toFixed(1),cy:view.y(place.lat).toFixed(1)}))),marks]);
+land,dots,names,marks]);
+// 배율이나 위치가 바뀌면 지도와 지점만 옮긴다. 점과 글자의 크기, 선의 굵기는 그대로다.
+place=next=>{
+view=next;
+land.setAttribute('transform',`translate(${(-view.ox).toFixed(2)} ${(-view.oy).toFixed(2)}) scale(${(view.scale/data.units_per_degree).toFixed(6)})`);
+const shown=options.stations().filter(item=>{const x=view.x(item.lon),y=view.y(item.lat);return x>=-4 && y>=-4 && x<=view.width+4 && y<=view.height+4;});
+dots.replaceChildren(...shown.map(item=>node('circle',{class:'mg-map-dot',r:2.6,cx:view.x(item.lon).toFixed(1),cy:view.y(item.lat).toFixed(1)})));
+names.replaceChildren(...(view.k>=NAMES_FROM?shown.map(item=>label(item,'mg-map-name all')):[]));
+zoomIn.disabled=view.k>=ZOOM_MAX;
+zoomOut.disabled=view.k<=1;
+svg.classList.toggle('zoomed',view.k>1);
+mark(null);
+};
 const at=event=>{
 const rect=svg.getBoundingClientRect(),x=event.clientX-rect.left,y=event.clientY-rect.top;
 const place=nearest(options.stations(),view,x,y,event.pointerType==='touch'?REACH.touch:REACH.mouse);
 return place||{type:'point',...positionAt(box,view,x,y)};
 };
+// 끌어 옮기기와 두 손가락 확대. 조금이라도 끌었으면 손을 뗄 때 지점을 고르지 않는다.
+const fingers=new Map();
+let dragged=false;
+const local=event=>{const rect=svg.getBoundingClientRect();return {x:event.clientX-rect.left,y:event.clientY-rect.top};};
+svg.addEventListener('wheel',event=>{
+event.preventDefault();
+const {x,y}=local(event);
+place(zoomAt(base,view,Math.exp(-event.deltaY*(event.deltaMode===1?.05:.002)),x,y));
+},{passive:false});
+svg.addEventListener('pointerdown',event=>{
+if(!fingers.size) dragged=false;
+fingers.set(event.pointerId,{...local(event),from:local(event)});
+});
+const drag=event=>{
+const last=fingers.get(event.pointerId);
+if(!last) return false;
+const now=local(event),others=[...fingers.entries()].filter(([id])=>id!==event.pointerId);
+if(!dragged && !others.length && Math.hypot(now.x-last.from.x,now.y-last.from.y)<(event.pointerType==='touch'?8:4)) return false;
+if(!dragged){dragged=true;svg.setPointerCapture(event.pointerId);}
+if(others.length){
+const other=others[0][1],span=point=>Math.max(1,Math.hypot(point.x-other.x,point.y-other.y));
+place(zoomAt(base,view,span(now)/span(last),(now.x+other.x)/2,(now.y+other.y)/2));
+}
+place(zoomed(base,view.k,view.ox-(now.x-last.x)/(others.length?2:1),view.oy-(now.y-last.y)/(others.length?2:1)));
+fingers.set(event.pointerId,{...now,from:last.from});
+return true;
+};
+['pointerup','pointercancel'].forEach(type=>svg.addEventListener(type,event=>fingers.delete(event.pointerId)));
 svg.addEventListener('pointermove',event=>{
-if(event.pointerType==='touch') return;
+if(drag(event) || dragged && fingers.size || event.pointerType==='touch') return;
 const target=at(event);
 svg.classList.toggle('on-station',!target.type);
 mark(target.type?null:target);
 where.textContent=describe(target);
 });
-svg.addEventListener('pointerleave',()=>{mark(null);where.textContent=describe();});
+svg.addEventListener('pointerleave',event=>{
+if(!svg.hasPointerCapture(event.pointerId)) fingers.delete(event.pointerId);
+mark(null);where.textContent=describe();});
 svg.addEventListener('click',event=>{
+if(dragged){dragged=false;return;}
 const target=at(event);
 if(target.type) options.onPoint(target.lat,target.lon); else options.onStation(target.id);
 // 휴대폰에서는 지도가 화면을 덮으므로 고르면 닫는다. PC에서는 이어서 고를 수 있게 둔다.
 if(phone()) hide();
 });
-stage.replaceChildren(svg);
+stage.replaceChildren(svg,zoomBox);
+place(view);
 if(!small){
 const left=button.getBoundingClientRect().left-20;
 panel.style.top=`${Math.round(top)}px`;
@@ -163,6 +233,9 @@ document.removeEventListener('keydown',escape);
 global.removeEventListener('resize',resize);
 }
 
+const zoomBy=factor=>{if(place) place(zoomAt(base,view,factor,view.width/2,view.height/2));};
+zoomIn.addEventListener('click',()=>zoomBy(1.6));
+zoomOut.addEventListener('click',()=>zoomBy(1/1.6));
 button.addEventListener('click',()=>{if(panel.hidden) show(); else hide();});
 close.addEventListener('click',()=>{hide();button.focus();});
 return {button,panel,refresh(){if(!panel.hidden && view){mark(null);where.textContent=describe();}}};

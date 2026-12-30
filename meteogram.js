@@ -1,7 +1,7 @@
 /* 주간예보가이던스(Meteogram) 단독 페이지: 지점(사이드 패널 지점 묶음) 또는 사용자 위경도(격자 파일 Range 읽기)의
    모델별 시계열과 ASOS 관측을 SVG로 그린다. 계산 규칙은 meteogram-core.js에 있다.
    주소 인자: stn=47108 | lat=..&lon=..[&elev=..], cycle=YYYYMMDDHH, off=aifs,cmc,obs, days=15, order=t2m,rh,...(그래프 순서),
-   show=t2m,rh,...(표출 요소), corr=0, prev=1, ext=0, sample=1(샘플 자료), base=https://.../(자료 주소 바꾸기) */
+   show=t2m,rh,...(표출 요소), corr=0, prev=1, past=1(지난 3일), ext=0, sample=1(샘플 자료), base=https://.../(자료 주소 바꾸기) */
 (function(){
 'use strict';
 
@@ -121,6 +121,8 @@ return 10;
 }
 // 예보 시작 전에 관측만 보이는 시간(12-22 사용자: 12시간에서 3시간으로)
 const PAST_HOURS=3;
+// 「지난 3일」을 켰을 때 관측과 초기장을 보이는 시간(12-30 사용자)
+const LONG_PAST_HOURS=72;
 const PREV_CYCLES=4;
 // 자료생산시각 목록에서 모델마다 다르게 고른 상태
 const MIXED='mixed';
@@ -131,6 +133,7 @@ off:new Set((params.get('off')||'').split(',').filter(Boolean)),
 target:params.get('cycle')||'',
 // 모델 카드에서 따로 고른 생산시각(모델 -> 사이클 또는 latest). 없는 모델은 target을 따른다(12-30 사용자).
 picks:C.parsePicks(params.get('cycles')),
+past:params.get('past')==='1',
 days:DAY_OPTIONS.includes(Number(params.get('days')))?Number(params.get('days')):defaultDays(),
 prev:params.get('prev')==='1',
 // 기온 고도 보정: 기본 꺼짐(원본 격자 값, 기상청 연직시계열과 같은 첫 화면. 12-22 사용자).
@@ -296,7 +299,7 @@ const station=pack.stations && pack.stations[location.id];
 if(!station) return {missing:'이 지점 자료 없음'};
 const values={};
 C.FIELDS.forEach(field=>{values[field.name]=station[field.name]||[];});
-return {...C.fromHourZero(pack.leads,values),grid:station.grid};
+return {...C.fromHourZero(pack.leads,values),grid:station.grid,coarse:station.grid_0p1};
 }
 if(!entry.grid) return {missing:'격자 보관 기간 지남'};
 const read=(first,last)=>CDSPrivate.request(`${cycle}.bin`,{range:[first,last],read:'arrayBuffer'});
@@ -309,13 +312,13 @@ const point=(first,last)=>cached(state.caches.point,`${WN3}/${cycle}#${first}`,(
 const [buffer,fine]=await Promise.all([point(range.start,range.end),head && point(head.start,head.end)]);
 const values={...C.decodePoint(buffer,header),...(head?C.decodePoint(fine,head.header):{})};
 const at=head||chosen;
-return {...C.fromHourZero(header.leads,values),grid:{lat:at.lat,lon:at.lon,terrain_m:null}};
+return {...C.fromHourZero(header.leads,values),grid:{lat:at.lat,lon:at.lon,terrain_m:null},coarse:head?chosen:null};
 }
 
 async function readWeatherNext(base,location){
 const point=await wn3Point(base.cycle,location);
 if(point.missing) return {...base,...point};
-return finish({...base,elevationHint:locationElevation(),terrainText:'관측소용',attribution:WN3_NOTE,...point});
+return finish({...base,elevationHint:locationElevation(),attribution:WN3_NOTE,...point});
 }
 
 /* WeatherNext 3 한 지점. 읽지 못해도 다른 모델은 그대로 그린다. */
@@ -323,6 +326,36 @@ async function loadWeatherNext(cycle,location,role){
 const base={model:WN3,cycle,role,info:infoOf(WN3)};
 try{return await readWeatherNext(base,location);}
 catch(error){return {...base,missing:error.login?'다시 로그인 필요':'자료를 읽지 못함'};}
+}
+
+/* 생산시각 앞을 그 모델의 앞선 초기장(+0h)으로 채운다(12-30 사용자). 하루 네 번(CMC는 두 번)의 값이라 강수·적설과
+   아침최저·낮최고에는 넣지 않는다: 그 계산은 finish가 원래 리드로 해 둔 것(rain, snow, periodCache)을 쓴다. */
+async function withAnalyses(series){
+const entry=state.index.models[series.model].analysis;
+if(!pastOn() || series.missing || series.role!=='current' || !entry || !series.grid) return series;
+try{
+const {header,dataOffset}=await cached(state.caches.grid,entry.key,()=>readHeader(entry.key,C.parseAnalysisHeader,8192));
+const range=C.analysisRange(header,dataOffset,series.grid.lat,series.grid.lon);
+if(!range) return series;
+const buffer=await cached(state.caches.point,`${entry.key}#${range.start}`,()=>state.store.range(entry.key,range.start,range.end));
+const {leads,values}=C.analysesBefore(buffer,header,series.cycle,LONG_PAST_HOURS+24);
+const blank=leads.map(()=>null);
+const past=derive({cycle:series.cycle,grid:series.grid,leads,values:Object.fromEntries(Object.keys(series.values).map(name=>[name,values[name]||blank]))});
+['leads','times','speed','direction','rh','tw'].forEach(name=>{series[name]=[...past[name],...series[name]];});
+// 이 모델에 없는 요소는 빈 목록 그대로 둔다.
+Object.entries(series.values).forEach(([name,list])=>{if(list.length) series.values[name]=[...past.values[name],...list];});
+}
+catch(error){series.pastLost=error.message;}
+return series;
+}
+
+/* 초기장 파일이 아직 없는 자료(샘플 등)에서는 고를 수 없다. */
+function pastOn(){
+return state.past && hasAnalyses();
+}
+
+function hasAnalyses(){
+return state.models.some(model=>state.index.models[model].analysis);
 }
 
 async function loadSeries(model,cycle,location,role){
@@ -336,7 +369,7 @@ const station=pack.stations && pack.stations[location.id];
 if(!station) return {...base,missing:'이 지점 자료 없음'};
 const values={};
 C.FIELDS.forEach(field=>{values[field.name]=station[field.name]||[];});
-return finish({...base,leads:pack.leads,values,extremeStart:pack.extreme_start||null,grid:station.grid,attribution:pack.attribution});
+return withAnalyses(finish({...base,leads:pack.leads,values,extremeStart:pack.extreme_start||null,grid:station.grid,attribution:pack.attribution}));
 }
 const {header,dataOffset}=await gridHeader(entry.grid);
 if(!C.insideGrid(header,location.lat,location.lon)) return {...base,missing:'격자 영역 밖'};
@@ -345,8 +378,8 @@ const range=C.pointRange(header,dataOffset,chosen.j,chosen.i);
 const key=`${entry.grid}#${chosen.j},${chosen.i}`;
 const buffer=await cached(state.caches.point,key,()=>state.store.range(entry.grid,range.start,range.end));
 const {candidates,...grid}=chosen;
-return finish({...base,leads:header.leads,values:C.decodePoint(buffer,header),extremeStart:header.extreme_start||null,grid,
-attribution:header.attribution,note:header.grid_note});
+return withAnalyses(finish({...base,leads:header.leads,values:C.decodePoint(buffer,header),extremeStart:header.extreme_start||null,grid,
+attribution:header.attribution,note:header.grid_note}));
 }
 
 /* ASOS 관측: 표시 기간(가장 이른 모델 사이클 ~ 지금)의 UTC 날짜 파일을 읽어 한 지점만 뽑는다. */
@@ -391,7 +424,8 @@ if(entry.min||entry.max) periods.push(entry);
 return periods;
 }
 
-function finish(series){
+/* 시각과, 원래 값에서 계산하는 풍속·풍향·습도·습구온도 */
+function derive(series){
 const start=C.cycleTime(series.cycle);
 series.times=series.leads.map(lead=>start+lead*HOUR);
 series.speed=series.leads.map((lead,k)=>C.windSpeed(series.values.u10[k],series.values.v10[k]));
@@ -405,6 +439,16 @@ series.tw=series.leads.map((lead,k)=>{
 const t=series.values.t2m[k];
 return C.wetBulb(t,series.values.td2m[k],C.stationPressure(series.values.mslp[k],t,z));
 });
+return series;
+}
+
+function finish(series){
+derive(series);
+// 초기장을 앞에 붙여도 바뀌지 않는 것: 예보 시작 시각, 강수·적설과 ▲▼의 재료
+series.begin=series.times[0];
+series.rain={leads:series.leads,values:series.values.precip};
+series.periodCache=C.periodExtremes(series.cycle,series.leads,series.extremeStart,
+series.values.tmax,series.values.tmin,series.values.t2m);
 series.snow=C.snowWindows(series.cycle,series.leads,series.values.precip,series.values.t2m,series.values.td2m,series.values.t850);
 let last=null;
 series.leads.forEach((lead,k)=>{if(series.values.t2m[k]!==null && series.values.t2m[k]!==undefined) last=lead;});
@@ -435,10 +479,6 @@ return C.heightCorrection(series.grid&&series.grid.terrain_m,locationElevation()
 /* KST 하루마다 아침 최저(03:01~09:00)·낮 최고(09:01~18:00). 자료가 없으면 빈 목록. */
 function periodsOf(series){
 if(series.obs) return series.obsPeriods||[];
-if(!series.periodCache){
-series.periodCache=C.periodExtremes(series.cycle,series.leads,series.extremeStart,
-series.values.tmax,series.values.tmin,series.values.t2m);
-}
 return C.shiftPeriods(series.periodCache,correctionOf(series));
 }
 
@@ -579,6 +619,8 @@ return el('label',{className:'mg-check'},[box,el('span',{text:SHORT_TITLES[id]||
 };
 ui.prev=el('input',{type:'checkbox',checked:state.prev,onchange:()=>{state.prev=ui.prev.checked;reload();}});
 ui.prevLabel=el('label',{className:'mg-check',title:'모델을 하나만 켠 상태에서 그 모델의 앞선 사이클 예보를 겹쳐 보입니다. 오래된 사이클일수록 연하게 그립니다.'},[ui.prev,el('span',{text:'직전 사이클 겹쳐 보기'})]);
+ui.past=el('input',{type:'checkbox',checked:state.past,onchange:()=>{state.past=ui.past.checked;reload();}});
+ui.pastLabel=el('label',{className:'mg-check',hidden:true,title:'생산시각 앞 3일을 관측과 각 모델의 앞선 초기장(+0h)으로 채웁니다. 초기장은 6시간(CMC는 12시간) 간격이라 강수·적설과 아침최저·낮최고에는 쓰지 않습니다.'},[ui.past,el('span',{text:'지난 3일'})]);
 ui.corr=el('input',{type:'checkbox',checked:state.corr,onchange:()=>{state.corr=ui.corr.checked;syncUrl();renderAll();}});
 ui.ext=el('input',{type:'checkbox',checked:state.ext,onchange:()=>{state.ext=ui.ext.checked;syncUrl();renderAll();}});
 ui.extModel=el('select',{'aria-label':'극값 표시 모델',onchange:()=>{state.extModel=ui.extModel.value;syncUrl();renderCharts();}});
@@ -637,7 +679,7 @@ el('a',{className:'mg-link',href,target:'_blank',rel:'noopener',title:'새 창�
 ui.gridCards,
 el('div',{className:'mg-opts'},[
 ...ELEMENT_ROWS.map(([name,ids])=>optionGroup(name,ids.map(elementBox))),
-optionGroup('표시',[extLabel,ui.extModelField,corrLabel,ui.prevLabel,ui.orderReset,ui.zoomReset]),
+optionGroup('표시',[extLabel,ui.extModelField,corrLabel,ui.pastLabel,ui.prevLabel,ui.orderReset,ui.zoomReset]),
 el('span',{className:'mg-wheel-note',text:'Y축 조절: Shift + 휠'})])
 ]),
 ui.notice,ui.status,
@@ -693,6 +735,7 @@ const record=state.index.models[model];
 if(record && cycle!=='latest' && !C.chooseCycle(record,cycle).cycle) state.picks.delete(model);
 });
 const mixed=state.models.some(model=>state.picks.has(model));
+ui.pastLabel.hidden=!hasAnalyses();
 ui.cycle.replaceChildren(...(mixed?[el('option',{value:MIXED,text:'모델별 지정',selected:true})]:[]),el('option',{value:'',text:'최신(모델별)'}),
 ...sorted.map(cycle=>el('option',{value:cycle,text:formatCycle(cycle),selected:!mixed && cycle===state.target})));
 }
@@ -807,6 +850,7 @@ const shown=ELEMENTS.filter(element=>state.show.has(element.id)).map(element=>el
 if(shown!==defaults) next.set('show',shown);
 if(orderChanged()) next.set('order',state.order.join(','));
 if(state.prev) next.set('prev','1');
+if(state.past) next.set('past','1');
 if(state.corr) next.set('corr','1');
 if(!state.ext) next.set('ext','0');
 if(state.extModel!=='ens') next.set('extm',state.extModel);
@@ -867,7 +911,7 @@ jobs.push(loadSeries(model,cycle,loc,'previous').then(series=>({...series,age:in
 });
 const results=await Promise.allSettled(jobs);
 if(seq!==state.loadSeq) return;
-if(retried!==true && results.some(result=>result.status==='rejected' && /HTTP 404$/.test(result.reason&&result.reason.message))
+if(retried!==true && results.some(result=>/HTTP 404$/.test(result.status==='rejected'?result.reason&&result.reason.message:result.value.pastLost))
 && await refreshIndex().catch(()=>false)){
 if(seq===state.loadSeq) reload(true);
 return;
@@ -879,12 +923,12 @@ if(result.status==='fulfilled') state.series.push(result.value);
 else state.errors.push(result.reason&&result.reason.message||String(result.reason));
 });
 // 관측은 모델이 그려진 뒤 이어 붙인다(관측 파일이 늦어도 예보가 먼저 보이게).
-const starts=state.series.filter(s=>!s.missing&&s.times&&s.times.length&&s.role==='current').map(s=>s.times[0]);
+const starts=state.series.filter(s=>!s.missing&&s.times&&s.times.length&&s.role==='current').map(s=>s.begin);
 if(starts.length){
 renderAll();
 trackView(loc);
 try{
-const obs=await loadObs(loc,Math.min(...starts)-PAST_HOURS*HOUR);
+const obs=await loadObs(loc,Math.min(...starts)-pastHours()*HOUR);
 if(seq!==state.loadSeq) return;
 state.series.push(obs);
 }
@@ -1010,6 +1054,10 @@ const rank=model=>{const n=MODEL_ORDER.indexOf(model);return n<0?99:n;};
 return list.sort((a,b)=>rank(a.model)-rank(b.model) || (a.age||0)-(b.age||0));
 }
 
+function pastHours(){
+return pastOn()?LONG_PAST_HOURS:PAST_HOURS;
+}
+
 function timeDomain(list){
 const current=list.filter(series=>series.role==='current' && !series.obs);
 if(!current.length){
@@ -1020,10 +1068,10 @@ const end=obs.times[obs.times.length-1];
 const start=end-state.days*24*HOUR,size=PRECIP_HOURS*HOUR;
 return {start,end,sumStart:Math.ceil(start/size)*size,obsOnly:true};
 }
-const start=Math.min(...current.map(series=>series.times[0]));
+const start=Math.min(...current.map(series=>series.begin));
 const latest=Math.max(...current.map(series=>series.times[series.times.length-1]));
-// 관측이 있으면 예보 시작 전 PAST_HOURS만큼을 함께 보인다. 관측 강수·적설은 예보 시작부터 센다(sumStart).
-const past=list.some(series=>series.obs && series.times && series.times.length)?PAST_HOURS*HOUR:0;
+// 관측이 있거나 「지난 3일」을 켰으면 예보 시작 전 pastHours만큼을 함께 보인다. 관측 강수·적설은 예보 시작부터 센다(sumStart).
+const past=pastOn() || list.some(series=>series.obs && series.times && series.times.length)?pastHours()*HOUR:0;
 return {start:start-past,end:Math.min(latest,start+state.days*24*HOUR),sumStart:start};
 }
 
@@ -1064,7 +1112,7 @@ const view=domain;
 ui.zoomReset.hidden=!Object.keys(state.yView).length;
 // 6시간 막대(강수·적설)의 오른쪽 세로축 자리. 왼쪽은 누적(12-30 사용자)
 const rightAxis=shown.some(element=>element.acc);
-const frame={width,left:compact?40:50,right:rightAxis?(compact?30:40):(compact?8:14),start:view.start,end:view.end,issued:forecastStart(list)};
+const frame={width,left:compact?40:50,right:rightAxis?(compact?30:40):(compact?8:14),start:view.start,end:view.end,issued:forecastStart(list),issuedPanel:(shown.find(element=>!element.barbsOnly)||{}).id};
 frame.x=time=>frame.left+(time-frame.start)/(frame.end-frame.start)*(frame.width-frame.left-frame.right);
 frame.time=x=>frame.start+(x-frame.left)/(frame.width-frame.left-frame.right)*(frame.end-frame.start);
 frame.plot=compact?92:plotHeight(shown,list,frame);
@@ -1130,8 +1178,7 @@ return {ticks,step};
 }
 
 function axisSvg(frame,compact){
-// 생산시각을 정하면 아래에 「관측 | 예측」 줄을 더한다. 시간축은 스크롤해도 남아 늘 보인다.
-const split=frame.issued!==null && frame.issued>frame.start,base=compact?34:36,height=base+(split?13:0);
+const height=compact?34:36;
 const {ticks,step}=timeTicks(frame);
 let out=`<svg class="mg-axis-svg" width="${frame.width}" height="${height}" role="img" aria-label="시간 축(KST)">`;
 const days=[];
@@ -1145,18 +1192,14 @@ const p=kstParts(time);
 const cls=p.w===0?'sun':p.w===6?'sat':'';
 const label=x1-x0>64?`${p.m}/${p.d}(${WEEKDAYS[p.w]})`:x1-x0>34?`${p.d}(${WEEKDAYS[p.w]})`:`${p.d}`;
 out+=`<text class="mg-day ${cls}" x="${((x0+x1)/2).toFixed(1)}" y="13" text-anchor="middle">${label}</text>`;
-if(frame.x(time)>=frame.left) out+=`<line class="mg-day-line" x1="${frame.x(time).toFixed(1)}" x2="${frame.x(time).toFixed(1)}" y1="2" y2="${base}"/>`;
+if(frame.x(time)>=frame.left) out+=`<line class="mg-day-line" x1="${frame.x(time).toFixed(1)}" x2="${frame.x(time).toFixed(1)}" y1="2" y2="${height}"/>`;
 });
 if(step<24){
 ticks.forEach(time=>{
 const h=kstParts(time).h;
 if(h===0) return;
-out+=`<text class="mg-hour" x="${frame.x(time).toFixed(1)}" y="${base-5}" text-anchor="middle">${pad(h)}</text>`;
+out+=`<text class="mg-hour" x="${frame.x(time).toFixed(1)}" y="${height-5}" text-anchor="middle">${pad(h)}</text>`;
 });
-}
-if(split){
-const x=frame.x(Math.min(frame.issued,frame.end));
-out+=pastShade(frame,base,height)+`<text class="mg-issued-name" x="${(x-5).toFixed(1)}" y="${height-3}" text-anchor="end">관측</text><text class="mg-issued-name" x="${(x+5).toFixed(1)}" y="${height-3}">예측</text>`;
 }
 return out+'</svg>';
 }
@@ -1178,7 +1221,7 @@ if(!series.barCache[kind]){
 if(element.bars==='snow') series.barCache[kind]=series.obs?C.barsFrom(C.binBars(obsSnowSteps(series),PRECIP_HOURS),state.sumStart)
 :C.precipBars(series.cycle,series.snow.leads,series.snow.values,PRECIP_HOURS);
 else series.barCache[kind]=series.obs?C.barsFrom(series.rnd?C.binBars(C.obsRain(series.times,series.rnd),PRECIP_HOURS):C.obsPrecipBins(series.times,series.rn,PRECIP_HOURS),state.sumStart)
-:C.precipBars(series.cycle,series.leads,series.values.precip,PRECIP_HOURS);
+:C.precipBars(series.cycle,series.rain.leads,series.rain.values,PRECIP_HOURS);
 }
 return series.barCache[kind];
 }
@@ -1192,7 +1235,7 @@ let bars;
 if(series.obs) bars=C.barsFrom(element.bars==='snow'?obsSnowSteps(series)
 :series.rnd?C.obsRain(series.times,series.rnd):C.obsPrecipBins(series.times,series.rn,C.obsRainStep(series.times,series.rn)),state.sumStart);
 else if(element.bars==='snow') bars=C.precipBars(series.cycle,series.snow.own.leads,series.snow.own.values);
-else bars=C.precipBars(series.cycle,series.leads,series.values.precip);
+else bars=C.precipBars(series.cycle,series.rain.leads,series.rain.values);
 series.barCache[kind]=bars;
 }
 return series.barCache[kind];
@@ -1212,8 +1255,13 @@ if(element.barbsOnly) return s.times.some((time,k)=>time>=frame.start && time<=f
 return s.times.some((time,k)=>time>=frame.start && time<=frame.end && valueOf(element,s,k)!==null);
 }
 
-/* 생산시각을 하나로 정했을 때 그 시각(12-30 사용자: 관측과 예측 구간 구분). 모델마다 시각이 다르면 경계가 하나가 아니라 null. */
+/* 생산시각을 하나로 정했을 때 그 시각(12-30 사용자: 관측과 예측 구간 구분). 모델마다 시각이 다르면 경계가 하나가 아니라 null.
+   「지난 3일」에서는 늘 가장 이른 예보 시작까지다. 그 앞은 어느 모델이든 관측이나 초기장뿐이다. */
 function forecastStart(list){
+if(pastOn()){
+const starts=list.filter(s=>!s.obs && s.role==='current').map(s=>s.begin);
+return starts.length?Math.min(...starts):null;
+}
 if(!state.target || !list.some(s=>!s.obs)) return null;
 return list.every(s=>s.obs || s.role!=='current' || s.cycle===state.target)?C.cycleTime(state.target):null;
 }
@@ -1223,6 +1271,13 @@ function pastShade(frame,top,bottom){
 if(frame.issued===null || frame.issued<=frame.start) return '';
 const x=frame.x(Math.min(frame.issued,frame.end)),width=x-frame.left;
 return `<rect class="mg-past" x="${frame.left}" y="${top}" width="${width.toFixed(1)}" height="${bottom-top}"/><line class="mg-issued" x1="${x.toFixed(1)}" x2="${x.toFixed(1)}" y1="${top}" y2="${bottom}"/>`;
+}
+
+/* 두 구간의 이름은 맨 위 그래프 안 아래쪽에 한 번만 적는다(12-30 사용자: 따로 한 줄을 쓰지 않게). 「관측」은 음영이 글자보다 넓을 때만. */
+function issuedNames(element,frame,bottom){
+if(element.id!==frame.issuedPanel || frame.issued===null || frame.issued<=frame.start) return '';
+const x=frame.x(Math.min(frame.issued,frame.end)),y=bottom-5;
+return `${x-frame.left>=25?`<text class="mg-issued-name" x="${(x-4).toFixed(1)}" y="${y}" text-anchor="end">${pastOn()?'관측·초기장':'관측'}</text>`:''}<text class="mg-issued-name" x="${(x+4).toFixed(1)}" y="${y}">예측</text>`;
 }
 
 function verticalGrid(frame,top,bottom){
@@ -1478,6 +1533,7 @@ if(label.backdrop) return;
 if(label.x<frame.left+8 || label.x>right-8 || label.y<top+3 || label.y>top+plot+10) return;
 out+=`<text class="mg-extreme-value" x="${label.x.toFixed(1)}" y="${label.y.toFixed(1)}" text-anchor="${label.anchor||'middle'}" fill="${label.color}"${label.weight?` font-weight="${label.weight}"`:''}${label.size?` style="font-size:${label.size}px"`:''}>${label.text}</text>`;
 });
+out+=issuedNames(element,frame,top+plot);
 out+=`<line class="mg-cross" x1="0" x2="0" y1="${top}" y2="${top+plot}" visibility="hidden"/>`;
 out+=`<rect class="mg-hit" x="${frame.left}" y="0" width="${right-frame.left}" height="${height}"/>`;
 out+=panelFit(element,frame,compact,empty?'자료 없음':'');
@@ -1648,14 +1704,14 @@ let time=null;
 let firstModel=Infinity;
 state.visible.forEach(s=>{
 if(s.obs || s.role!=='current') return;
-firstModel=Math.min(firstModel,s.times[0]);
+firstModel=Math.min(firstModel,s.begin);
 s.times.forEach(t=>{if(time===null || Math.abs(t-raw)<Math.abs(time-raw)) time=t;});
 });
-// 예보 시작 전은 관측 시각에 맞춘다.
+// 예보 시작 전은 관측 시각에 맞춘다(「지난 3일」이면 초기장 시각에도).
 if(raw<firstModel){
 time=null;
 state.visible.forEach(s=>{
-if(!s.obs) return;
+if(!s.obs && s.role!=='current') return;
 s.times.forEach(t=>{if(t<=firstModel && (time===null || Math.abs(t-raw)<Math.abs(time-raw))) time=t;});
 });
 }
@@ -1681,7 +1737,7 @@ return k<0?-1:k;
 function rangeOf(s,has){
 if(s.obs) return [s.times[0],s.lastTime];
 const known=has?s.times.filter((time,k)=>has(k)):[];
-return known.length?[known[0],known[known.length-1]]:[s.times[0],C.cycleTime(s.cycle)+s.lastLead*HOUR];
+return known.length?[Math.max(s.begin,known[0]),known[known.length-1]]:[s.begin,C.cycleTime(s.cycle)+s.lastLead*HOUR];
 }
 
 /* 아침최저·낮최고 칸 */
@@ -1721,6 +1777,8 @@ return `${Number(speed.toFixed(1))<=CALM_SPEED?'-':compass(direction)} ${element
    어느 요소든 값이 있는 리드만 예보로 본다(아직 안 나온 리드나 WeatherNext 3의 빈 +0h에는 리드를 적지 않는다). */
 function leadText(s,k,time){
 const has=n=>Object.values(s.values).some(list=>Number.isFinite(list[n]));
+// 「지난 3일」의 초기장은 그 초기장의 생산시각을 적고, 초기장 사이의 내삽값은 「초기장」이라고만 적는다.
+if(time<s.begin && time>=s.times[0]) return k>=0 && has(k)?`<small class="mg-lead-own">${C.leadLabel(C.cycleKey(time),time,[time,time])}</small>`:'<small>초기장</small>';
 return `<small${k>=0 && has(k)?' class="mg-lead-own"':''}>${C.leadLabel(s.cycle,time,rangeOf(s,has))}</small>`;
 }
 
@@ -1781,7 +1839,7 @@ const units=columns.map(column=>`<th class="mg-tip-unit">${column.element.tip||'
 // 별표 안내는 별표가 없는 시각에도 늘 적는다(12-23 사용자: 시각을 옮길 때마다 깜빡이지 않게).
 // 지점은 왼쪽에, 별표 안내는 윗줄 시각의 오른쪽 끝에 맞춘다(12-30 사용자).
 // 시각과 별표 안내는 모델 이름 열 위의 빈 두 칸(항목 줄, 단위 줄)에 넣어 표를 한 줄 줄인다(12-24 사용자).
-ui.tooltip.innerHTML=`<table><thead><tr><th class="mg-tip-time">${formatKst(time)}</th>${head}</tr><tr><th class="mg-tip-note"><span class="mg-tip-place" data-time="${formatKst(time)}"><b>${escapeHtml(placeName())}</b><span>*내삽(선형보간)</span></span></th>${units}</tr></thead><tbody>${rows}</tbody></table>`;
+ui.tooltip.innerHTML=`<table><thead><tr><th class="mg-tip-time">${formatKst(time)}</th>${head}</tr><tr><th class="mg-tip-note"><span class="mg-tip-place" data-time="${formatKst(time)}"><b>${escapeHtml(placeName())}</b><span>*선형보간</span></span></th>${units}</tr></thead><tbody>${rows}</tbody></table>`;
 ui.tooltip.hidden=false;
 // 툴팁은 스크롤하는 그래프 창 안에 있으므로 스크롤한 만큼 더해 위치를 잡는다.
 const scroller=ui.scroller;
@@ -1819,6 +1877,14 @@ if(!entry || entry.complete!==false || Object.keys(cycles).some(cycle=>cycle>s.c
 return Date.now()-Date.parse(entry.updated_at)<6*HOUR;
 }
 
+/* WeatherNext 3은 격자가 둘이다(12-30 사용자): 기온·이슬점은 0.05도(관측소 값으로 학습, 모델이 고도를 내지 않음),
+   나머지 지상은 0.1도. 고층은 0.25도 격자를 0.1도로 보간해 둔 값이다. 고도 칸에는 0.1도 격자에 쓰는 ECMWF 지형을 적고 나머지는 풍선에 적는다. */
+function coarseGrid(coarse,place){
+if(!coarse || !Number.isFinite(coarse.lat)) return {};
+const height=Number.isFinite(coarse.terrain_m)?`${Math.round(coarse.terrain_m)} m`:'-';
+return {height:`${height} (0.1°)`,tip:`기온·이슬점: 0.05° 격자, 고도 정보 없음(고도 보정 안 함)\n바람·기압·강수: 0.1° 격자 ${place(coarse.lat,coarse.lon)}, ${height}(ECMWF 지형)\n고층: 0.25° 격자를 위 0.1° 격자로 보간`};
+}
+
 /* 모델마다 생산시각과 받은 예측시간·격자 위경도·격자 해발고도. 관측 지점 고도는 소수 둘째 자리까지, 모델 격자는 정수로 적는다(12-22 사용자). */
 function cardOf(model,s,station){
 const info=infoOf(model),card={model,info,loaded:Boolean(s),on:!state.off.has(model),making:isMaking(model,s)};
@@ -1832,7 +1898,7 @@ if(missing) return {...card,cycle:s&&s.cycle,missing,place:'-',height:'-'};
 const planned=s.leads&&s.leads.length?s.leads[s.leads.length-1]:null,grid=s.grid||{};
 const late=planned!==null && s.lastLead!==null && s.lastLead<planned;
 return {...card,cycle:s.cycle,missing:'',time:`<b${late?' class="late"':''}>${s.lastLead===null?'-':s.lastLead}</b> / ${planned===null?'-':planned}h`,
-place:place(grid.lat,grid.lon),height:Number.isFinite(grid.terrain_m)?`${Math.round(grid.terrain_m)} m`:escapeHtml(s.terrainText||'-')};
+place:place(grid.lat,grid.lon),height:Number.isFinite(grid.terrain_m)?`${Math.round(grid.terrain_m)} m`:'-',...coarseGrid(s.coarse,place)};
 }
 
 /* 모델 카드의 생산시각(12-30 사용자: 모델마다 다르게 고르기). 겉은 글자, 누르면 그 모델의 사이클 목록이 뜬다. */
@@ -1848,8 +1914,6 @@ function renderGridCards(){
 const by=new Map(state.series.filter(s=>s.role==='current').map(s=>[s.model,s]));
 const station=state.location&&state.location.type==='station'?state.stationById.get(state.location.id):null;
 const cards=cardModels().map(model=>cardOf(model,by.get(model),station));
-const cycles=new Set(cards.filter(card=>card.cycle).map(card=>card.cycle));
-const same=cycles.size===1?[...cycles][0]:'';
 const timeOf=card=>{
 if(card.model==='obs' || !card.loaded) return escapeHtml(card.missing||'')||card.time;
 return cyclePick(card.model,card.cycle?`${card.cycle.slice(6,8)}일 ${card.cycle.slice(8)}Z`:card.missing)+(card.cycle?` ${card.missing?escapeHtml(card.missing):card.time}`:'');
@@ -1860,6 +1924,7 @@ const ring=card=>card.making?'<em class="mg-making" role="img" aria-label="생�
 const bar=card=>`<i style="background:${card.info.color}"></i>`;
 const box=card=>`<em class="mg-box" style="color:${card.info.color}" aria-hidden="true"></em>`;
 const button=(card,names)=>`<button type="button" class="mg-model" data-model="${escapeHtml(card.model)}" aria-pressed="${card.on}" title="${card.on?'끄기':'켜기'}">${names}</button>`;
+const tipped=(card,text)=>card.tip?`<span data-tip="${escapeHtml(card.tip)}">${text}</span>`:text;
 const off=card=>card.on?'':' class="off"';
 const all='모델<button type="button" class="mg-all" data-all="on">전체</button><button type="button" class="mg-all" data-all="off">해제</button>';
 const row=(name,value)=>`<tr><th>${name}</th>${cards.map(card=>`<td${off(card)}>${value(card)}</td>`).join('')}</tr>`;
@@ -1868,9 +1933,9 @@ const focused=ui.gridCards.contains(document.activeElement)?document.activeEleme
 const again=focused&&(focused.dataset.cycleOf?`[data-cycle-of="${focused.dataset.cycleOf}"]`:focused.dataset.model?`[data-model="${focused.dataset.model}"]`:`[data-all="${focused.dataset.all}"]`);
 const table=focused&&(focused.closest('.mg-rows')?'.mg-rows ':'.mg-columns ');
 ui.gridCards.innerHTML=`<table class="mg-columns"><thead><tr><th>${all}</th>${cards.map(card=>`<th${off(card)}>${button(card,`${bar(card)}<span class="mg-full">${escapeHtml(card.info.name)}${ring(card)}</span><span class="mg-brief">${escapeHtml(card.info.short)}</span>${box(card)}`)}</th>`).join('')}</tr></thead><tbody>${
-row(same?`${Number(same.slice(4,6))}월 ${Number(same.slice(6,8))}일 ${same.slice(8)} UTC부터`:'모델 생산시각',timeOf)}${row('격자 위경도',card=>card.place)}${row('격자 해발고도',card=>card.height)}</tbody></table>
+row('모델 생산시각',timeOf)}${row('격자 위경도',card=>tipped(card,card.place))}${row('격자 해발고도',card=>tipped(card,card.height))}</tbody></table>
 <table class="mg-rows"><thead><tr><th>${all}</th><th>모델 생산시각</th><th>격자 위경도</th><th>격자 해발고도</th></tr></thead><tbody>${
-cards.map(card=>`<tr${off(card)}><th>${button(card,`${box(card)}<span>${escapeHtml(card.info.short)}${ring(card)}</span>`)}</th><td>${timeOf(card)}</td><td>${card.place}</td><td>${card.height}</td></tr>`).join('')}</tbody></table>`;
+cards.map(card=>`<tr${off(card)}><th>${button(card,`${box(card)}<span>${escapeHtml(card.info.short)}${ring(card)}</span>`)}</th><td>${timeOf(card)}</td><td>${tipped(card,card.place)}</td><td>${tipped(card,card.height)}</td></tr>`).join('')}</tbody></table>`;
 if(again) ui.gridCards.querySelector(table+again)?.focus();
 }
 
@@ -1883,7 +1948,8 @@ if(match) sources.add(match[1]); else if(text) extra.add(text);
 });
 if(state.location&&state.location.type==='point'&&state.location.elevationSource==='dem'&&state.demAttribution) extra.add(state.demAttribution);
 const rows=[
-['조작','휠은 위아래 이동, Shift+휠은 그래프 세로축 확대. 두 번 누르면 풀림. 그래프 이름 왼쪽 화살표로 순서 바꾸기. 모델 이름 아래 생산시각을 누르면 그 모델만 다른 생산시각으로 볼 수 있음(위의 자료생산시각을 고르면 모두 다시 맞춰짐). 위도·경도·해발고도는 Enter를 누르거나 칸 밖을 누르면 적용. 지점 옆 지도에서는 지점이나 빈 곳을 눌러 고르기.'],
+['조작','휠은 위아래 이동, Shift+휠은 그래프 세로축 확대. 두 번 누르면 풀림. 그래프 이름 왼쪽 화살표로 순서 바꾸기. 모델 이름 아래 생산시각을 누르면 그 모델만 다른 생산시각으로 볼 수 있음(위의 자료생산시각을 고르면 모두 다시 맞춰짐). 위도·경도·해발고도는 Enter를 누르거나 칸 밖을 누르면 적용. 지점 옆 지도에서는 지점이나 빈 곳을 눌러 고르기(휠이나 두 손가락으로 확대, 끌어서 이동).'],
+['지난 3일',hasAnalyses()?'생산시각 앞 3일을 관측과 각 모델의 앞선 초기장(+0h)으로 채움. 초기장은 6시간(CMC는 12시간) 간격이라 강수·적설과 ▲▼에는 쓰지 않음.':''],
 ['격자','주변 4개 중 지점과 고도가 가장 비슷한 육지 격자.'],
 ['기온',state.corr?`격자와 지점의 고도차 100 m마다 ${C.LAPSE_RATE*100}°C 보정. 역전층이나 분지에서는 틀릴 수 있음.`:'모델 격자 값 그대로.'],
 ['습도','기온과 이슬점으로 계산. AIGFS는 고층 습도로 추정(점선). 영하에서도 관측과 같은 물 기준. 기상청 KIM 그림은 영하에서 얼음 기준이라 습도가 더 높게 적힘(−2°C에서 약 2%p, −13°C에서 약 9%p). 2026년 12월 29일 06UTC까지의 KIM 자료는 그 그림과 같은 얼음 기준.'],
@@ -1891,7 +1957,7 @@ const rows=[
 ['강수·적설','선은 자료 간격(1·3·6시간)대로 쌓은 누적(왼쪽 축), 막대는 6시간 합(오른쪽 축). 적설은 밝은 색 막대. 관측은 가장 먼저 시작하는 모델과 같은 시각부터 쌓으며, 강수는 일강수량의 1시간 차, 적설은 1시간마다 적설 깊이가 늘어난 양을 더함(녹거나 가라앉아 줄어든 양은 빼지 않음). 모델 적설은 기상청 적설비 식을 일기도와 같은 구간(3·6·12시간)에 적용하고, 누적은 그 값을 구간 안의 강수 비율로 나눠 쌓음.'],
 ['▲▼','▲ 낮최고(10~18시), ▼ 아침최저(04~09시). 숫자는 위부터 최고·평균·최저, 「n개」는 남은 모델 수. 모델 하나와 관측은 값이 나온 시각에, 모델 종합은 그 시각들의 평균에 표시.'],
 ['3시간 값','AIFS·AIGFS의 원자료는 6시간 간격. 2026년 12월 29일 06UTC 자료부터 84시간까지, 12UTC 자료부터 240시간까지는 그 사이 시각을 일기도와 같은 기계학습 값으로 채우고 ▲▼에도 씀.'],
-['별표(*)','그 시각 예보가 없는 모델은 앞뒤 예보를 선형보간한 내삽값을 회색으로 적고, 그 값 뒤에 별표를 붙임. 최고·최저와 통계에는 쓰지 않음.'],
+['별표(*)','그 시각 예보가 없는 모델은 앞뒤 예보를 선형보간한 값을 회색으로 적고, 그 값 뒤에 별표를 붙임. 최고·최저와 통계에는 쓰지 않음.'],
 ['예측력','이 지점의 최근 30일 관측과 1~3일 예보를 비교한 결과.'],
 ['관측','국내 지상(SFC) 시간자료 및 일자료. 몇 시간 늦을 수 있음.'],
 ['자료 출처',[...sources].join(', ')],

@@ -280,7 +280,7 @@ test('value table label: cycle hour and lead, the star of an interpolated value 
   assert.equal(core.leadLabel(cycle,base+240*H,range),'00Z'); // past the model's last lead
   assert.equal(core.leadLabel(cycle,base+3*H,range),'00Z'); // before its first lead
   const page=fs.readFileSync(path.join(__dirname,'..','meteogram.js'),'utf8');
-  assert.match(page,/<span>\*내삽\(선형보간\)<\/span>/);
+  assert.match(page,/<span>\*선형보간<\/span>/);
   // The star hangs outside the number, so the decimal points of a column stay in line.
   const css=fs.readFileSync(path.join(__dirname,'..','meteogram.css'),'utf8');
   assert.match(css,/\.mg-star\{position:absolute;left:100%;/);
@@ -640,7 +640,7 @@ test('snow is shared by the rain inside each chart window and keeps its sum',()=
 test('value table: time, note and units in the head',()=>{
   const page=fs.readFileSync(path.join(__dirname,'..','meteogram.js'),'utf8');
   const tip=page.slice(page.indexOf('function showTooltip'),page.indexOf('function hideTooltip'));
-  assert.match(tip,/<th class="mg-tip-time">\$\{formatKst\(time\)\}<\/th>\$\{head\}.*<th class="mg-tip-note">.*placeName\(\).*\*내삽\(선형보간\).*\$\{units\}/);  // time, place and the note (always there) above the model names
+  assert.match(tip,/<th class="mg-tip-time">\$\{formatKst\(time\)\}<\/th>\$\{head\}.*<th class="mg-tip-note">.*placeName\(\).*\*선형보간.*\$\{units\}/);  // time, place and the note (always there) above the model names
   assert.doesNotMatch(tip,/mg-lead-between/);
   assert.match(tip,/mg-tip-unit mg-ext-min">℃.*mg-tip-unit mg-ext-max">℃/);
 });
@@ -654,17 +654,111 @@ test('each model can have its own cycle; the shade needs one cycle for all',()=>
   const part=(from,to)=>page.slice(page.indexOf(from),page.indexOf(to,page.indexOf(from)));
   const state={target:'2026122900',picks};
   const calls=[];
-  const {targetOf,pickCycle,forecastStart}=new Function('C','state','fillCycles','reload',part('function targetOf(','\n/* ---------- 위치')+part('function forecastStart(','\n/* 생산시각 앞')+'\nreturn {targetOf,pickCycle,forecastStart};')(core,state,()=>calls.push('fill'),()=>calls.push('load'));
+  let past=false;
+  const {targetOf,pickCycle,forecastStart}=new Function('C','state','fillCycles','reload','pastOn',part('function targetOf(','\n/* ---------- 위치')+part('function forecastStart(','\n/* 생산시각 앞')+'\nreturn {targetOf,pickCycle,forecastStart};')(core,state,()=>calls.push('fill'),()=>calls.push('load'),()=>past);
   assert.deepEqual(['kim','gfs','cmc'].map(targetOf),['2026122912','','2026122900']);
   pickCycle('kim','2026122900');  // back to the common cycle: no longer picked by hand
   pickCycle('cmc','2026122812');
   assert.deepEqual([...picks],[['gfs','latest'],['cmc','2026122812']]);
   assert.deepEqual(calls,['fill','load','fill','load']);
-  const run=(cycle,role='current')=>({role,cycle}),obs={obs:true,role:'current'};
+  const run=(cycle,role='current')=>({role,cycle,begin:core.cycleTime(cycle)}),obs={obs:true,role:'current'};
   assert.equal(forecastStart([obs,run('2026122900'),run('2026122818','previous')]),core.cycleTime('2026122900'));
   assert.deepEqual([[obs],[obs,run('2026122900'),run('2026122812')]].map(forecastStart),[null,null]);
   state.target='';
   assert.equal(forecastStart([obs,run('2026122900')]),null);
+  // With the past three days on, the shade always ends where the earliest forecast starts.
+  past=true;
+  assert.equal(forecastStart([obs,run('2026122900'),run('2026122812')]),core.cycleTime('2026122812'));
+});
+
+test('analysis file: the point chosen in the cycle file, and only the cycles before the forecast',()=>{
+  const cycles=['2026122500','2026122818','2026122900','2026122906'];
+  const header={format:1,model:'kim',lat:[37.45833,37.54167],lon:[126.91667,127],cycles,missing:-32768,point_bytes:16,
+    fields:[{name:'t2m',scale:0.01},{name:'z500',scale:1}]};
+  const text=new TextEncoder().encode(JSON.stringify(header));
+  const file=new Uint8Array(12+text.length);
+  file.set(new TextEncoder().encode(core.GRID_MAGIC));
+  new DataView(file.buffer).setUint32(8,text.length,true);
+  file.set(text,12);
+  const parsed=core.parseAnalysisHeader(file);
+  assert.deepEqual(parsed.header.cycles,cycles);
+  // The station pack rounds the axes to four decimals.
+  const range=core.analysisRange(parsed.header,parsed.dataOffset,37.5417,126.9167);
+  assert.deepEqual(range,{start:parsed.dataOffset+32,end:parsed.dataOffset+47});
+  assert.equal(core.analysisRange(parsed.header,parsed.dataOffset,37.6,127),null);
+  const record=new Int16Array([100,-250,-32768,50,5400,5410,5420,5430]);
+  assert.deepEqual(core.analysesBefore(record,parsed.header,'2026122906',72),{leads:[-12,-6],values:{t2m:[-2.5,null],z500:[5410,5420]}});
+  assert.deepEqual(core.analysesBefore(record,parsed.header,'2026122500',72).leads,[]);
+});
+
+test('analyses before the forecast stay out of rain, snow and the daily extremes, and carry their own cycle in the table',async()=>{
+  const page=fs.readFileSync(path.join(__dirname,'..','meteogram.js'),'utf8').replace(/\r\n/g,'\n');
+  const part=(from,to)=>page.slice(page.indexOf(from),page.indexOf(to,page.indexOf(from)));
+  const entry={key:'a'};
+  const state={past:true,models:['kim'],index:{models:{kim:{analysis:entry}}},caches:{grid:new Map(),point:new Map()}};
+  const before={leads:[-12,-6],values:{t2m:[-30,-20],td2m:[-31,-22],u10:[3,0],v10:[4,1],mslp:[1020,1021]}};
+  const C={...core,analysisRange:()=>({start:0,end:1}),analysesBefore:()=>before};
+  const {finish,withAnalyses,leadText}=new Function('C','HOUR','state','cached','readHeader','LONG_PAST_HOURS',
+    part('async function withAnalyses(','async function loadSeries(')+part('function derive(','\n/* ---------- 고도 보정')+part('function rangeOf(','\n/* 아침최저·낮최고 칸')+part('function leadText(','\n/* 강수와 적설 칸')+
+    '\nreturn {finish,withAnalyses,leadText};')(C,3600000,state,async()=>({}),null,72);
+  const leads=[0,3,6,9,12,15,18,21,24];
+  const flat=value=>leads.map(()=>value);
+  const values={};
+  core.FIELDS.forEach(field=>{values[field.name]=[];});
+  Object.assign(values,{t2m:flat(1),td2m:flat(-1),u10:flat(1),v10:flat(1),mslp:flat(1015),precip:flat(1),t850:flat(-5)});
+  const make=()=>finish({model:'kim',role:'current',cycle:'2026122900',leads,extremeStart:null,grid:{lat:37.5,lon:127,terrain_m:50},values:{...values}});
+  const plain=make(),long=await withAnalyses(make());
+  assert.equal(long.pastLost,undefined);
+  assert.deepEqual(long.leads.slice(0,3),[-12,-6,0]);
+  assert.deepEqual(long.values.t2m.slice(0,3),[-30,-20,1]);
+  assert.deepEqual(long.values.precip.slice(0,3),[null,null,1]);
+  assert.deepEqual(long.values.t700,[]);  // a model without the field still has none
+  assert.equal(long.speed[0],5);
+  ['speed','direction','rh','tw'].forEach(name=>assert.equal(long[name].length,11,name));
+  for(const name of ['begin','rain','periodCache','snow','lastLead']) assert.deepEqual(long[name],plain[name],name);
+  const at=hours=>leadText(long,long.times.indexOf(long.begin+hours*3600000),long.begin+hours*3600000).replace(/<[^>]+>/g,'');
+  assert.deepEqual([-15,-12,-9,-6,0,3,4].map(at),['00Z','12Z +0h','초기장','18Z +0h','00Z +0h','00Z +3h','00Z +4h']);
+  state.past=false;
+  assert.deepEqual((await withAnalyses(make())).leads,leads);
+});
+
+test('minimap zoom keeps the place under the cursor, stays inside the map and ends at its limits',()=>{
+  const map=require('../meteogram-map.js');
+  const base=map.projection(core.BOX,400),whole=map.zoomed(base,1,0,0);
+  assert.equal(whole.x(127),base.x(127));
+  const x=base.x(127),y=base.y(37),near=map.zoomAt(base,whole,4,x,y);
+  assert.ok(Math.abs(near.lon(x)-127)<1e-9 && Math.abs(near.lat(y)-37)<1e-9);
+  assert.ok(Math.abs(near.x(127)-x)<1e-9 && Math.abs(near.y(37)-y)<1e-9);
+  const corner=map.zoomed(base,4,-50,1e6);
+  assert.equal(corner.x(core.BOX.west),base.x(core.BOX.west));
+  assert.ok(Math.abs(corner.lat(base.height)-base.lat(base.height))<1e-9);
+  assert.equal(map.zoomAt(base,near,100,x,y).k,map.ZOOM_MAX);
+  const back=map.zoomAt(base,near,.01,x,y);
+  assert.deepEqual([back.k,back.ox,back.oy],[1,0,0]);
+});
+
+test('names of the shade sit once, inside the first plot, and the observed side only where it fits',()=>{
+  const page=fs.readFileSync(path.join(__dirname,'..','meteogram.js'),'utf8').replace(/\r\n/g,'\n');
+  let past=false;
+  const names=new Function('pastOn',page.slice(page.indexOf('function issuedNames('),page.indexOf('function verticalGrid('))+'return issuedNames;')(()=>past);
+  const frame={issued:10,start:0,end:100,left:50,x:time=>50+time*3,issuedPanel:'t2m'};
+  const text=(...args)=>names(...args).replace(/<[^>]+>/g,'|').split('|').filter(Boolean);
+  assert.deepEqual(text({id:'t2m'},frame,90),['관측','예측']);
+  assert.deepEqual(text({id:'t2m'},{...frame,issued:5},90),['예측']);
+  assert.deepEqual(text({id:'rh'},frame,90),[]);
+  assert.deepEqual(text({id:'t2m'},{...frame,issued:null},90),[]);
+  past=true;
+  assert.deepEqual(text({id:'t2m'},{...frame,issued:30},90),['관측·초기장','예측']);
+});
+
+test('WeatherNext 3 card: height of the 0.1 degree grid, and what each grid holds in the tip',()=>{
+  const page=fs.readFileSync(path.join(__dirname,'..','meteogram.js'),'utf8').replace(/\r\n/g,'\n');
+  const coarseGrid=new Function(page.slice(page.indexOf('function coarseGrid('),page.indexOf('/* 모델마다 생산시각과 받은'))+'return coarseGrid;')();
+  const place=(lat,lon)=>`${lat}N ${lon}E`;
+  assert.deepEqual(coarseGrid(undefined,place),{});
+  const card=coarseGrid({lat:37.6,lon:127,terrain_m:84.7},place);
+  assert.equal(card.height,'85 m (0.1°)');
+  assert.match(card.tip,/0\.05°.*\n.*0\.1° 격자 37\.6N 127E, 85 m.*\n.*0\.25°/);
 });
 
 test('station groups carry the office names and the list order',()=>{

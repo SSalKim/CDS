@@ -172,6 +172,29 @@ result[field.name]=values;
 return result;
 }
 
+/* 모델마다 최근 사이클의 +0h 값을 모은 파일(생산 meteogram/analysis.py, 12-30 사용자: 지난 날짜 채우기).
+   형식은 격자 파일과 같고 리드 자리에 사이클이 있다. 지형이 없으므로 격자점은 사이클 파일에서 고른 위경도로 찾는다. */
+function parseAnalysisHeader(prefix){
+const result=parseFileHeader(prefix,GRID_MAGIC);
+if(result.header && (result.header.format!==GRID_FORMAT || !Array.isArray(result.header.cycles))) throw new Error('지원하지 않는 초기장 파일 형식');
+return result;
+}
+
+/* 그 위경도의 격자점 바이트 범위. 격자가 달라 같은 점이 없으면 null. */
+function analysisRange(header,dataOffset,lat,lon){
+const near=(axis,value)=>axis.findIndex(item=>Math.abs(item-value)<2e-3);
+const j=near(header.lat,lat),i=near(header.lon,lon);
+return j<0 || i<0?null:pointRange(header,dataOffset,j,i);
+}
+
+/* 격자점 기록 -> cycle보다 앞선 초기장만 {leads:[음수 리드], values}. hours보다 오래된 것은 뺀다. */
+function analysesBefore(buffer,header,cycle,hours){
+const all=decodePoint(buffer,{...header,leads:header.cycles}),base=cycleTime(cycle);
+const lead=k=>(cycleTime(header.cycles[k])-base)/3600000;
+const keep=header.cycles.map((other,k)=>k).filter(k=>lead(k)<0 && lead(k)>=-hours);
+return {leads:keep.map(lead),values:Object.fromEntries(Object.entries(all).map(([name,list])=>[name,keep.map(k=>list[k])]))};
+}
+
 /* WeatherNext 3 격자 파일 뒤에는 0.05° 관측소용 기온·이슬점이 이어진다(생산 weathernext.py grid_file).
    가장 가까운 점의 바이트 범위와, decodePoint에 넘길 헤더를 돌려준다. 이 구역이 없는 이전 파일은 null. */
 function stationHeadPoint(header,dataOffset,lat,lon){
@@ -1119,7 +1142,7 @@ return [1,3,6,12].find(step=>step*hourWidth>=gap)||24;
 }
 
 const api={GRID_MAGIC,DEM_MAGIC,BOX,FIELDS,DEFAULT_TIE_M,HOUR_MS,relativeHumidity,zoomWindow,panWindow,barsFrom,normalizeOrder,moveInOrder,
-parseGridHeader,parseDemHeader,bisectRight,distanceKm,insideGrid,selectPoint,pointRange,decodePoint,stationHeadPoint,
+parseGridHeader,parseDemHeader,bisectRight,distanceKm,insideGrid,selectPoint,pointRange,decodePoint,parseAnalysisHeader,analysisRange,analysesBefore,stationHeadPoint,
 demOffset,readInt16,insideBox,windSpeed,windDirection,cycleTime,cycleKey,previousLeads,precipBars,extremeWindows,PERIODS,periodExtremes,ensembleExtremes,leadsAround,mix,leadLabel,LAPSE_RATE,heightCorrection,correctedPair,shiftPeriods,chooseCycle,parsePicks,formatPicks,previousCycles,fromHourZero,
 niceScale,rangeTicks,zoomRange,obsSeries,obsPrecipBins,obsSnow,wetBulb,stationPressure,snowWindows,snowDepth,kmaSnowWindow,KMA_SNOW_WINDOW_CUTOVER,accumulate,stationFit,fitWithGuest,encodeGrid,buildSample,SAMPLE_STATIONS,stationGroups,barbStep,totalAt,obsRain,obsRainStep,binBars};
 
