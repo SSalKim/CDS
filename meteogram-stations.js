@@ -96,10 +96,13 @@ tab.replaceChildren(document.createTextNode(name),node('i',{text:counts[name]}))
 tab.setAttribute('aria-selected',String(name===kind));
 });
 const found=fillOffices(all.filter(station=>kindOf(station)===kind));
+// 항공은 지방청 구분 없이 번호순으로 적는다(12-31 사용자).
+const plain=Boolean(query.trim()) || Boolean(office) || kind==='항공';
+if(kind==='항공' && !query.trim()) found.sort((a,b)=>a.stn-b.stn);
 const rows=[];
 let group=null,chosen=null;
 found.forEach(station=>{
-if(!query.trim() && !office && station.group!==group){
+if(!plain && station.group!==group){
 group=station.group;
 rows.push(node('div',{class:'mg-station-office',text:options.office(group)}));
 }
