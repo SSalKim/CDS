@@ -90,15 +90,37 @@ h1,h2,p{margin:0;font-size:inherit;font-weight:inherit;}
 .mg-map-land{fill:#fff;stroke:#a3aeb4;}
 .mg-map-border{fill:none;stroke:#dbe1e3;}
 .mg-map-dot{fill:#6d7a82;}
+.mg-map-dot.aws{fill:#a9b4ba;}
 .mg-map-now{fill:var(--mg-key);}
 .mg-map-ring{fill:var(--mg-key);fill-opacity:.16;}
 .mg-map-hover{fill:var(--mg-ink);}
 .mg-map-name{font-size:12px;font-weight:700;fill:var(--mg-ink);paint-order:stroke;stroke:#fff;stroke-width:3px;stroke-linejoin:round;pointer-events:none;}
 .mg-map-name.all{font-size:11px;font-weight:500;fill:#46525a;}
+.mg-map-name.aws{font-size:10.5px;fill:#7b868d;}
 .mg-map-name.now{fill:var(--mg-key);}
+.mg-map-where{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.mg-map-close{flex:none;margin-left:12px;}
 .mg-map-foot{display:flex;align-items:center;justify-content:space-between;height:36px;padding:0 6px;font-size:13px;font-weight:600;}
 .mg-map-close{padding:0;border:0;background:none;color:var(--mg-soft);font-size:13px;font-weight:500;cursor:pointer;}
 .mg-map-close:hover{color:var(--mg-ink);}
+
+/* 지점 목록: 찾기 칸과 청별 목록 */
+.mg-station-button{padding:0;border:0;background:none;text-align:left;}
+.mg-stations{width:340px;padding:0;overflow:hidden;}
+.mg-station-top{display:flex;border-bottom:1px solid var(--mg-rule);}
+.mg-station-close{display:none;}
+.mg-station-search{flex:1;height:42px;padding:0 14px;border:0;border-radius:0;background:none;font-size:14px;outline:0;-webkit-appearance:none;appearance:none;}
+.mg-station-search::placeholder{color:#98a2a8;}
+.mg-station-list{max-height:min(460px,calc(100vh - 150px));padding-bottom:6px;overflow-y:auto;overscroll-behavior:contain;}
+.mg-station-office{position:sticky;top:0;padding:9px 14px 4px;background:#fff;color:var(--mg-soft);font-size:12px;}
+.mg-station-row{display:flex;align-items:baseline;gap:8px;padding:4px 14px;font-size:14px;line-height:1.45;white-space:nowrap;cursor:pointer;}
+.mg-station-row b{flex:none;width:26px;color:#7b868d;font-size:12.5px;font-weight:400;}
+.mg-station-row span{flex:none;font-weight:600;}
+.mg-station-row.aws span{font-weight:400;}
+.mg-station-row i{margin-left:auto;padding-left:8px;overflow:hidden;color:#98a2a8;font-size:12px;font-style:normal;text-overflow:ellipsis;}
+.mg-station-row:hover,.mg-station-row.active{background:#eef3f2;}
+.mg-station-row[aria-selected="true"] span{color:var(--mg-key);}
+.mg-station-none{padding:18px 14px;color:var(--mg-soft);font-size:13px;}
 
 /* 모델 표: 이름이 켜고 끄는 단추 */
 .mg-grid-cards{overflow-x:auto;}
@@ -305,6 +327,11 @@ h1,h2,p{margin:0;font-size:inherit;font-weight:inherit;}
 .mg-map-button{margin-left:14px;}
 .mg-map{top:12px;right:0;left:0;width:max-content;margin:0 auto;}
 .mg-map-foot{height:44px;}
+.mg-stations{width:auto;margin:0 12px;}
+.mg-station-search{height:50px;font-size:16px;}
+.mg-station-close{display:block;height:50px;padding:0 14px;}
+.mg-station-list{max-height:calc(100vh - 76px);max-height:calc(100dvh - 76px);}
+.mg-station-row{padding:10px 14px;font-size:15px;}
 .mg-map-zoom button{width:40px;height:40px;font-size:21px;line-height:38px;}
 .mg-map-close{height:44px;padding:0 6px;color:var(--mg-key);font-size:14px;font-weight:600;}
 #meteogramApp .mg-stn .mg-pick-value{font-size:25px;font-weight:700;line-height:1.15;letter-spacing:-.03em;}

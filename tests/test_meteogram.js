@@ -810,3 +810,64 @@ test('station groups carry the office names and the list order',()=>{
   const groups=core.stationGroups([{id:'47108',stn:108,name:'서울',group:'47108'},{id:'47098',stn:98,name:'동두천',group:'47108'},{id:'47184',stn:184,name:'제주',group:'47184'}]);
   assert.deepEqual(groups,[{label:'수도권청',options:[{value:'47108',text:'108 서울'},{value:'47098',text:'098 동두천'}]},{label:'제주청',options:[{value:'47184',text:'184 제주'}]}]);
 });
+
+// 전 지점 관측(12-31 사용자)
+function obsFile(stations,rows){
+  const fields=['ta','hm','ps','ws','wd','rnd','sd'],hours=rows[0][0].length;
+  const header={format:1,start:'2026123000',hours,stations,fields:fields.map(name=>({name,scale:0.1})),missing:-32768,withheld:-3000,withheld_below:-2000,station_bytes:fields.length*hours*2};
+  const text=new TextEncoder().encode(JSON.stringify(header)),offset=Math.ceil((12+text.length)/8)*8;
+  const file=new Uint8Array(offset+stations.length*header.station_bytes),view=new DataView(file.buffer);
+  file.set(new TextEncoder().encode('CDSMOBS1'));
+  view.setUint32(8,text.length,true);
+  file.set(text,12);
+  rows.flat(2).forEach((value,k)=>view.setInt16(offset+k*2,value,true));
+  return file.buffer;
+}
+
+test('station observations: one station is read, withheld values are blank, 0 cm stays 0',()=>{
+  const none=-32768,empty=Array.from({length:7},()=>[none,none,none]);
+  const file=obsFile([108,419],[empty,[[-35,-20,none],[550,-3550,none],[10213,10210,none],[0,50,none],[none,900,none],[15,-3015,none],[0,-3120,none]]]);
+  const {header,dataOffset}=core.parseObsHeader(file);
+  assert.equal(core.obsRange(header,dataOffset,999),null);
+  const {start,end}=core.obsRange(header,dataOffset,419);
+  assert.equal(end-start+1,42);
+  const obs=core.decodeObs(file.slice(start,end+1),header,core.cycleTime('2026123000'));
+  assert.deepEqual(obs.times,[core.cycleTime('2026123000'),core.cycleTime('2026123001')]);
+  assert.deepEqual([obs.t2m,obs.rh,obs.mslp,obs.rnd,obs.sdt],[[-3.5,-2],[55,null],[1021.3,1021],[1.5,null],[0,null]]);
+  assert.deepEqual([obs.u10[0],obs.v10[0],Math.round(obs.u10[1]*10)/10],[0,0,-5]);   // 풍향이 없어도 풍속 0은 정온
+  assert.ok(Math.abs(core.relativeHumidity(-3.5,obs.td2m[0])-55)<1e-6);
+  assert.equal(obs.td2m[1],null);
+  assert.deepEqual(core.decodeObs(file.slice(start,end+1),header,core.cycleTime('2027010100')).times,[]);
+});
+
+test('snow depth with real zeros: a withheld hour is unknown, never melted snow that falls again',()=>{
+  const start=core.cycleTime('2026123000'),times=[...Array(6).keys()].map(k=>start+k*core.HOUR_MS);
+  const rise=depth=>core.obsSnow(times,depth).map(item=>[(item.start-start)/core.HOUR_MS,(item.end-start)/core.HOUR_MS,item.value]);
+  assert.deepEqual(rise([0,0,2,null,null,2.5]),[[0,1,0],[1,2,2],[2,5,0.5]]);
+  const late=times.map((time,k)=>time+(k>2?40*core.HOUR_MS:0));
+  assert.equal(core.obsSnow(late,[10,10,null,null,10,10]).reduce((sum,item)=>sum+item.value,0),0);
+});
+
+test('station list: surface stations, then AWS ones inside each office; search by name, number and address',()=>{
+  const {mergeStations,search}=require('../meteogram-stations.js');
+  const surface=[{id:'47108',stn:108,name:'서울',group:'47108'},{id:'47112',stn:112,name:'인천',group:'47108'},{id:'47143',stn:143,name:'대구',group:'47143'},{id:'47098',stn:98,name:'동두천',group:'47108'}];
+  const every=[{id:'98',stn:98,name:'동두천',group:'47108',address:'경기도 동두천시 생연동'},{id:'846',stn:846,name:'신암',group:'47143',address:'대구광역시 동구 신암동'},
+    {id:'419',stn:419,name:'중구',group:'47108',address:'서울특별시 중구 예장동'},{id:'642',stn:642,name:'오월드',group:'47143',address:'대전광역시 중구 사정동'}];
+  const all=mergeStations(surface,every);
+  assert.deepEqual(all.map(item=>item.id),['47108','47098','47112','419','47143','642','846']);
+  assert.deepEqual(all.map(item=>Boolean(item.aws)),[false,false,false,true,false,true,true]);
+  assert.equal(all[1].address,'경기도 동두천시 생연동');
+  const names=query=>search(all,query).map(item=>item.name);
+  assert.deepEqual(names('중구'),['중구','오월드']);
+  assert.deepEqual([names('098'),names('4'),names('서울 중구'),names('없는곳')],[['동두천'],['중구'],['중구'],[]]);
+  assert.equal(names(' ').length,7);
+});
+
+test('minimap: AWS stations come with the zoom and take a shorter reach',()=>{
+  const {shownAt,nearest}=require('../meteogram-map.js');
+  const places=[{lon:0,lat:0},{lon:20,lat:0,aws:true}],view={x:lon=>lon,y:lat=>lat};
+  assert.deepEqual([1,3].map(k=>shownAt(places,k).length),[1,2]);
+  assert.equal(nearest(places,view,27,0,9),null);
+  assert.equal(nearest(places,view,25,0,9),places[1]);
+  assert.equal(nearest(places,view,-8,0,9),places[0]);
+});
