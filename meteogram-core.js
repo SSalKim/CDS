@@ -432,16 +432,23 @@ next.splice(next.indexOf(neighbor)+(step>0?1:0),0,id);
 return next;
 }
 
-/* 관측 3시간 신적설(sd3, cm, 3·6·9… KST 시각)을 UTC binHours 구간으로 합친다. 구간에 관측 시각이 하나도 없으면 null. */
-function obsSnowBins(times,sd3,binHours){
-const size=binHours*HOUR_MS;
-const bins=new Map();
+/* 관측 신적설 구간 목록 [{start,end,value}](cm): 매시 적설 깊이가 늘어난 만큼만(12-30 사용자). 줄어든 것(녹음·가라앉음)은 0이다.
+   3시간 신적설(SD_HR3)은 대관령·태백 등 여러 지점이 보고하지 않아 쓰지 않는다.
+   - 눈이 없으면 깊이가 빈 값으로 온다. 기온이 있으면 0 cm로 보고, 기온도 없으면 그 시각을 건너뛰어 다음 값까지를 한 구간으로 센다.
+   - 깊이가 SNOW_GAP 안에 다시 나오면 비기 전 깊이와 견준다. 센서가 끊겼다 돌아올 때 쌓여 있던 눈을 새 눈으로 세지 않게 한다. */
+const SNOW_GAP=24*HOUR_MS;
+function obsSnow(times,depth,t2m){
+const out=[];
+let last=null,known=null;
 times.forEach((time,k)=>{
-const end=Math.ceil(time/size)*size;
-if(!bins.has(end)) bins.set(end,{start:end-size,end,sum:0,count:0});
-if(sd3[k]!==null && sd3[k]!==undefined){bins.get(end).sum+=sd3[k];bins.get(end).count+=1;}
+const value=depth[k];
+if(value===null && t2m[k]===null) return;
+const before=known && time-known.time<=SNOW_GAP?known.value:0;
+if(last!==null) out.push({start:last,end:time,value:value===null?0:round(Math.max(0,value-before),2)});
+if(value!==null) known={time,value};
+last=time;
 });
-return [...bins.values()].sort((a,b)=>a.end-b.end).map(bin=>({start:bin.start,end:bin.end,value:bin.count?round(bin.sum,2):null}));
+return out;
 }
 
 /* 시간 창 확대·축소: center를 고정점으로 factor배(>1 축소, <1 확대). 전체 범위와 최소 폭 안으로 맞춘다. */
@@ -493,6 +500,11 @@ for(let k=1;k<leads.length;k++){
 intervals.push({start:base+leads[k-1]*HOUR_MS,end:base+leads[k]*HOUR_MS,value:values[k]});
 }
 if(!binHours) return intervals.map(item=>({...item,value:item.value===null || item.value===undefined?null:item.value}));
+return binBars(intervals,binHours);
+}
+
+/* 구간 목록을 UTC binHours 구간으로 합친다. 빈 곳이 있거나 경계에 걸친 구간이 있으면 그 구간은 null. */
+function binBars(intervals,binHours){
 const size=binHours*HOUR_MS;
 const bins=new Map();
 intervals.forEach(item=>{
@@ -733,14 +745,44 @@ rows.push(row);
 });
 rows.sort((a,b)=>a.time-b.time);
 const get=name=>rows.map(row=>Number.isFinite(row[name])?row[name]:null);
+const whole=name=>rows.some(row=>row[name]===undefined)?null:get(name);
 const ws=get('ws'),wd=get('wd');
 const rad=Math.PI/180;
 return {
 times:rows.map(row=>row.time),
-t2m:get('ta'),td2m:get('td'),mslp:get('ps'),rn:get('rn'),sd3:get('sd3'),
+t2m:get('ta'),td2m:get('td'),mslp:get('ps'),rn:get('rn'),
+// 일강수량과 적설 깊이. 열이 없는 옛 파일이 섞이면 null(강수는 강수량 rn으로 센다).
+rnd:whole('rnd'),sdt:whole('sdt'),
 u10:ws.map((speed,k)=>speed===null||wd[k]===null?null:-speed*Math.sin(wd[k]*rad)),
 v10:ws.map((speed,k)=>speed===null||wd[k]===null?null:-speed*Math.cos(wd[k]*rad))
 };
+}
+
+/* 관측 강수 구간 목록 [{start,end,value}]: 일강수량(RN_DAY)의 차(12-30 사용자). 겨울에도 매시간 나온다.
+   일강수량은 00:01부터 24:00 KST까지 쌓이므로 00시 값은 전날 것이고 01시 값부터 새 날이다.
+   - 빈 시각은 건너뛰고 다음 값까지를 한 구간으로 센다. 자정을 넘겨 비면 자정까지는 모르므로 null, 자정 뒤는 그날 값 그대로다.
+   - 품질검사로 값이 줄었다 다시 늘어도 두 번 세지 않게 그날의 가장 큰 값과의 차로 센다. */
+function obsRain(times,rnd){
+const day=24*HOUR_MS,kst=9*HOUR_MS;
+const out=[];
+let last=null,top=0;
+times.forEach((time,k)=>{
+if(rnd[k]===null) return;
+const start=Math.floor((time+kst-1)/day)*day-kst;
+if(last!==null){
+let from=last;
+if(start>=last){
+if(start>last) out.push({start:last,end:start,value:null});
+from=start;
+top=0;
+}
+out.push({start:from,end:time,value:round(Math.max(0,rnd[k]-top),2)});
+}
+else top=0;
+top=Math.max(top,rnd[k]);
+last=time;
+});
+return out;
 }
 
 /* 관측 매시 강수를 UTC binHours 구간으로 합친다(구간의 매시 값이 다 있어야 표시). */
@@ -1070,7 +1112,7 @@ return [1,3,6,12].find(step=>step*hourWidth>=gap)||24;
 const api={GRID_MAGIC,DEM_MAGIC,BOX,FIELDS,DEFAULT_TIE_M,HOUR_MS,relativeHumidity,zoomWindow,panWindow,barsFrom,normalizeOrder,moveInOrder,
 parseGridHeader,parseDemHeader,bisectRight,distanceKm,insideGrid,selectPoint,pointRange,decodePoint,stationHeadPoint,
 demOffset,readInt16,insideBox,windSpeed,windDirection,cycleTime,cycleKey,previousLeads,precipBars,extremeWindows,PERIODS,periodExtremes,ensembleExtremes,leadsAround,mix,leadLabel,LAPSE_RATE,heightCorrection,correctedPair,shiftPeriods,chooseCycle,previousCycles,fromHourZero,
-niceScale,rangeTicks,zoomRange,obsSeries,obsPrecipBins,obsSnowBins,wetBulb,stationPressure,snowWindows,snowDepth,kmaSnowWindow,KMA_SNOW_WINDOW_CUTOVER,accumulate,stationFit,fitWithGuest,encodeGrid,buildSample,SAMPLE_STATIONS,stationGroups,barbStep,totalAt,obsRainStep};
+niceScale,rangeTicks,zoomRange,obsSeries,obsPrecipBins,obsSnow,wetBulb,stationPressure,snowWindows,snowDepth,kmaSnowWindow,KMA_SNOW_WINDOW_CUTOVER,accumulate,stationFit,fitWithGuest,encodeGrid,buildSample,SAMPLE_STATIONS,stationGroups,barbStep,totalAt,obsRain,obsRainStep,binBars};
 
 if(typeof module!=='undefined' && module.exports) module.exports=api;
 else global.MeteogramCore=api;
