@@ -699,8 +699,12 @@ if(state.off.has(model)) state.off.delete(model); else state.off.add(model);
 modelsChanged();
 }});
 ui.status=el('div',{className:'mg-status',role:'status'});
-ui.refresh=el('button',{type:'button',className:'mg-refresh','aria-label':'새로고침',title:'새로고침: 새 자료 읽기',onclick:refresh});
-ui.refresh.innerHTML='<svg viewBox="0 0 18 18" width="18" height="18" aria-hidden="true"><path d="M14.6 7.2A6 6 0 1 0 15 9.6M14.9 3.4v3.9H11"/></svg>';
+// PC는 오른쪽 위 링크 앞에 글자와 함께, 휴대폰은 「설정」 옆에 아이콘만(12-31 사용자).
+ui.refresh=['mg-link mg-refresh','mg-refresh mg-phone'].map((className,phone)=>{
+const button=el('button',{type:'button',className,'aria-label':'새로고침',title:'새 자료 읽기',onclick:refresh});
+button.innerHTML='<svg viewBox="0 0 18 18" width="18" height="18" aria-hidden="true"><path d="M14.6 7.2A6 6 0 1 0 15 9.6M14.9 3.4v3.9H11"/></svg>'+(phone?'':'<span>새로고침</span>');
+return button;
+});
 ui.axis=el('div',{className:'mg-axis'});
 ui.charts=el('div',{className:'mg-charts'});
 ui.tooltip=el('div',{className:'mg-tooltip',hidden:true});
@@ -725,12 +729,12 @@ root.replaceChildren(
 el('div',{className:'mg-sheet'},[
 el('div',{className:'mg-head'},[
 el('div',{className:'mg-cell mg-title'},[
-el('div',{},[el('h1',{text:'주간예보가이던스'}),el('span',{className:'mg-sub',text:'Forecast Meteogram'})]),ui.refresh,
-el('a',{className:'mg-link mg-phone',href:'index.html',text:'일기도'}),el('a',{className:'mg-link mg-phone',href:'verify.html',text:'종합검증'}),foldButton()]),
+el('div',{},[el('h1',{text:'주간예보가이던스'}),el('span',{className:'mg-sub',text:'Forecast Meteogram'})]),
+el('a',{className:'mg-link mg-phone',href:'index.html',text:'일기도'}),el('a',{className:'mg-link mg-phone',href:'verify.html',text:'종합검증'}),ui.refresh[1],foldButton()]),
 cell('자료생산시각',pick(ui.cycle),'mg-cyc'),cell('예보기간',pick(ui.days),'mg-days'),
 cell('지점',el('div',{className:'mg-stn-line'},[ui.station.button,ui.map.button]),'mg-stn'),pointForm,
-el('nav',{className:'mg-links'},[['./','일기도'],['verify.html','종합검증']].map(([href,text])=>
-el('a',{className:'mg-link',href,target:'_blank',rel:'noopener',title:'새 창으로 열기'},[el('span',{text}),el('i',{'aria-hidden':'true',text:'↗'})])))]),
+el('nav',{className:'mg-links'},[ui.refresh[0],...[['./','일기도'],['verify.html','종합검증']].map(([href,text])=>
+el('a',{className:'mg-link',href,target:'_blank',rel:'noopener',title:'새 창으로 열기'},[el('span',{text}),el('i',{'aria-hidden':'true',text:'↗'})]))])]),
 ui.gridCards,
 el('div',{className:'mg-opts'},[
 ...ELEMENT_ROWS.map(([name,ids])=>optionGroup(name,ids.map(elementBox))),
@@ -946,8 +950,9 @@ return true;
 /* 새로고침 단추(12-31 사용자): 화면 설정은 그대로 두고 새 자료만 읽는다. 다 읽은 뒤 한 번에 바꿔 그려 깜빡이지 않는다. */
 async function refresh(){
 if(!state.index){location.reload();return;}
-if(ui.refresh.classList.contains('busy')) return;
-ui.refresh.classList.add('busy');
+if(state.refreshing) return;
+const busy=on=>{state.refreshing=on;ui.refresh.forEach(button=>button.classList.toggle('busy',on));};
+busy(true);
 const turned=new Promise(resolve=>setTimeout(resolve,700));   // 금방 끝나도 한 바퀴는 돈다
 try{
 const [read,own]=await Promise.all([refreshIndex(),state.index.models[WN3]?wn3Cycles():null]);
@@ -965,7 +970,7 @@ catch(error){
 showStatus(`새로고침하지 못했습니다: ${error.message}`,true);
 }
 await turned;
-ui.refresh.classList.remove('busy');
+busy(false);
 }
 
 async function reload(retried,quiet){
