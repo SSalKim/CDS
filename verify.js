@@ -244,7 +244,8 @@ const group=ui.group.value=groupOf(state.name);
 const option=({value,text})=>el('option',{value,text,selected:value===state.station});
 ui.station.replaceChildren(option({value:'',text:'전체'}),el('hr'),...(group==='upper'
 ?V.SONDES.map(({id,name})=>option({value:id,text:`${id} ${name}`}))
-:M.stationGroups(state.stations).map(({label,options})=>el('optgroup',{label},options.map(option)))));
+:M.stationGroups(state.stations).map(({label,options})=>el('optgroup',{label}, // 청마다 지점번호 순(12-30 사용자)
+options.sort((a,b)=>Number(a.value)-Number(b.value)).map(option)))));
 }
 
 /* 누적 점수 표의 요소(12-26 사용자: 지상과 고층을 한 번에). 한쪽에만 있는 지점은 그쪽만 나온다. */
@@ -744,7 +745,7 @@ try{
 const response=await fetch(dataBase()+STATIONS_KEY,{cache:'no-cache'});
 const all=response.ok?((await response.json()).stations||[]):[];
 state.stationCount=all.length;
-return all.filter(station=>station.panel!==false);
+return all; // 가이던스 목록에 없는 지점(panel:false)도 고른다(12-30 사용자)
 }
 catch(error){return [];}
 }
