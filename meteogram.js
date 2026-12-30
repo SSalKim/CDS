@@ -699,6 +699,8 @@ if(state.off.has(model)) state.off.delete(model); else state.off.add(model);
 modelsChanged();
 }});
 ui.status=el('div',{className:'mg-status',role:'status'});
+ui.refresh=el('button',{type:'button',className:'mg-refresh','aria-label':'새로고침',title:'새로고침: 새 자료 읽기',onclick:refresh});
+ui.refresh.innerHTML='<svg viewBox="0 0 18 18" width="18" height="18" aria-hidden="true"><path d="M14.6 7.2A6 6 0 1 0 15 9.6M14.9 3.4v3.9H11"/></svg>';
 ui.axis=el('div',{className:'mg-axis'});
 ui.charts=el('div',{className:'mg-charts'});
 ui.tooltip=el('div',{className:'mg-tooltip',hidden:true});
@@ -723,7 +725,7 @@ root.replaceChildren(
 el('div',{className:'mg-sheet'},[
 el('div',{className:'mg-head'},[
 el('div',{className:'mg-cell mg-title'},[
-el('div',{},[el('h1',{text:'주간예보가이던스'}),el('span',{className:'mg-sub',text:'Forecast Meteogram'})]),
+el('div',{},[el('h1',{text:'주간예보가이던스'}),el('span',{className:'mg-sub',text:'Forecast Meteogram'})]),ui.refresh,
 el('a',{className:'mg-link mg-phone',href:'index.html',text:'일기도'}),el('a',{className:'mg-link mg-phone',href:'verify.html',text:'종합검증'}),foldButton()]),
 cell('자료생산시각',pick(ui.cycle),'mg-cyc'),cell('예보기간',pick(ui.days),'mg-days'),
 cell('지점',el('div',{className:'mg-stn-line'},[ui.station.button,ui.map.button]),'mg-stn'),pointForm,
@@ -941,7 +943,32 @@ fillCycles();
 return true;
 }
 
-async function reload(retried){
+/* 새로고침 단추(12-31 사용자): 화면 설정은 그대로 두고 새 자료만 읽는다. 다 읽은 뒤 한 번에 바꿔 그려 깜빡이지 않는다. */
+async function refresh(){
+if(!state.index){location.reload();return;}
+if(ui.refresh.classList.contains('busy')) return;
+ui.refresh.classList.add('busy');
+const turned=new Promise(resolve=>setTimeout(resolve,700));   // 금방 끝나도 한 바퀴는 돈다
+try{
+const [read,own]=await Promise.all([refreshIndex(),state.index.models[WN3]?wn3Cycles():null]);
+if(!read) throw new Error('자료 색인이 없습니다');
+if(own){
+state.index.models[WN3]={cycles:own};
+fillCycles();
+}
+state.obsIndex=null;
+state.caches.obs.clear();
+state.fit=null;
+await reload(false,true);
+}
+catch(error){
+showStatus(`새로고침하지 못했습니다: ${error.message}`,true);
+}
+await turned;
+ui.refresh.classList.remove('busy');
+}
+
+async function reload(retried,quiet){
 syncUrl();
 syncPicks();
 const loc=state.location;
@@ -953,7 +980,7 @@ renderFit();
 return;
 }
 const seq=++state.loadSeq;
-showStatus('자료를 읽는 중…');
+if(!quiet) showStatus('자료를 읽는 중…');
 const jobs=[];
 const missingCycle=[];
 const active=state.models.filter(model=>!state.off.has(model));
@@ -978,7 +1005,7 @@ const results=await Promise.allSettled(jobs);
 if(seq!==state.loadSeq) return;
 if(retried!==true && results.some(result=>/HTTP 404$/.test(result.status==='rejected'?result.reason&&result.reason.message:result.value.pastLost))
 && await refreshIndex().catch(()=>false)){
-if(seq===state.loadSeq) reload(true);
+if(seq===state.loadSeq) return reload(true,quiet);
 return;
 }
 state.series=[...missingCycle];
@@ -990,8 +1017,10 @@ else state.errors.push(result.reason&&result.reason.message||String(result.reaso
 // 관측은 모델이 그려진 뒤 이어 붙인다(관측 파일이 늦어도 예보가 먼저 보이게).
 const starts=state.series.filter(s=>!s.missing&&s.times&&s.times.length&&s.role==='current').map(s=>s.begin);
 if(starts.length){
+if(!quiet){
 renderAll();
 trackView(loc);
+}
 try{
 const obs=await loadObs(loc,Math.min(...starts)-pastHours()*HOUR);
 if(seq!==state.loadSeq) return;
