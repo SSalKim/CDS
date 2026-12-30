@@ -240,6 +240,30 @@ return {times:rows.map(k=>first+k*HOUR_MS),t2m:ta,rh:hm,td2m:ta.map((t,k)=>dewpo
 u10:wind(Math.sin),v10:wind(Math.cos)};
 }
 
+/* 고층관측(존데, 생산 meteogram/sondes.py, 12-31 사용자)을 하는 지점: 지상·방재 지점번호 → 존데 번호. 885 한남은 태풍센터(47186)의 관측이다. */
+const SONDES={102:'102',104:'104',135:'135',138:'138',155:'155',169:'169',885:'186',230:'230',269:'269'};
+const SONDE_VALUES={925:['t925','','u925','v925'],850:['t850','','u850','v850'],700:['t700','','',''],500:['','z500','','']};
+
+/* 관측(decodeObs·obsSeries의 결과)에 그 지점의 고층관측을 붙인다. 정시자료에 없는 시각이면 그 시각을 끼워 넣는다.
+   검증이 틀린 관측으로 본 값(faults)은 뺀다: mass는 기온·고도 전체, 숫자는 그 기압의 바람. */
+function withSondes(obs,file,stn,from){
+const id=SONDES[Number(stn)],rows=file&&file.stations&&file.stations[id]||{};
+const found=new Map(Object.entries(rows).map(([hour,levels])=>[cycleTime(hour),{levels,wrong:file.faults&&file.faults[hour]&&file.faults[hour][id]||[]}]).filter(([time])=>time>=from));
+if(!found.size) return obs;
+const times=[...new Set([...obs.times,...found.keys()])].sort((a,b)=>a-b),old=new Map(obs.times.map((time,k)=>[time,k]));
+const out={...obs,times,aloft:{}};
+Object.entries(obs).forEach(([name,list])=>{if(name!=='times' && Array.isArray(list)) out[name]=times.map(time=>old.has(time)?list[old.get(time)]:null);});
+Object.entries(SONDE_VALUES).forEach(([level,names])=>names.forEach((name,n)=>{
+if(!name) return;
+out.aloft[name]=times.map(time=>{
+const ascent=found.get(time),values=ascent&&ascent.levels[level];
+if(!values || ascent.wrong.includes(n<2?'mass':level)) return null;
+return Number.isFinite(values[n])?values[n]:null;
+});
+}));
+return out;
+}
+
 function demOffset(header,dataOffset,lat,lon){
 const r=Math.floor((lat-header.south)/header.step_deg);
 const c=Math.floor((lon-header.west)/header.step_deg);
@@ -1220,7 +1244,7 @@ return [1,3,6,12].find(step=>step*hourWidth>=gap)||24;
 }
 
 const api={GRID_MAGIC,DEM_MAGIC,BOX,FIELDS,DEFAULT_TIE_M,HOUR_MS,relativeHumidity,zoomWindow,panWindow,barsFrom,normalizeOrder,moveInOrder,
-parseGridHeader,parseDemHeader,bisectRight,distanceKm,insideGrid,selectPoint,pointRange,decodePoint,parseAnalysisHeader,analysisRange,parseObsHeader,obsRange,decodeObs,dewpoint,officeName,analysesBefore,stationHeadPoint,
+parseGridHeader,parseDemHeader,bisectRight,distanceKm,insideGrid,selectPoint,pointRange,decodePoint,parseAnalysisHeader,analysisRange,parseObsHeader,obsRange,decodeObs,SONDES,withSondes,dewpoint,officeName,analysesBefore,stationHeadPoint,
 demOffset,readInt16,insideBox,windSpeed,windDirection,cycleTime,cycleKey,previousLeads,precipBars,extremeWindows,PERIODS,periodExtremes,ensembleExtremes,leadsAround,mix,leadLabel,LAPSE_RATE,heightCorrection,correctedPair,shiftPeriods,chooseCycle,parsePicks,formatPicks,previousCycles,fromHourZero,
 niceScale,rangeTicks,zoomRange,obsSeries,obsPrecipBins,obsSnow,wetBulb,stationPressure,snowWindows,snowDepth,kmaSnowWindow,KMA_SNOW_WINDOW_CUTOVER,accumulate,stationFit,fitWithGuest,encodeGrid,buildSample,SAMPLE_STATIONS,stationGroups,barbStep,totalAt,obsRain,obsRainStep,binBars};
 
