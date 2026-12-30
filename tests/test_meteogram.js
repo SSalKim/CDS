@@ -734,6 +734,27 @@ test('analyses before the forecast are dots; the line starts with the forecast',
   assert.equal(dots.split('M').length-1,4);
 });
 
+test('past three days: observed 6-hour bars reach back, the running total still starts with the forecast',()=>{
+  const page=fs.readFileSync(path.join(__dirname,'..','meteogram.js'),'utf8').replace(/\r\n/g,'\n');
+  const part=(from,to)=>page.slice(page.indexOf(from),page.indexOf(to,page.indexOf(from)));
+  const hour=core.HOUR_MS,begin=core.cycleTime('2026123000'),state={days:10};
+  let past=false;
+  const {timeDomain,barsFor,accFor}=new Function('C','HOUR','PRECIP_HOURS','state','pastOn','pastHours',
+    part('function timeDomain(','\n/* OBS만 켠 경우')+part('function barKind(','function hasData(')+'\nreturn {timeDomain,barsFor,accFor};')(
+    core,hour,6,state,()=>past,()=>past?72:3);
+  // 1 mm every hour for the 72 hours before the forecast and 12 hours after it.
+  const times=Array.from({length:85},(_,k)=>begin+(k-72)*hour),obs={obs:true,role:'current',times,rn:times.map(()=>1),values:{t2m:times.map(()=>-1)}};
+  const list=[obs,{role:'current',begin,times:[begin,begin+240*hour]}],rain={bars:'rain',acc:true};
+  const look=()=>{Object.assign(state,timeDomain(list));
+    const bars=barsFor(rain,obs).filter(bar=>bar.value!==null),total=accFor(rain,obs);
+    return [(bars[0].start-begin)/hour,bars[0].value,(total[0].time-begin)/hour,Math.max(...total.map(point=>point.value))];};
+  assert.deepEqual(look(),[0,6,0,12]);
+  past=true;
+  assert.deepEqual(look(),[-72,6,0,12]);
+  past=false;
+  assert.deepEqual(look(),[0,6,0,12]);
+});
+
 test('minimap zoom keeps the place under the cursor, stays inside the map and ends at its limits',()=>{
   const map=require('../meteogram-map.js');
   const base=map.projection(core.BOX,400),whole=map.zoomed(base,1,0,0);
