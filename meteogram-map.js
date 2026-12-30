@@ -59,7 +59,12 @@ const k=Math.min(ZOOM_MAX,Math.max(1,view.k*factor)),ratio=k/view.k;
 return zoomed(base,k,(view.ox+x)*ratio-x,(view.oy+y)*ratio-y);
 }
 
-const api={projection,nearest,shownAt,positionAt,zoomed,zoomAt,ZOOM_MAX,REACH};
+/* 시도 이름과 적을 자리(12-31 사용자). 인천·부산·울산은 지점의 점과 겹치지 않게 앞바다에 적는다.
+   전남과 광주는 2026년에 합친 전남광주통합특별시다(경계 자료도 같다). */
+const REGIONS=[['서울',37.68,127.02],['인천',37.45,126.42],['경기',37.27,127.38],['강원',37.72,128.4],['충북',36.83,127.83],['세종',36.6,127.24],['대전',36.32,127.42],['충남',36.45,126.72],
+['전북',35.72,127.13],['전남광주',34.98,126.98],['경북',36.38,128.78],['대구',35.8,128.42],['울산',35.5,129.62],['경남',35.38,128.15],['부산',34.97,129.2],['제주',33.38,126.56]];
+
+const api={projection,nearest,shownAt,REGIONS,positionAt,zoomed,zoomAt,ZOOM_MAX,REACH};
 if(typeof module!=='undefined' && module.exports){module.exports=api;return;}
 
 function node(tag,attrs,children){
@@ -134,15 +139,16 @@ base=projection(box,Math.round(Math.max(240,Math.min(room.width,room.height/rati
 view=zoomed(base,1,0,0);
 // 표시는 마우스가 움직일 때마다 새로 그린다. 눌린 대상이 되면 손이 조금만 흔들려도 클릭이 사라지므로 마우스를 받지 않는다.
 marks=node('g',{'pointer-events':'none'});
-const land=node('g',{},[node('path',{class:'mg-map-far',d:data.neighbors}),node('path',{class:'mg-map-land',d:data.land}),node('path',{class:'mg-map-border',d:data.borders})]);
-const dots=node('g'),names=node('g',{'pointer-events':'none'});
+const land=node('g',{},[node('path',{class:'mg-map-far',d:data.neighbors}),node('path',{class:'mg-map-land',d:data.land}),node('path',{class:'mg-map-district',d:data.districts}),node('path',{class:'mg-map-border',d:data.borders})]);
+const regions=node('g',{'pointer-events':'none'}),dots=node('g'),names=node('g',{'pointer-events':'none'});
 const svg=node('svg',{class:'mg-map-svg',width:view.width,height:Math.round(view.height)},[
-land,dots,names,marks]);
+land,regions,dots,names,marks]);
 // 배율이나 위치가 바뀌면 지도와 지점만 옮긴다. 점과 글자의 크기, 선의 굵기는 그대로다.
 place=next=>{
 view=next;
 land.setAttribute('transform',`translate(${(-view.ox).toFixed(2)} ${(-view.oy).toFixed(2)}) scale(${(view.scale/data.units_per_degree).toFixed(6)})`);
 const shown=shownAt(options.stations(),view.k).filter(item=>{const x=view.x(item.lon),y=view.y(item.lat);return x>=-4 && y>=-4 && x<=view.width+4 && y<=view.height+4;});
+regions.replaceChildren(...REGIONS.map(([name,lat,lon])=>node('text',{class:'mg-map-region','text-anchor':'middle',x:view.x(lon).toFixed(1),y:(view.y(lat)+4).toFixed(1),text:name})));
 dots.replaceChildren(...shown.map(item=>node('circle',{class:item.aws?'mg-map-dot aws':'mg-map-dot',r:item.aws?1.9:2.6,cx:view.x(item.lon).toFixed(1),cy:view.y(item.lat).toFixed(1)})));
 names.replaceChildren(...shown.filter(item=>view.k>=(item.aws?AWS.namesFrom:NAMES_FROM)).map(item=>label(item,item.aws?'mg-map-name all aws':'mg-map-name all')));
 zoomIn.disabled=view.k>=ZOOM_MAX;

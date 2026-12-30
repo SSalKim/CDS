@@ -477,7 +477,7 @@ test('minimap shapes load only when the map is opened, and stay small',()=>{
   const root=path.join(__dirname,'..');
   assert.doesNotMatch(fs.readFileSync(path.join(root,'meteogram.html'),'utf8'),/meteogram-map\.json/);
   assert.doesNotMatch(fs.readFileSync(path.join(root,'meteogram.js'),'utf8'),/meteogram-map\.json/);
-  assert.ok(fs.statSync(path.join(root,'meteogram-map.json')).size<60000);
+  assert.ok(fs.statSync(path.join(root,'meteogram-map.json')).size<80000);
 });
 
 test('minimap marks redrawn under the mouse never take the press, so a shaky click still counts',()=>{
@@ -861,8 +861,15 @@ test('station list: surface stations, then AWS ones inside each office; search b
   assert.deepEqual(names('중구'),['중구','오월드']);
   assert.deepEqual([names('098'),names('4'),names('서울 중구'),names('없는곳')],[['동두천'],['중구'],['중구'],[]]);
   assert.equal(names(' ').length,7);
-  assert.deepEqual([607,267.05,undefined].map(elevation_m=>require('../meteogram-stations.js').heightOf({elevation_m})),['607 m','267 m','']);
+  assert.deepEqual([607,267.05,undefined].map(elevation_m=>require('../meteogram-stations.js').heightOf({elevation_m})),['607m','267m','']);
   assert.deepEqual(all.map(require('../meteogram-stations.js').kindOf).filter(kind=>kind==='방재').length,3);
+});
+
+test('minimap: the names of the 16 provinces lie inside the map and apart from each other',()=>{
+  const map=require('../meteogram-map.js'),view=map.projection(core.BOX,400);
+  assert.equal(new Set(map.REGIONS.map(([name])=>name)).size,16);
+  const at=map.REGIONS.map(([,lat,lon])=>{assert.ok(core.insideBox(lat,lon));return [view.x(lon),view.y(lat)];});
+  at.forEach(([x,y],k)=>at.slice(k+1).forEach(([x2,y2],n)=>assert.ok(Math.abs(x-x2)>=24 || Math.abs(y-y2)>=13,`${map.REGIONS[k][0]} ${map.REGIONS[k+1+n][0]}`)));
 });
 
 test('minimap: AWS stations come with the zoom and take a shorter reach',()=>{

@@ -22,7 +22,7 @@ const KINDS=[['지상',station=>!station.aws],['방재',station=>Boolean(station
 const kindOf=station=>station.aws?'방재':'지상';
 
 /* 목록에 적는 해발고도(12-31 사용자). 정수 m로, 자세한 값은 고른 뒤 해발고도 칸에 나온다. */
-const heightOf=station=>Number.isFinite(station.elevation_m)?`${Math.round(station.elevation_m)} m`:'';
+const heightOf=station=>Number.isFinite(station.elevation_m)?`${Math.round(station.elevation_m)}m`:'';
 
 /* 띄어쓴 낱말이 모두 이름, 번호, 주소 가운데 어딘가에 있는 지점. 번호나 이름이 그 글자로 시작하는 곳이 먼저 온다. */
 function search(stations,query){
@@ -87,8 +87,8 @@ rows.push(node('div',{class:'mg-station-office',text:options.office(group)}));
 }
 const mine=Boolean(now) && now.type==='station' && now.id===station.id;
 const row=node('div',{class:'mg-station-row',role:'option','data-id':station.id,'aria-selected':String(mine)},[
-node('b',{text:numberOf(station)}),node('span',{text:station.name}),node('i',{text:station.address||'',title:station.address||''}),
-node('em',{text:heightOf(station)})]);
+node('b',{text:numberOf(station)}),node('span',{text:station.name}),node('em',{text:heightOf(station)}),
+node('i',{text:station.address||'',title:station.address||''})]);
 if(mine) chosen=row;
 rows.push(row);
 });
