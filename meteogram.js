@@ -1328,14 +1328,18 @@ else series.barCache[kind]=series.obs?C.barsFrom(series.rnd?C.binBars(C.obsRain(
 return series.barCache[kind];
 }
 
+function obsSteps(element,series){
+return element.bars==='snow'?obsSnowSteps(series)
+:series.rnd?C.obsRain(series.times,series.rnd):C.obsPrecipBins(series.times,series.rn,C.obsRainStep(series.times,series.rn));
+}
+
 /* 누적에 쓰는 구간은 자료 간격 그대로다(12-30 사용자: 모델은 1·3·6시간, 관측은 1시간). 일강수량이 없는 옛 관측 파일은 1시간이나 3시간 강수량을 쓴다. */
 function ownBars(element,series){
 const kind=barKind(element,series)+'Own';
 series.barCache=series.barCache||{};
 if(!series.barCache[kind]){
 let bars;
-if(series.obs) bars=C.barsFrom(element.bars==='snow'?obsSnowSteps(series)
-:series.rnd?C.obsRain(series.times,series.rnd):C.obsPrecipBins(series.times,series.rn,C.obsRainStep(series.times,series.rn)),state.sumStart);
+if(series.obs) bars=C.barsFrom(obsSteps(element,series),state.sumStart);
 else if(element.bars==='snow') bars=C.precipBars(series.cycle,series.snow.own.leads,series.snow.own.values);
 else bars=C.precipBars(series.cycle,series.rain.leads,series.rain.values);
 series.barCache[kind]=bars;
@@ -1906,13 +1910,25 @@ if(s.obs || element.bars==='snow' || total.before===total.after) return amountTe
 return starred(amountText(C.mix(total.before,total.after,total.ratio)));
 }
 
+/* 6H 칸(12-31 사용자): 그 시각까지의 지난 6시간 합. 6시간 칸이 끝나는 시각에는 막대와 같은 값이다.
+   관측은 예보 시작 뒤에는 누적처럼 시작부터 세고, 「지난 3일」의 그 앞에서는 6시간이 다 있을 때만 적는다. */
+function lastText(element,s,time){
+const bar=barsFor(element,s).find(item=>item.end===time);
+if(bar) return amountText(bar.value);
+let steps=ownBars(element,s);
+if(s.obs && time<=state.sumStart){
+if(time-PRECIP_HOURS*HOUR<state.barStart) return '';
+steps=obsSteps(element,s);
+}
+const sum=C.lastSum(steps,time,PRECIP_HOURS,!s.obs && element.bars==='rain');
+if(!sum) return '';
+return sum.mixed?starred(amountText(sum.value)):amountText(sum.value);
+}
+
 function tooltipCell(element,s,k,time,part){
 // 6시간 합과 누적은 칸을 나눠 적는다(12-21 사용자).
 if(element.bars && part==='acc') return totalText(element,s,time);
-if(element.bars){
-const bar=barsFor(element,s).find(item=>item.start<time && time<=item.end);
-return amountText(bar?bar.value:null);
-}
+if(element.bars) return lastText(element,s,time);
 if(element.barbsOnly){
 const wind=k<0?null:windAt(s,element,k);
 return wind && wind.speed!==null?windText(element,wind.speed,wind.direction):betweenText(element,s,time);
@@ -2081,7 +2097,7 @@ const rows=[
 ['기온',state.corr?`격자와 지점의 고도차 100 m마다 ${C.LAPSE_RATE*100}°C 보정. 역전층이나 분지에서는 틀릴 수 있음.`:'모델 격자 값 그대로.'],
 ['습도','기온과 이슬점으로 계산. AIGFS는 고층 습도로 추정(점선). 영하에서도 관측과 같은 물 기준. 기상청 KIM 그림은 영하에서 얼음 기준이라 습도가 더 높게 적힘(−2°C에서 약 2%p, −13°C에서 약 9%p). 2026년 12월 29일 06UTC까지의 KIM 자료는 그 그림과 같은 얼음 기준.'],
 ['바람','반깃 5, 깃 10, 삼각기 50 kt.'],
-['강수·적설','선은 자료 간격(1·3·6시간)대로 쌓은 누적(왼쪽 축), 막대는 6시간 합(오른쪽 축). 적설은 밝은 색 막대. 관측은 가장 먼저 시작하는 모델과 같은 시각부터 쌓으며, 강수는 일강수량의 1시간 차, 적설은 1시간마다 적설 깊이가 늘어난 양을 더함(녹거나 가라앉아 줄어든 양은 빼지 않음). 모델 적설은 기상청 적설비 식을 일기도와 같은 구간(3·6·12시간)에 적용하고, 누적은 그 값을 구간 안의 강수 비율로 나눠 쌓음.'],
+['강수·적설','선은 자료 간격(1·3·6시간)대로 쌓은 누적(왼쪽 축), 막대는 6시간 합(오른쪽 축). 값 표의 6H는 그 시각까지의 지난 6시간 합이고, 예보 시작 뒤 6시간까지는 시작부터의 합. 적설은 밝은 색 막대. 관측은 가장 먼저 시작하는 모델과 같은 시각부터 쌓으며, 강수는 일강수량의 1시간 차, 적설은 1시간마다 적설 깊이가 늘어난 양을 더함(녹거나 가라앉아 줄어든 양은 빼지 않음). 모델 적설은 기상청 적설비 식을 일기도와 같은 구간(3·6·12시간)에 적용하고, 누적은 그 값을 구간 안의 강수 비율로 나눠 쌓음.'],
 ['▲▼','▲ 낮최고(10~18시), ▼ 아침최저(04~09시). 숫자는 위부터 최고·평균·최저, 「n개」는 남은 모델 수. 모델 하나와 관측은 값이 나온 시각에, 모델 종합은 그 시각들의 평균에 표시.'],
 ['3시간 값','AIFS·AIGFS의 원자료는 6시간 간격. 2026년 12월 29일 06UTC 자료부터 84시간까지, 12UTC 자료부터 240시간까지는 그 사이 시각을 일기도와 같은 기계학습 값으로 채우고 ▲▼에도 씀.'],
 ['별표(*)','그 시각 예보가 없는 모델은 앞뒤 예보를 선형보간한 값을 회색으로 적고, 그 값 뒤에 별표를 붙임. 최고·최저와 통계에는 쓰지 않음.'],

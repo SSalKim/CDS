@@ -507,16 +507,16 @@ test('value table: blank without data, a dash only for no rain or snow at all an
     assert.ok(page.includes(from) && page.indexOf(to)>page.indexOf(from),from);
     return page.slice(page.indexOf(from),page.indexOf(to));
   };
-  const {tooltipCell,extremeText}=new Function('C','HOUR','LINE_GAP','barsFor','ownBars',
+  const {tooltipCell,extremeText}=new Function('C','HOUR','LINE_GAP','PRECIP_HOURS','state','barsFor','ownBars',
     [['function noNegativeZero(','/* 해발고도'],['function compass(','/* ---------- 화면 골격'],['function valueOf(','function windAt('],
       ['function windAt(','\n}\n'],['/* 아침최저·낮최고 칸','/* 모델 이름 옆'],['/* 강수와 적설 칸','function showTooltip(']]
       .map(([from,to])=>to==='\n}\n'?page.slice(page.indexOf(from),page.indexOf(to,page.indexOf(from))+3):between(from,to)).join('\n')
       +'\nreturn {tooltipCell,extremeText};')(
-    core,core.HOUR_MS,6*core.HOUR_MS,(element,s)=>s.bars,(element,s)=>s.bars);
+    core,core.HOUR_MS,6*core.HOUR_MS,6,{sumStart:0,barStart:0},(element,s)=>s.bars,(element,s)=>s.bars);
   const start=core.cycleTime('2026122318'),times=[1,2,3].map(h=>start+h*core.HOUR_MS);
   const series=(list,amount=null,obs=false)=>({obs,times,values:{x:list,u:list,v:list.map(value=>value===null?null:0)},bars:[{start,end:times[2],value:amount}]});
-  const cell=(element,s,k=1,part)=>tooltipCell(element,s,k,times[part==='acc'?2:1],part);
-  const temperature={field:'x'},wind={barbsOnly:true,u:'u',v:'v'},snow={bars:'snow'},rain={bars:'precip'},none=[null,null,null];
+  const cell=(element,s,k=1,part)=>tooltipCell(element,s,k,times[element.bars?2:1],part);
+  const temperature={field:'x'},wind={barbsOnly:true,u:'u',v:'v'},snow={bars:'snow'},rain={bars:'rain'},none=[null,null,null];
   // WeatherNext 3 has no upper air and no snow at 06/18 UTC; a gap of the observations is blank too.
   for(const s of [series(none),series([1,null,3],null,true)])
     assert.deepEqual([cell(temperature,s),cell(wind,s),cell(snow,s),cell(snow,s,1,'acc'),cell(rain,s)],['','','','','']);
@@ -886,6 +886,19 @@ test('minimap: the names of the 16 provinces lie inside the map and apart from e
   assert.equal(new Set(map.REGIONS.map(([name])=>name)).size,16);
   const at=map.REGIONS.map(([,lat,lon])=>{assert.ok(core.insideBox(lat,lon));return [view.x(lon),view.y(lat)];});
   at.forEach(([x,y],k)=>at.slice(k+1).forEach(([x2,y2],n)=>assert.ok(Math.abs(x-x2)>=24 || Math.abs(y-y2)>=13,`${map.REGIONS[k][0]} ${map.REGIONS[k+1+n][0]}`)));
+});
+
+test('6H cell: the last six hours up to the time, never more than the total',()=>{
+  const H=3600000,hourly=[0,1,2,0,0,5,4,0,3].map((value,k)=>({start:k*H,end:(k+1)*H,value}));
+  const last=(bars,h,mix)=>{const sum=core.lastSum(bars,h*H,6,mix);return sum&&[sum.value,sum.mixed];};
+  assert.deepEqual([1,3,6,8,9].map(h=>last(hourly,h,true)),[[0,false],[3,false],[8,false],[11,false],[12,false]]);
+  // 3시간 자료: 강수는 사이 시각을 나누고, 적설과 관측은 바로 앞 자료까지로 센다.
+  const three=[3,6,0].map((value,k)=>({start:k*3*H,end:(k+1)*3*H,value}));
+  assert.deepEqual([1,3,4,7,8].map(h=>last(three,h,true)),[[1,true],[3,false],[5,true],[8,true],[7,true]]);
+  assert.deepEqual([1,4,8].map(h=>last(three,h,false)),[[0,false],[3,false],[9,false]]);
+  for(let h=1;h<=9;h++) assert.ok(last(three,h,true)[0]<=(total=>total.value===undefined?core.mix(total.before,total.after,total.ratio):total.value)(core.totalAt(three,h*H))+1e-6);
+  const holed=hourly.map((bar,k)=>k===1?{...bar,value:null}:bar);
+  assert.deepEqual([1,2,7,8,10].map(h=>last(holed,h,true)),[[0,false],null,null,[11,false],null]);
 });
 
 test('station 262 is written 고흥 on this page',()=>{
