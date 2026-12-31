@@ -714,6 +714,7 @@ const corrLabel=el('label',{className:'mg-check',title:'모델 격자 고도와 
 const extLabel=el('label',{className:'mg-check',title:'하루(KST)마다 아침 최저기온(03:01~09:00)을 ▼, 낮 최고기온(09:01~18:00)을 ▲로 기온 그래프에 찍습니다. 모델을 하나만 켜면 값도 적습니다. AIFS·AIGFS는 구간 극값이 없어 시간별 값에서만 고릅니다.'},[ui.ext,el('span',{text:'아침최저·낮최고'})]);
 // 작은 지도: 지점을 누르면 그 지점, 빈 곳을 누르면 그 위경도(고도는 지형자료에서)로.
 ui.map=window.MeteogramMap.create({box:()=>(state.index&&state.index.box)||C.BOX,stations:()=>state.stations,current:()=>state.location,
+anchor:ui.station.button,onOpen:()=>ui.station.hide(),
 onStation:id=>setLocation({type:'station',id}),
 onPoint:(lat,lon)=>{
 ui.lat.value=lat;
@@ -723,6 +724,7 @@ ui.elev.dataset.auto='';
 ui.triedPoint=pointValues().join();
 submitPoint();
 }});
+ui.station.addTool(ui.map.button);
 ui.scroller=el('div',{className:'mg-scroll'},[ui.axis,ui.charts,ui.tooltip,
 el('details',{className:'mg-help'},[el('summary',{text:'도움말 · 자료 출처'}),ui.footer])]);
 root.replaceChildren(
@@ -732,7 +734,7 @@ el('div',{className:'mg-cell mg-title'},[
 el('div',{},[el('h1',{text:'주간예보가이던스'}),el('span',{className:'mg-sub',text:'Forecast Meteogram'})]),
 el('a',{className:'mg-link mg-phone',href:'index.html',text:'일기도'}),el('a',{className:'mg-link mg-phone',href:'verify.html',text:'종합검증'}),ui.refresh[1],foldButton()]),
 cell('자료생산시각',pick(ui.cycle),'mg-cyc'),cell('예보기간',pick(ui.days),'mg-days'),
-cell('지점',el('div',{className:'mg-stn-line'},[ui.station.button,ui.map.button]),'mg-stn'),pointForm,
+cell('지점',ui.station.button,'mg-stn'),pointForm,
 el('nav',{className:'mg-links'},[ui.refresh[0],...[['./','일기도'],['verify.html','종합검증']].map(([href,text])=>
 el('a',{className:'mg-link',href,target:'_blank',rel:'noopener',title:'새 창으로 열기'},[el('span',{text}),el('i',{'aria-hidden':'true',text:'↗'})]))])]),
 ui.gridCards,
