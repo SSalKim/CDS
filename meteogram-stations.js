@@ -67,7 +67,8 @@ const tabs=KINDS.map(name=>node('button',{type:'button',class:'mg-station-tab',r
 const offices=node('div',{class:'mg-station-offices',role:'group','aria-label':'지방청'});
 const list=node('div',{class:'mg-station-list',role:'listbox','aria-label':'지점'});
 const close=node('button',{type:'button',class:'mg-map-close mg-station-close',text:'닫기'});
-const panel=node('div',{class:'mg-map mg-stations',role:'dialog','aria-label':'지점 고르기',hidden:''},[node('div',{class:'mg-station-top'},[input,close]),node('div',{class:'mg-station-tabs',role:'tablist','aria-label':'지점 종류'},tabs),offices,list]);
+const kinds=node('div',{class:'mg-station-kinds'},[node('div',{class:'mg-station-tabs',role:'tablist','aria-label':'지점 종류'},tabs)]);
+const panel=node('div',{class:'mg-map mg-stations',role:'dialog','aria-label':'지점 고르기',hidden:''},[node('div',{class:'mg-station-top'},[input,close]),kinds,offices,list]);
 const phone=()=>global.matchMedia('(max-width:760px)').matches;
 let active=null,kind='지상',office='';   // office: 고른 지방청의 대표 지점, 빈 글자는 전체
 
@@ -175,7 +176,7 @@ input.focus();
 tabs.forEach(tab=>tab.addEventListener('click',()=>{kind=tab.dataset.kind;fill();if(!phone()) input.focus();}));
 panel.addEventListener('keydown',event=>{
 if(event.key==='Escape'){hide();button.focus();}
-else if(event.target===close || tabs.includes(event.target) || offices.contains(event.target)) return;
+else if(event.target===close || tabs.includes(event.target) || offices.contains(event.target) || kinds.contains(event.target)) return;
 else if(event.key==='Enter'){event.preventDefault();choose(active);}
 else if(event.key==='ArrowDown' || event.key==='ArrowUp'){
 event.preventDefault();
@@ -187,7 +188,7 @@ close.addEventListener('click',()=>{hide();button.focus();});
 list.addEventListener('click',event=>choose(event.target.closest('.mg-station-row')));
 button.addEventListener('click',()=>{if(panel.hidden) show(); else hide();});
 
-return {button,panel,refresh(){
+return {button,panel,hide,addTool(tool){kinds.append(tool);},refresh(){
 const now=options.current(),station=now && now.type==='station'?options.stations().find(item=>item.id===now.id):null;
 value.textContent=station?`${numberOf(station)} ${station.name}`:now && now.type==='point'?'사용자 지점':options.stations().length?'지점 선택':'지점 목록 없음';
 if(!panel.hidden) fill();

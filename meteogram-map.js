@@ -91,11 +91,11 @@ return shapes;
 }
 
 /* options: box(), stations(), current() → {type:'station',id} 또는 {type:'point',lat,lon}, onStation(id), onPoint(lat,lon).
-   돌려주는 button을 지점 칸에 넣고, 위치가 바뀌면 refresh()를 부른다. */
+   돌려주는 button은 지점 목록 안에 넣고(12-31 사용자), 지도는 options.anchor(지점 칸) 아래에 연다. 위치가 바뀌면 refresh()를 부른다. */
 function create(options){
 const icon=node('svg',{viewBox:'0 0 20 20',width:20,height:20,'aria-hidden':'true'},[
 node('path',{d:'M2.8 5.2 7.6 3.3 12.4 5.2 17.2 3.3V14.8L12.4 16.7 7.6 14.8 2.8 16.7Z'}),node('path',{d:'M7.6 3.3V14.8M12.4 5.2V16.7'})]);
-const button=node('button',{type:'button',class:'mg-map-button','aria-label':'지도에서 고르기','aria-haspopup':'dialog','aria-expanded':'false',title:'지도에서 고르기'},[icon]);
+const button=node('button',{type:'button',class:'mg-map-button','aria-haspopup':'dialog',title:'지도에서 고르기'},[icon,node('span',{text:'지도'})]);
 const stage=node('div',{class:'mg-map-stage'});
 const zoomIn=node('button',{type:'button','aria-label':'지도 확대',title:'확대',text:'+'});
 const zoomOut=node('button',{type:'button','aria-label':'지도 축소',title:'축소',text:'−'});
@@ -145,7 +145,7 @@ marked=labels.map(({item,text})=>({item,box:text.getBBox()}));
 function draw(){
 const box=options.box(),small=phone();
 // 휴대폰은 화면 폭에 맞추고, PC는 창 높이에 맞춰 400px까지.
-const top=small?0:button.getBoundingClientRect().bottom+10;
+const top=small?0:options.anchor.getBoundingClientRect().bottom+10;
 const room=small?{width:global.innerWidth-24,height:global.innerHeight-76}:{width:400,height:global.innerHeight-top-64};
 const ratio=projection(box,1).height;
 base=projection(box,Math.round(Math.max(240,Math.min(room.width,room.height/ratio))));
@@ -228,7 +228,7 @@ if(phone()) hide();
 stage.replaceChildren(svg,zoomBox);
 place(view);
 if(!small){
-const left=button.getBoundingClientRect().left-20;
+const left=options.anchor.getBoundingClientRect().left-14;
 panel.style.top=`${Math.round(top)}px`;
 panel.style.left=`${Math.round(Math.max(12,Math.min(left,global.innerWidth-view.width-26)))}px`;
 }
@@ -237,13 +237,12 @@ mark(null);
 where.textContent=describe();
 }
 
-const outside=event=>{if(!panel.contains(event.target) && !button.contains(event.target)) hide();};
-const escape=event=>{if(event.key==='Escape'){hide();button.focus();}};
+const outside=event=>{if(!panel.contains(event.target)) hide();};
+const escape=event=>{if(event.key==='Escape'){hide();options.anchor.focus();}};
 const resize=()=>{if(data && !panel.hidden) draw();};
 
 function show(){
 panel.hidden=false;
-button.setAttribute('aria-expanded','true');
 document.addEventListener('pointerdown',outside);
 document.addEventListener('keydown',escape);
 global.addEventListener('resize',resize);
@@ -255,7 +254,6 @@ loadShapes().then(result=>{data=result;if(!panel.hidden) draw();})
 
 function hide(){
 panel.hidden=true;
-button.setAttribute('aria-expanded','false');
 document.removeEventListener('pointerdown',outside);
 document.removeEventListener('keydown',escape);
 global.removeEventListener('resize',resize);
@@ -271,8 +269,8 @@ place(zoomAt(base,view,factor,inside?x:view.width/2,inside?y:view.height/2));
 };
 zoomIn.addEventListener('click',()=>zoomBy(1.6));
 zoomOut.addEventListener('click',()=>zoomBy(1/1.6));
-button.addEventListener('click',()=>{if(panel.hidden) show(); else hide();});
-close.addEventListener('click',()=>{hide();button.focus();});
+button.addEventListener('click',()=>{options.onOpen();show();});
+close.addEventListener('click',()=>{hide();options.anchor.focus();});
 return {button,panel,refresh(){if(!panel.hidden && view){mark(null);where.textContent=describe();}}};
 }
 
