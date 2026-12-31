@@ -492,6 +492,22 @@ if(bar.value!==null) total+=bar.value;
 return null;
 }
 
+/* 그 시각까지의 지난 hours시간 합(12-31 사용자: 6시간 칸 전체의 합을 적으면 아직 오지 않은 시간까지 들어가 누적보다 커진다).
+   첫 구간부터 hours시간이 안 됐으면 시작부터의 합이라 누적과 같다. mix면 구간 안의 시각을 직선으로 나누고(mixed로 알린다),
+   아니면 누적 칸처럼 바로 앞 자료까지로 센다. 그 사이에 빈 구간이 있으면 null. */
+function lastSum(bars,time,hours,mix){
+const from=time-hours*HOUR_MS;
+if(!bars.some(bar=>bar.start<time && time<=bar.end) || bars.some(bar=>bar.value===null && bar.start<time && bar.end>from)) return null;
+let mixed=false;
+const until=at=>bars.reduce((total,bar)=>{
+if(bar.end<=at) return total+(bar.value||0);
+if(!mix || bar.start>=at || !bar.value) return total;
+mixed=true;
+return total+bar.value*(at-bar.start)/(bar.end-bar.start);
+},0);
+return {value:Math.max(0,round(until(time)-until(from),6)),mixed};
+}
+
 /* 관측 강수를 쌓을 간격(시간). 겨울 ASOS는 3시간마다(00·03·06 UTC …) 3시간 양을 적고 사이 시각을 0으로 채우므로
    그 밖의 시각에 비가 없으면 3시간, 매시간 적는 때는 1시간이다. */
 function obsRainStep(times,rn){
@@ -1246,7 +1262,7 @@ return [1,3,6,12].find(step=>step*hourWidth>=gap)||24;
 const api={GRID_MAGIC,DEM_MAGIC,BOX,FIELDS,DEFAULT_TIE_M,HOUR_MS,relativeHumidity,zoomWindow,panWindow,barsFrom,normalizeOrder,moveInOrder,
 parseGridHeader,parseDemHeader,bisectRight,distanceKm,insideGrid,selectPoint,pointRange,decodePoint,parseAnalysisHeader,analysisRange,parseObsHeader,obsRange,decodeObs,SONDES,withSondes,dewpoint,officeName,analysesBefore,stationHeadPoint,
 demOffset,readInt16,insideBox,windSpeed,windDirection,cycleTime,cycleKey,previousLeads,precipBars,extremeWindows,PERIODS,periodExtremes,ensembleExtremes,leadsAround,mix,leadLabel,LAPSE_RATE,heightCorrection,correctedPair,shiftPeriods,chooseCycle,parsePicks,formatPicks,previousCycles,fromHourZero,
-niceScale,rangeTicks,zoomRange,obsSeries,obsPrecipBins,obsSnow,wetBulb,stationPressure,snowWindows,snowDepth,kmaSnowWindow,KMA_SNOW_WINDOW_CUTOVER,accumulate,stationFit,fitWithGuest,encodeGrid,buildSample,SAMPLE_STATIONS,stationGroups,barbStep,totalAt,obsRain,obsRainStep,binBars};
+niceScale,rangeTicks,zoomRange,obsSeries,obsPrecipBins,obsSnow,lastSum,wetBulb,stationPressure,snowWindows,snowDepth,kmaSnowWindow,KMA_SNOW_WINDOW_CUTOVER,accumulate,stationFit,fitWithGuest,encodeGrid,buildSample,SAMPLE_STATIONS,stationGroups,barbStep,totalAt,obsRain,obsRainStep,binBars};
 
 if(typeof module!=='undefined' && module.exports) module.exports=api;
 else global.MeteogramCore=api;
